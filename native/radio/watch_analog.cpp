@@ -322,13 +322,13 @@ void Radio::tick_analog() {
 void Radio::log_status_analog() {
   KP_LOGI("status: watch %.1f MHz, antennas %d (a %.0f b %.0f dB), cpu demod %.0f%% decode %.0f%%, dropped usb "
           "%llu decode %llu, restarts %llu, "
-          "reopens %llu, %s %s lock %.2f fps %.0f, acq %llu lost %llu rephase %llu, cpu time: demod %.0f%% "
+          "reopens %llu, gain retries %u, %s %s lock %.2f fps %.0f, acq %llu lost %llu rephase %llu, cpu time: demod %.0f%% "
           "decode %.0f%%, usb gaps 2/5/8 ms: %llu/%llu/%llu, latency usb queue %.1f demod %.1f decode queue %.1f "
           "decode %.1f field %.1f display %.1f = %.1f ms", _watch_hz / 1e6, _ants.load(), _ant_snr[0],
           _ant_snr[1], _load * 100, _dload * 100,
           (unsigned long long)_dropped.load(), (unsigned long long)_ddropped.load(),
           (unsigned long long)(_rx ? _rx->status().restarts : 0), (unsigned long long)_reopens.load(),
-          _vstats.std_name, _vstats.colour ? "colour" : "grey", _vstats.lock_recent, _fps,
+          _rx ? _rx->status().gain_retries : 0u, _vstats.std_name, _vstats.colour ? "colour" : "grey", _vstats.lock_recent, _fps,
           (unsigned long long)_vstats.acquisitions, (unsigned long long)_vstats.losses,
           (unsigned long long)_vstats.rephases, _cpu * 100, _dcpu * 100,
           (unsigned long long)_usb_gaps[0].load(), (unsigned long long)_usb_gaps[1].load(),
