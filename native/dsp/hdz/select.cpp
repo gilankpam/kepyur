@@ -16,7 +16,7 @@ void AntennaSelect::process(int16_t *a, int16_t *b, size_t pairs, bool locked, f
       int64_t sp = 0;
       for (int i = 0, ms = std::clamp(STAT - fill_, 0, m); i < ms; i++) {
         si += x[2 * i], sq += x[2 * i + 1];
-        sp += int32_t(x[2 * i]) * x[2 * i] + int32_t(x[2 * i + 1]) * x[2 * i + 1];
+        sp += int64_t(x[2 * i]) * x[2 * i] + int64_t(x[2 * i + 1]) * x[2 * i + 1];  // (two full-scale squares overflow 32 bits)
       }
       si_[t] += si, sq_[t] += sq, sp_[t] += sp;
     }

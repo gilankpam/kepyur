@@ -402,6 +402,17 @@ void antenna_select() {
   assert(o.active == 1);
   o = run(a200, zeros, false, 0);
   assert(o.active == 0 && o.switches == 0);
+  // 9: an overloaded input (every other pair on both rails, I = Q = -32768) is the strongest there is: two
+  // full-scale squares in one sum must not wrap to a negative power
+  {
+    auto clip = a200;
+    for (size_t i = 0; i < n; i += 2) clip[2 * i] = clip[2 * i + 1] = int16_t(-32768);
+    o = run(clip, a200, false, 0);
+    assert(o.active == 0 && o.switches == 0);
+  }
+  // (an input stuck on a rail, with no change at all, is a dead one: its offset is all of it. It is left, as zeros are)
+  o = run(std::vector<int16_t>(2 * n, int16_t(-32768)), a200, false, 0);
+  assert(o.active == 1);
 }
 
 int main(int argc, char **argv) {
