@@ -56,7 +56,7 @@ struct XrScreen::Impl {
     // The refresh rates the runtime offers (XR_FB_display_refresh_rate; none: it cannot be asked)
     // and the one last asked for.
     std::vector<float> rates;
-    float rate_asked = 0;
+    RefreshHold hold;
     PFN_xrRequestDisplayRefreshRateFB request_rate = nullptr;
     PFN_xrPerfSettingsSetPerformanceLevelEXT set_perf = nullptr;   // null: XR_EXT_performance_settings not offered
     uint64_t frames = 0, rendered = 0;
@@ -348,7 +348,7 @@ void XrScreen::Impl::handle_events() {
                 XrSessionBeginInfo bi{XR_TYPE_SESSION_BEGIN_INFO};
                 bi.primaryViewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
                 running = ok(xrBeginSession(session, &bi), "begin session");
-                rate_asked = 0;   // a session begun again is asked again
+                hold = {};   // a session begun again is asked again
                 // Unasked, Horizon picks the CPU level by utilization and runs cpu3-5 at 1.38-1.92 GHz, 90-100 %
                 // busy under the radio's threads (2.4 cores of the app's three): blocks dropped at each step down.
                 if (running && set_perf)
@@ -452,9 +452,9 @@ bool XrScreen::frame() {
     if (!ok(xrBeginFrame(d.session, &bi), "begin frame")) return false;
 
     const int fps = d.video_fps;
-    const float want = refresh_for(d.rates, fps);
-    if (want > 0 && want != d.rate_asked && d.request_rate) {
-        d.rate_asked = want;   // asked once: a refusal is logged, not repeated every frame
+    // asked once: a refusal is logged, not repeated every frame
+    const float want = d.hold.next(refresh_for(d.rates, fps), double(fs.predictedDisplayTime) * 1e-9);
+    if (want > 0 && d.request_rate) {
         LOG("xr: refresh %.2f Hz asked for the video's %d fps", want, fps);
         ok(d.request_rate(d.session, want), "refresh rate request");
     }
