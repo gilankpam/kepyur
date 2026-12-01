@@ -12,7 +12,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -60,12 +59,6 @@ struct XrScreen::Impl {
     PFN_xrRequestDisplayRefreshRateFB request_rate = nullptr;
     PFN_xrPerfSettingsSetPerformanceLevelEXT set_perf = nullptr;   // null: XR_EXT_performance_settings not offered
     uint64_t frames = 0, rendered = 0;
-    // The head's movement, for the log: each second's peaks (head_frame).
-    XrSpace local = XR_NULL_HANDLE;
-    XrVector3f head_v{};
-    XrTime head_t = 0, head_logged = 0;
-    float head_turn = 0, head_acc = 0;
-    void head_frame(XrTime t);
     // From other threads.
     std::atomic<bool> view_passthrough{false}, menu_request{false};
     std::atomic<float> view_size{40}, view_distance{1};
@@ -118,7 +111,6 @@ XrScreen::~XrScreen() {
     if (d.overlay) xrDestroySwapchain(d.overlay);
     if (d.actions) xrDestroyActionSet(d.actions);
     if (d.view) xrDestroySpace(d.view);
-    if (d.local) xrDestroySpace(d.local);
     if (d.session) xrDestroySession(d.session);
     if (d.instance) xrDestroyInstance(d.instance);
     if (d.egl_display != EGL_NO_DISPLAY) {
@@ -239,10 +231,7 @@ bool XrScreen::Impl::make_session() {
     XrReferenceSpaceCreateInfo rs{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
     rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
     rs.poseInReferenceSpace.orientation.w = 1;
-    if (!ok(xrCreateReferenceSpace(session, &rs, &view), "VIEW space")) return false;
-    rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
-    ok(xrCreateReferenceSpace(session, &rs, &local), "LOCAL space");   // the log's alone: the scene does without
-    return true;
+    return ok(xrCreateReferenceSpace(session, &rs, &view), "VIEW space");
 }
 
 bool XrScreen::Impl::make_surfaces(JNIEnv* env) {
@@ -417,28 +406,6 @@ void XrScreen::Impl::menu_frame() {
     }
 }
 
-// The head's movement into kepyur.log once a second (that second's peaks), to hold a stream jam's time against:
-// the adapter hangs from the headset's port and moves with it.
-void XrScreen::Impl::head_frame(XrTime t) {
-    if (!local) return;
-    XrSpaceVelocity v{XR_TYPE_SPACE_VELOCITY};
-    XrSpaceLocation loc{XR_TYPE_SPACE_LOCATION};
-    loc.next = &v;
-    const XrSpaceVelocityFlags both = XR_SPACE_VELOCITY_LINEAR_VALID_BIT | XR_SPACE_VELOCITY_ANGULAR_VALID_BIT;
-    if (XR_FAILED(xrLocateSpace(view, local, t, &loc)) || (v.velocityFlags & both) != both) return;
-    const auto len = [](float x, float y, float z) { return std::sqrt(x * x + y * y + z * z); };
-    const XrVector3f &w = v.angularVelocity, &u = v.linearVelocity;
-    head_turn = std::max(head_turn, len(w.x, w.y, w.z) * 57.2958f);
-    if (head_t && t > head_t)
-        head_acc = std::max(head_acc, len(u.x - head_v.x, u.y - head_v.y, u.z - head_v.z) / (float(t - head_t) * 1e-9f));
-    head_v = u;
-    head_t = t;
-    if (t - head_logged < 1000000000) return;
-    KP_LOGI("head: peak turn %.0f deg/s, peak acceleration %.1f m/s2", double(head_turn), double(head_acc));
-    head_logged = t;
-    head_turn = head_acc = 0;
-}
-
 bool XrScreen::frame() {
     Impl& d = *d_;
     if (!d.session) return false;
@@ -499,7 +466,6 @@ bool XrScreen::frame() {
     room.layerHandle = d.passthrough_layer;
 
     d.hand_frame(fs.predictedDisplayTime);
-    d.head_frame(fs.predictedDisplayTime);
     d.menu_frame();
 
     const XrCompositionLayerBaseHeader* layers[3];
