@@ -161,8 +161,8 @@ void Radio::watch_hdz(Bank &b) {
     bool two, asked;
     {
       std::lock_guard<std::mutex> l(_m);
-      asked = _ants_req == 2;
-      two = asked && _paths >= 2;
+      asked = _div_req != Diversity::One;
+      two = _div_req == Diversity::Combine && _paths >= 2;
     }
     if (asked && !two) KP_LOGW("radio: one antenna (the adapter has one path)");
     if (two) _rs->remove_dc();  // the offset of both antennas is taken out (resample.h); B's side: resample_b_loop
