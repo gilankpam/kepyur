@@ -36,6 +36,7 @@
 #if KP_HDZ
 #include "hdz.h"
 #include "resample.h"
+#include "select.h"
 #endif
 
 namespace wsdr {
@@ -310,8 +311,8 @@ private:
 
 #if KP_HDZ
   // ---- HDZero (watch_hdz.cpp) ----
-  // A watch decodes on five threads (six with two antennas: the second antenna's resampler is a stage of its own
-  // after the DSP thread): the DSP thread resamples (40 -> 27 MS/s), the front-end thread (pinned to the fastest
+  // A watch decodes on five threads (six with two antennas combined: the second antenna's resampler is a stage
+  // of its own after the DSP thread; with Diversity::Best that thread idles): the DSP thread resamples (40 -> 27 MS/s), the front-end thread (pinned to the fastest
   // core where one is) finds and corrects each symbol, the equalizer thread turns the symbols into each frame's
   // picture stream, the decode thread and its helper share the rows of the block decoder (picture stream -> RGBX
   // frame, to the FrameSink). No single core keeps up with the whole decoder, and a Quest 3S core held at
@@ -396,7 +397,11 @@ private:
 
   // DSP-thread state
   std::unique_ptr<hdz::Resampler> _rs;
-  bool _two = false;  // this watch runs both antennas
+  bool _two = false;   // this watch runs both antennas through the decoder (Combine)
+  bool _best = false;  // this watch runs one at a time (Best): _sel picks, from what the front end reads
+  hdz::AntennaSelect _sel;
+  std::atomic<bool> _fe_locked{false};  // front-end thread writes after every block: its lock, and the antenna
+  std::atomic<float> _fe_reading{0};    // in use's signal over noise, dB
   hdz::FrontEnd::FrameFn _on_cells;  // used by the equalizer thread
   uint64_t _watch_id = 0;
   double _rs_shift = 0;
