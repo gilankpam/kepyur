@@ -144,13 +144,13 @@ endif()
 # ---- Android JNI ----
 if(ANDROID AND KEPYUR_RADIO)
   add_library(kepyur SHARED jni/kepyur_jni.cpp)
-  target_link_libraries(kepyur PRIVATE kepyur_radio android log)
+  target_link_libraries(kepyur PRIVATE kepyur_radio android log EGL GLESv2)
   target_compile_options(kepyur PRIVATE -O2 -Wall)
+  target_include_directories(kepyur PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})  # quest/refresh_rate.hpp: the phone's too
   # the Quest build: its OpenXR scene (quest/), the loader from the APK's prefab dependency
   if(KEPYUR_QUEST)
     find_package(OpenXR REQUIRED CONFIG)
     target_sources(kepyur PRIVATE quest/xr_screen.cpp quest/menu_gesture.cpp quest/quest_jni.cpp)
-    target_include_directories(kepyur PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(kepyur PRIVATE OpenXR::openxr_loader EGL GLESv3)
   endif()
 endif()

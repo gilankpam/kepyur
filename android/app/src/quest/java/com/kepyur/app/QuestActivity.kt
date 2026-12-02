@@ -48,7 +48,7 @@ class QuestActivity : MainActivity() {
     }
 
     override fun onDestroy() {
-        Native.setSurface(null)   // before the layers go
+        Native.setSurface(null, false)   // before the layers go
         presentation?.dismiss(); presentation = null
         display?.release(); display = null
         QuestXr.stop()
@@ -147,7 +147,7 @@ class QuestActivity : MainActivity() {
                 setContentView(overlayRoot!!)
                 show()
             }
-            Native.setSurface(picture)
+            Native.setSurface(picture, false)   // an XR layer: the CPU copy, as before
             Native.log("quest: scene up, overlay ${OVERLAY_W}x$OVERLAY_H at $OVERLAY_DPI dpi")
         }
     }

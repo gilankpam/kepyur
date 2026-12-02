@@ -667,7 +667,7 @@ void Radio::log_status_hdz() {
           "clock %.1f ppm evm %.1f dB, frames %llu dropped %llu, fps %.0f, gain %.0f dB level %.0f (a %.0f b %.0f), cpu time: "
           "resample %.0f%% b %.0f%% front end %.0f%% equalize %.0f%% decode %.0f%%, usb gaps 2/5/8 ms: %llu/%llu/%llu, "
           "latency usb queue %.1f resample %.1f front end %.1f equalize %.1f decode queue %.1f decode %.1f frame %.1f "
-          "display %.1f = %.1f ms",
+          "display %.1f screen %.1f = %.1f ms",
           _watch_hz / 1e6, _ants.load(), _ant_active < 0 ? "" : _ant_active ? " (best, receiving B)" : " (best, receiving A)",
           _load * 100, _load_b * 100, _fload * 100, _eload * 100, _hdload * 100,
           (unsigned long long)_dropped.load(), (unsigned long long)_fdropped.load(),
@@ -678,7 +678,7 @@ void Radio::log_status_hdz() {
           (unsigned long long)_vstat.frames, (unsigned long long)_vstat.dropped, _hfps, _gain_now, _level_rms, _level_a, _level_b,
           _cpu * 100, _cpu_b * 100, _fcpu * 100, _ecpu * 100, _hdcpu * 100, (unsigned long long)_usb_gaps[0].load(),
           (unsigned long long)_usb_gaps[1].load(), (unsigned long long)_usb_gaps[2].load(), _hlat[0], _hlat[1], _hlat[2],
-          _hlat[3], _hlat[4], _hlat[5], _hlat[6], _display_ms.load(), now_hdz().latency_ms);
+          _hlat[3], _hlat[4], _hlat[5], _hlat[6], _display_ms.load(), _screen_ms.load(), now_hdz().latency_ms);
 }
 
 Radio::WatchNow Radio::now_hdz() {
@@ -692,7 +692,7 @@ Radio::WatchNow Radio::now_hdz() {
   w.latency_ms = 0;
   if (_hlat[6] > 0) {
     for (float v : _hlat) w.latency_ms += v;
-    w.latency_ms += _display_ms;
+    w.latency_ms += _display_ms + _screen_ms;
   }
   return w;
 }
@@ -702,10 +702,13 @@ void Radio::status_hdz(std::ostream &o) {
     << ",\"resample_b\":" << _load_b << ",\"level_a\":" << _level_a << ",\"level_b\":" << _level_b
     << ",\"fe_load\":" << _fload << ",\"eq_load\":" << _eload << ",\"decode_load\":" << _hdload
     << ",\"level\":" << _level_rms;
-  if (_mode == Mode::Watch && _hlat[6] > 0)
+  if (_mode == Mode::Watch && _hlat[6] > 0) {
     o << ",\"latency\":{\"usb_q\":" << _hlat[0] << ",\"resample\":" << _hlat[1] << ",\"front_end\":" << _hlat[2]
       << ",\"equalize\":" << _hlat[3] << ",\"decode_q\":" << _hlat[4] << ",\"decode\":" << _hlat[5]
-      << ",\"frame\":" << _hlat[6] << ",\"display\":" << _display_ms.load() << ",\"total\":" << now_hdz().latency_ms << "}";
+      << ",\"frame\":" << _hlat[6] << ",\"display\":" << _display_ms.load();
+    if (_screen_ms > 0) o << ",\"screen\":" << _screen_ms.load();
+    o << ",\"total\":" << now_hdz().latency_ms << "}";
+  }
   if (const int act = _ant_active; _mode == Mode::Watch && _vstat.ants > 0 && act >= 0) {
     // Best: the front end reads the antenna in use alone. The idle one's figure is an estimate: that reading
     // moved by the two levels' ratio (what the selector compares). None without a reading or a level (no nan).

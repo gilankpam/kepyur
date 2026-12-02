@@ -111,10 +111,14 @@ public:
   //            waits for after a frame's last before it finishes that one (from the decoder's constants: 8.9)
   // Both:
   //   display  what the FrameSink's owner reports with note_display (the app: until the frame is posted to
-  //            the screen's queue); 0 if it does not
-  // Not in it: the camera and the transmitter, the adapter and USB before a bank arrives (a bank is 0.2 ms),
-  // the screen after the post.
+  //            the screen's queue; with front-buffer drawing: until it is drawn in the buffer the display shows);
+  //            0 if it does not
+  //   screen   from there to the display lighting it, as note_screen has it (the app, front-buffer drawing: half
+  //            a refresh, the mean wait for the scan to pass a line: an estimate); 0, and not in "latency",
+  //            where it is not known (the compositor's queue)
+  // Not in it: the camera and the transmitter, the adapter and USB before a bank arrives (a bank is 0.2 ms).
   void note_display(double ms) { _display_ms = static_cast<float>(ms); }
+  void note_screen(double ms) { _screen_ms = static_cast<float>(ms); }
   // For the UI (polled). "watch" (while watching) has the same keys for both systems; the rest is each
   // system's own detail under its own names. watch.locked means a picture is coming: the decoder is locked and
   // delivered frames in the last second ("video".locked is the decoder's own flag, which HDZero's front end
@@ -214,6 +218,7 @@ private:
   std::thread _dsp;
   std::atomic<bool> _stop{false};
   std::atomic<float> _display_ms{0};  // note_display
+  std::atomic<float> _screen_ms{0};   // note_screen
   // The system whose frames go to the sink (a Kind), -1 while nothing is watched: a frame still on its way
   // through the pipeline of the watch before is not shown as this one's.
   std::atomic<int> _live{-1};

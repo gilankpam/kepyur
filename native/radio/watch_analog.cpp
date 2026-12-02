@@ -324,7 +324,7 @@ void Radio::log_status_analog() {
           "%llu decode %llu, restarts %llu, "
           "reopens %llu, gain retries %u, %s %s lock %.2f fps %.0f, acq %llu lost %llu rephase %llu, cpu time: demod %.0f%% "
           "decode %.0f%%, usb gaps 2/5/8 ms: %llu/%llu/%llu, latency usb queue %.1f demod %.1f decode queue %.1f "
-          "decode %.1f field %.1f display %.1f = %.1f ms", _watch_hz / 1e6, _ants.load(), _ant_snr[0],
+          "decode %.1f field %.1f display %.1f screen %.1f = %.1f ms", _watch_hz / 1e6, _ants.load(), _ant_snr[0],
           _ant_snr[1], _load * 100, _dload * 100,
           (unsigned long long)_dropped.load(), (unsigned long long)_ddropped.load(),
           (unsigned long long)(_rx ? _rx->status().restarts : 0), (unsigned long long)_reopens.load(),
@@ -333,7 +333,7 @@ void Radio::log_status_analog() {
           (unsigned long long)_vstats.rephases, _cpu * 100, _dcpu * 100,
           (unsigned long long)_usb_gaps[0].load(), (unsigned long long)_usb_gaps[1].load(),
           (unsigned long long)_usb_gaps[2].load(), _lat[0], _lat[1], _lat[2], _lat[3], _lat[4],
-          _display_ms.load(), _lat[0] + _lat[1] + _lat[2] + _lat[3] + _lat[4] + _display_ms.load());
+          _display_ms.load(), _screen_ms.load(), now_analog().latency_ms);
 }
 
 Radio::WatchNow Radio::now_analog() {
@@ -342,7 +342,7 @@ Radio::WatchNow Radio::now_analog() {
   w.fps = _fps;
   w.bars = w.locked ? snr_bars(_snr_db) : 0;
   w.load = std::max(_load, _dload);
-  w.latency_ms = _lat[4] > 0 ? _lat[0] + _lat[1] + _lat[2] + _lat[3] + _lat[4] + _display_ms : 0;
+  w.latency_ms = _lat[4] > 0 ? _lat[0] + _lat[1] + _lat[2] + _lat[3] + _lat[4] + _display_ms + _screen_ms : 0;
   return w;
 }
 
@@ -352,10 +352,10 @@ void Radio::status_analog(std::ostream &o) {
   if (watching && _ants == 2) o << ",\"ant_snr_db\":[" << _ant_snr[0] << "," << _ant_snr[1] << "]";
   if (watching && _snr_db >= 0) o << ",\"snr_db\":" << _snr_db;
   if (watching && _lat[4] > 0) {
-    const float disp = _display_ms;
     o << ",\"latency\":{\"usb_q\":" << _lat[0] << ",\"demod\":" << _lat[1] << ",\"decode_q\":" << _lat[2]
-      << ",\"decode\":" << _lat[3] << ",\"field\":" << _lat[4] << ",\"display\":" << disp
-      << ",\"total\":" << _lat[0] + _lat[1] + _lat[2] + _lat[3] + _lat[4] + disp << "}";
+      << ",\"decode\":" << _lat[3] << ",\"field\":" << _lat[4] << ",\"display\":" << _display_ms.load();
+    if (_screen_ms > 0) o << ",\"screen\":" << _screen_ms.load();
+    o << ",\"total\":" << now_analog().latency_ms << "}";
   }
   o << ",\"video\":{\"locked\":" << (!_vstats.acquiring && _vstats.lock_recent > 0.5f ? "true" : "false")
     << ",\"lock\":" << _vstats.lock_recent << ",\"std\":\"" << _vstats.std_name << "\",\"fps\":" << _fps

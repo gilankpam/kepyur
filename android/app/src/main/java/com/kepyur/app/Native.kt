@@ -54,6 +54,12 @@ object Native {
     /** JSON. "watch" (while watching) has the same keys for both systems: kind, mhz, name, locked, fps, bars,
      *  antennas, latency_ms, load, dropped, usb. The rest is each system's own detail (native/radio/radio.h). */
     @JvmStatic external fun status(): String
-    @JvmStatic external fun setSurface(surface: Surface?)
+    /** front: draw straight into the display's buffer where the phone can (no compositor queue, some tearing). */
+    @JvmStatic external fun setSurface(surface: Surface?, front: Boolean)
+    /** The display's refresh rate now (the latency's "screen" stage). */
+    @JvmStatic external fun setRefresh(hz: Float)
+    /** The refresh to ask for now, of `rates`, for the video's measured fps (quest::refresh_for, quest::RefreshHold:
+     *  once, a change after 3 s); 0: nothing to ask. */
+    @JvmStatic external fun refreshFor(rates: FloatArray, fps: Int): Float
     @JvmStatic external fun log(msg: String)
 }

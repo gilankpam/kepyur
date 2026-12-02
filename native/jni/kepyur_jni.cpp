@@ -16,7 +16,9 @@
 #include <thread>
 #include <vector>
 
+#include "front_buffer.h"
 #include "log.h"
+#include "quest/refresh_rate.hpp"
 #include "radio.h"
 #include "usbmode.h"
 
@@ -41,6 +43,8 @@ void file_sink(LogLevel l, const char *line) {
 }
 
 // ---- video output ----
+// Straight into the display's buffer where the window asks for it and the phone can (front_buffer.h), else a CPU
+// copy into the window's queue.
 class Renderer {
 public:
   Renderer() : _th([this] { loop(); }) {}
@@ -51,15 +55,23 @@ public:
     }
     _cv.notify_all();
     _th.join();
-    set_window(nullptr);
-  }
-  // ms from post() to the frame being in the screen's queue, smoothed (Radio::note_display)
-  float display_ms() const { return _display_ms; }
-  void set_window(ANativeWindow *w) {
-    std::lock_guard<std::mutex> l(_m);
     if (_win) ANativeWindow_release(_win);
-    _win = w;
-    _geom_w = _geom_h = 0;
+  }
+  // ms from post() to the frame being in the screen's queue (front buffer: drawn), smoothed (Radio::note_display)
+  float display_ms() const { return _display_ms; }
+  // ms from drawn to lit (Radio::note_screen): with front-buffer drawing half a refresh, the mean wait for the
+  // display's scan to pass a line; 0 through the compositor's queue (not known)
+  float screen_ms() const { return _screen_ms; }
+  void set_refresh(float hz) { _hz = hz; }
+  void set_window(ANativeWindow *w, bool front) {
+    {
+      std::lock_guard<std::mutex> l(_m);
+      if (_win) ANativeWindow_release(_win);
+      _win = w;
+      _front = front;
+      _win_new = true;
+    }
+    _cv.notify_one();
   }
   // DSP thread: copy and go
   void post(const Frame &f) {
@@ -77,50 +89,76 @@ public:
 private:
   void loop() {
     std::vector<uint8_t> px;  // RGBX
-    int w = 0, h = 0;
+    int w = 0, h = 0, geom_w = 0, geom_h = 0;
+    ANativeWindow *win = nullptr;  // the render thread's own reference
+    FrontBuffer fb;
     for (;;) {
-      ANativeWindow *win;
       std::chrono::steady_clock::time_point t_post;
+      bool got;
       {
         std::unique_lock<std::mutex> l(_m);
-        _cv.wait(l, [&] { return _have || _stop; });
-        if (_stop) return;
-        px.swap(_pending);
-        t_post = _t_post;
-        w = _w;
-        h = _h;
-        _have = false;
-        win = _win;
-        if (!win) continue;
-        if (_geom_w != w || _geom_h != h) {
-          ANativeWindow_setBuffersGeometry(win, w, h, WINDOW_FORMAT_RGBX_8888);
-          _geom_w = w;
-          _geom_h = h;
+        _cv.wait(l, [&] { return _have || _stop || _win_new; });
+        if (_stop) break;
+        if (_win_new) {
+          _win_new = false;
+          fb.down();  // before the window is let go: its EGL surface holds it
+          if (win) ANativeWindow_release(win);
+          win = _win;
+          geom_w = geom_h = 0;
+          if (win) {
+            ANativeWindow_acquire(win);
+            if (_front) fb.up(win);
+          }
         }
-        ANativeWindow_acquire(win);
+        got = _have;
+        if (got) {
+          px.swap(_pending);
+          t_post = _t_post;
+          w = _w;
+          h = _h;
+          _have = false;
+        }
       }
-      ANativeWindow_Buffer buf;
-      if (ANativeWindow_lock(win, &buf, nullptr) == 0) {
-        const int rows = std::min(h, buf.height), cols = std::min(w, buf.width);
-        for (int y = 0; y < rows; y++)
-          std::memcpy(static_cast<uint32_t *>(buf.bits) + static_cast<size_t>(y) * buf.stride,
-                      px.data() + static_cast<size_t>(y) * w * 4, static_cast<size_t>(cols) * 4);
-        ANativeWindow_unlockAndPost(win);
+      if (!got || !win) continue;
+      bool shown = false;
+      if (fb.on()) {
+        shown = fb.draw(px.data(), w, h);
+      } else {
+        if (geom_w != w || geom_h != h) {
+          ANativeWindow_setBuffersGeometry(win, w, h, WINDOW_FORMAT_RGBX_8888);
+          geom_w = w;
+          geom_h = h;
+        }
+        ANativeWindow_Buffer buf;
+        if (ANativeWindow_lock(win, &buf, nullptr) == 0) {
+          const int rows = std::min(h, buf.height), cols = std::min(w, buf.width);
+          for (int y = 0; y < rows; y++)
+            std::memcpy(static_cast<uint32_t *>(buf.bits) + static_cast<size_t>(y) * buf.stride,
+                        px.data() + static_cast<size_t>(y) * w * 4, static_cast<size_t>(cols) * 4);
+          ANativeWindow_unlockAndPost(win);
+          shown = true;
+        }
+      }
+      const float hz = _hz;
+      _screen_ms = fb.on() && hz > 0 ? 500.f / hz : 0.f;
+      if (shown) {
         const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t_post).count();
         _display_ms = _display_ms + 0.1f * (ms - _display_ms);
       }
-      ANativeWindow_release(win);
     }
+    fb.down();
+    if (win) ANativeWindow_release(win);
   }
   std::mutex _m;
   std::condition_variable _cv;
-  ANativeWindow *_win = nullptr;
-  int _geom_w = 0, _geom_h = 0;
+  ANativeWindow *_win = nullptr;  // under _m: the window last given, and whether to draw into its front buffer
+  bool _front = false, _win_new = false;
+  std::atomic<float> _hz{0};  // the display's refresh rate
   std::vector<uint8_t> _pending;
   int _w = 0, _h = 0;
   bool _have = false, _stop = false;
   std::chrono::steady_clock::time_point _t_post;  // under _m: when the frame in _pending came
-  std::atomic<float> _display_ms{0};
+  std::atomic<float> _display_ms{0}, _screen_ms{0};
   std::thread _th;
 };
 
@@ -151,6 +189,7 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_Native_init(JNIEnv *env, jclass, jstr
     g_radio = std::make_unique<Radio>([](const Frame &f) {
       g_render->post(f);
       g_radio->note_display(g_render->display_ms());
+      g_radio->note_screen(g_render->screen_ms());
     });
   char day[16];  // the file's lines carry the time only: the date once per start, to find a flight afterwards
   const time_t now = time(nullptr);
@@ -262,9 +301,22 @@ JNIEXPORT jint JNICALL Java_com_kepyur_app_Native_osd(JNIEnv *env, jclass, jshor
   return jint(gen & 0x7fffffff);
 }
 
-JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setSurface(JNIEnv *env, jclass, jobject surface) {
+JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setSurface(JNIEnv *env, jclass, jobject surface, jboolean front) {
   if (!g_render) return;
-  g_render->set_window(surface ? ANativeWindow_fromSurface(env, surface) : nullptr);
+  g_render->set_window(surface ? ANativeWindow_fromSurface(env, surface) : nullptr, front);
+}
+
+JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setRefresh(JNIEnv *, jclass, jfloat hz) {
+  if (g_render) g_render->set_refresh(hz);
+}
+
+// The phone's refresh as the Quest's (quest/refresh_rate.hpp), on the UI thread's status poll.
+JNIEXPORT jfloat JNICALL Java_com_kepyur_app_Native_refreshFor(JNIEnv *env, jclass, jfloatArray rates, jint fps) {
+  static quest::RefreshHold hold;  // the UI thread's alone
+  std::vector<float> r(env->GetArrayLength(rates));
+  env->GetFloatArrayRegion(rates, 0, jsize(r.size()), r.data());
+  const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+  return hold.next(quest::refresh_for(r, fps), now);
 }
 
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_log(JNIEnv *env, jclass, jstring msg) {
