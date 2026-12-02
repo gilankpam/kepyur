@@ -166,7 +166,7 @@ private:
 };
 
 std::unique_ptr<Renderer> g_render;
-std::atomic<bool> g_strips{true};  // Native.setStrips (debug)
+std::atomic<bool> g_strips{true};  // Native.setStrips (Settings' Low latency)
 std::unique_ptr<Radio> g_radio;
 std::mutex g_api;  // serialises open/close against the other calls
 }  // namespace

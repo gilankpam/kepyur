@@ -265,24 +265,32 @@ void strips(const char *rec) {
     hdz::decode_frame(c, n, one.data());
     whole.push_back(one);
   };
-  int next = 0;
-  size_t calls = 0;
-  const hdz::FrontEnd::FrameFn to_built = [&](const uint8_t *c, size_t n, int row0, int row1) {
-    assert(row0 == next && row1 > row0 && row1 <= hdz::ROWS);
-    // before the frame's last: ten rows, all their cells there, and out before another symbol (under 900 cells) came
-    if (row1 < hdz::ROWS) assert(row1 - row0 == 10 && n >= row1 * ROW && n < row1 * ROW + 900);
-    hdz::decode_rows(c, n, pic.data(), row0, row1);
-    calls++;
-    next = row1 < hdz::ROWS ? row1 : 0;
-    if (!next) built.push_back(pic);
-  };
-  hdz::FrontEnd fa(OFFSET), fb(OFFSET);
-  fb.set_strips(10);
+  hdz::FrontEnd fa(OFFSET);
   for (size_t at = 0; at < PAIRS; at += CHUNK) fa.push(&iq[2 * at], std::min(CHUNK, PAIRS - at), to_whole);
-  for (size_t at = 0; at < PAIRS; at += CHUNK) fb.push(&iq[2 * at], std::min(CHUNK, PAIRS - at), to_built);
-  std::printf("strips: %zu frames in %zu strips, %zu whole\n", built.size(), calls, whole.size());
-  assert(whole.size() >= 25 && calls == 9 * whole.size());
-  assert(built == whole && fb.status().frames == fa.status().frames && fb.status().dropped == fa.status().dropped);
+  // strips throughout, then switched on and off every 3.8 ms as Settings' Low latency can be, anywhere in a frame:
+  // off, what is left of the frame comes with its last symbol; on, the rows there so far come at once
+  for (const bool toggle : {false, true}) {
+    int next = 0;
+    size_t calls = 0;
+    built.clear();
+    const hdz::FrontEnd::FrameFn to_built = [&](const uint8_t *c, size_t n, int row0, int row1) {
+      assert(row0 == next && row1 > row0 && row1 <= hdz::ROWS);
+      // before the frame's last: ten rows, all their cells there, and out before another symbol (under 900 cells) came
+      if (row1 < hdz::ROWS) assert(n >= row1 * ROW && (toggle ? row1 - row0 >= 10 : row1 - row0 == 10 && n < row1 * ROW + 900));
+      hdz::decode_rows(c, n, pic.data(), row0, row1);
+      calls++;
+      next = row1 < hdz::ROWS ? row1 : 0;
+      if (!next) built.push_back(pic);
+    };
+    hdz::FrontEnd fb(OFFSET);
+    for (size_t at = 0, i = 0; at < PAIRS; at += CHUNK, i++) {
+      fb.set_strips(!toggle || i / 37 % 2 == 0 ? 10 : 0);
+      fb.push(&iq[2 * at], std::min(CHUNK, PAIRS - at), to_built);
+    }
+    std::printf("strips%s: %zu frames in %zu strips, %zu whole\n", toggle ? ", switched on and off" : "", built.size(), calls, whole.size());
+    assert(whole.size() >= 25 && (toggle ? calls > 3 * whole.size() && calls < 8 * whole.size() : calls == 9 * whole.size()));
+    assert(built == whole && fb.status().frames == fa.status().frames && fb.status().dropped == fa.status().dropped);
+  }
 }
 
 // on_cells_ captures `this`: a copied or moved Decoder would call into the old one (use after free)

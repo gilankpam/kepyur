@@ -102,6 +102,7 @@ open class MainActivity : Activity() {
         mode = intent?.getStringExtra("mode") ?: "normal"
         Native.init(getExternalFilesDir(null)!!.absolutePath + "/kepyur.log")
         Native.setComb(prefs.comb)  // the native Radio lives for the whole process
+        Native.setStrips(prefs.strips)
         Native.setDiversity(diversityMode())
         Native.log("start, mode=$mode, ${Build.MANUFACTURER} ${Build.MODEL} Android ${Build.VERSION.RELEASE}")
         buildUi()
@@ -134,7 +135,8 @@ open class MainActivity : Activity() {
      *  --ef watch 5769 --es kind analog|hdz   tune there and decode it as that system (default analog), found or not
      *  --ei pin 1|0|-1                    HDZero: Native.setPin
      *  --ez front false|true              the picture through the compositor's queue, or the front buffer (default)
-     *  --ez strips false|true             on the front buffer: each field or frame whole, or in strips (default)
+     *  --ez strips false|true             on the front buffer: each field or frame whole, or in strips (until the
+     *                                     setting, Video > Low latency, is next changed or the app restarted)
      *  (gain 999: each system's own way again, the default; < 0: the chip's AGC) */
     private fun debugExtras(i: Intent) {
         if (i.hasExtra("front")) {
@@ -638,6 +640,7 @@ open class MainActivity : Activity() {
         when (key) {
             "comb" -> { Native.setComb(prefs.comb); Native.log("settings: comb ${prefs.comb}") }
             "diversity" -> { Native.setDiversity(diversityMode()); Native.log("settings: diversity ${prefs.diversity}") }
+            "strips" -> { Native.setStrips(prefs.strips); Native.log("settings: strips ${prefs.strips}") }  // (from the next field or frame)
         }
         // the decoder is rebuilt by a new watch; the readout follows prefs on the next poll
         // (watchingHz outlives the watch: only a watch in the last status is rebuilt)

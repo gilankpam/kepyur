@@ -207,7 +207,7 @@ are in the status (`"latency"`) and in the log's `status:` line:
 | demod | unpack, combine, demod of that bank | measured |
 | decode queue | its samples waiting for the decode thread (up to 26 ms when that thread is behind) | measured |
 | decode | from there to the finished frame | measured |
-| field | a field is shown when it is complete: its last line is new, its first most of a field old; the mean | from the standard: NTSC 7.9 ms, PAL 9.4 ms; 1.0 ms where the phone draws straight into the display's buffer: the field then goes up in strips of 32 lines as they are decoded |
+| field | a field is shown when it is complete: its last line is new, its first most of a field old; the mean | from the standard: NTSC 7.9 ms, PAL 9.4 ms; 1.0 ms where the phone draws straight into the display's buffer: the field then goes up in strips of 32 lines as they are decoded (Settings → Video → Low latency, on by default) |
 | display | copying the frame and posting it to the screen's queue | measured (the app; 0 in `kp_live`) |
 
 Not in it: the camera and VTX, the adapter and USB before a bank arrives (a bank is 0.2 ms long), the screen after
