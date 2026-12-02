@@ -7,7 +7,7 @@
 //
 // Commands (one line of text each), every one answered by a "reply" event:
 //   usb3                 switch an 8812BU at USB 2 to USB 3 (it re-enumerates); text = wifi-sdr's result name
-//   open                 bring the adapter up (~3 s) and watch at 20 MS/s (WebUSB cannot carry 40)
+//   open                 bring the adapter up (~3 s); watches at 40 MS/s (analog falls back to 20 on faults)
 //   close | idle
 //   scan [MHZ]           scan, then watch MHZ if found (or anyway), else the pilot being watched / the strongest
 //   watch MHZ
@@ -121,7 +121,6 @@ void run(const std::string &line) {
       reply(op, true, usb3());
     } else if (op == "open") {
       g_radio->open(-1);
-      g_radio->set_watch_rate(2);
       reply(op, true, g_radio->superspeed() ? "USB 3" : "USB 2");
     } else if (op == "close") {
       g_radio->close();
