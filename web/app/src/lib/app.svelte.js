@@ -38,7 +38,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     lastFrameAt: 0, letterbox: 0, placement: null, // set by the video stage
     ackFrame: (ms) => radio.post({ t: 'ack', ms }),
 
-    connect, retry, pick, scanFor, stopScan, setPref, startUsbTest, details, logLines: () => log,
+    connect, retry, pick, scanFor, command: (t) => cmd(t), stopScan, setPref, startUsbTest, details, logLines: () => log,
     get unplugged() { return app.flying && app.state === AppState.NO_ADAPTER; },
   });
 
