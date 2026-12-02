@@ -134,12 +134,17 @@ open class MainActivity : Activity() {
      *  --ef watch 5769 --es kind analog|hdz   tune there and decode it as that system (default analog), found or not
      *  --ei pin 1|0|-1                    HDZero: Native.setPin
      *  --ez front false|true              the picture through the compositor's queue, or the front buffer (default)
+     *  --ez strips false|true             analog on the front buffer: each field whole, or in strips (default)
      *  (gain 999: each system's own way again, the default; < 0: the chip's AGC) */
     private fun debugExtras(i: Intent) {
         if (i.hasExtra("front")) {
             front = i.getBooleanExtra("front", true)
             videoView?.holder?.surface?.takeIf { it.isValid }?.let { Native.setSurface(it, front) }
             Native.log("debug: front buffer $front")
+        }
+        if (i.hasExtra("strips")) {
+            Native.setStrips(i.getBooleanExtra("strips", true))
+            Native.log("debug: strips ${i.getBooleanExtra("strips", true)}")
         }
         if (i.hasExtra("pin")) {
             Native.setPin(i.getIntExtra("pin", -1))

@@ -166,6 +166,7 @@ private:
 };
 
 std::unique_ptr<Renderer> g_render;
+std::atomic<bool> g_strips{true};  // Native.setStrips (debug)
 std::unique_ptr<Radio> g_radio;
 std::mutex g_api;  // serialises open/close against the other calls
 }  // namespace
@@ -196,7 +197,7 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_Native_init(JNIEnv *env, jclass, jstr
   if (!g_radio)
     g_radio = std::make_unique<Radio>([](const Frame &f) {
       g_render->post(f);
-      g_radio->set_strips(g_render->front_on());
+      g_radio->set_strips(g_strips && g_render->front_on());
       g_radio->note_display(g_render->display_ms());
       g_radio->note_screen(g_render->screen_ms());
     });
@@ -314,6 +315,8 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setSurface(JNIEnv *env, jclass
   if (!g_render) return;
   g_render->set_window(surface ? ANativeWindow_fromSurface(env, surface) : nullptr, front);
 }
+
+JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setStrips(JNIEnv *, jclass, jboolean on) { g_strips = on; }
 
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setRefresh(JNIEnv *, jclass, jfloat hz) {
   if (g_render) g_render->set_refresh(hz);

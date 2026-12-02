@@ -11,6 +11,9 @@
 #   scripts/phone.sh logs [NAME]             pull kepyur.log + logcat into logs/<date>-NAME/
 #   scripts/phone.sh record2 [SECONDS]       while the app is watching: record both antennas (default 5 s) and
 #                                            pull the take into rec/ (then: scripts/antennas.sh rec/NAME.cs16)
+#   scripts/phone.sh strips [SECONDS]        while the app is watching analog: fields whole against in strips, each
+#                                            SECONDS (default 30) twice in turn; the latency stages and the app's
+#                                            CPU of each (waits up to 10 min for a picture)
 #   scripts/phone.sh bench [REC.cs16]        the decoder's speed on the device, no adapter: kp_replay on 1.2 s of a
 #                                            two-antenna take (default rec/ab-still.cs16), one antenna and both, on
 #                                            a fastest core and on one of the next class
@@ -108,6 +111,40 @@ bench_hdz() {
   done
 }
 
+# Analog, whole fields against strips (--ez strips), in turn: per stretch the means of the status lines' latency
+# stages (each the last second's mean, one line every 5 s; the first after the switch left out) and the app's CPU.
+strips() {
+  local secs=$1 i pid on t0 c0 t1 c1
+  ticks() { adb shell cat /proc/$pid/stat | awk '{ print $14 + $15 }'; }
+  last() { adb shell cat "$APP_LOG" | grep -a "status: watch" | tail -1; }
+  echo "waiting for an analog picture (adapter in the phone, VTX on, the app watching it) ..."
+  for i in $(seq 1 120); do
+    last | grep -qE "lock (0\.9|1\.0)[0-9] fps [5-6][0-9]" && break
+    [ "$i" = 120 ] && { echo "no analog picture in 10 min: $(last | cut -c1-160)" >&2; exit 1; }
+    sleep 5
+  done
+  pid=$(adb shell pidof $PKG | tr -d '\r')
+  echo "screen: $(adb shell cat "$APP_LOG" | grep -a "screen: " | tail -1 | cut -c16-), $(adb shell dumpsys display | grep -m1 -o 'mActiveRenderFrameRate=[0-9.]*')"
+  for on in false true false true; do
+    adb shell am start -n $PKG/$ACT --ez strips $on > /dev/null
+    sleep 7
+    t0=$(date +%s.%N); c0=$(ticks)
+    local n0; n0=$(adb shell cat "$APP_LOG" | wc -l)
+    sleep "$secs"
+    t1=$(date +%s.%N); c1=$(ticks)
+    adb shell cat "$APP_LOG" | tail -n +$((n0 + 1)) | grep -a "status: watch" | awk -v on=$on -v cpu=$(awk "BEGIN { print ($c1 - $c0) / 100 / ($t1 - $t0) }") '
+      { for (i = 1; i <= NF; i++) if ($i == "fps") fps += $(i + 1)
+        sub(/.*latency /, "")  # usb queue A demod B decode queue C decode D field E display F screen G = H ms
+        for (i = 1; i <= NF; i++) { if ($i == "field") f += $(i + 1); if ($i == "display") d += $(i + 1); if ($i == "screen") s += $(i + 1);
+                                    if ($i == "decode" && $(i + 1) != "queue") de += $(i + 1); if ($i == "=") tot += $(i + 1) }
+        n++ }
+      END { if (!n) { print "strips " on ": no status lines"; exit }
+            printf "strips %-5s  field %.1f  decode %.1f  display %.1f  screen %.1f  total %.1f ms  fps %.0f  app cpu %.2f cores  (%d status lines)\n",
+                   on, f / n, de / n, d / n, s / n, tot / n, fps / n, cpu, n }'
+  done
+  echo "thermal: $(adb shell dumpsys thermalservice | grep -m1 'Thermal Status' | tr -d '\r')"
+}
+
 case "${1:-}" in
   pair) adb pair "$2" "$3" ;;
   connect) adb connect "$2"; adb devices ;;
@@ -156,5 +193,6 @@ case "${1:-}" in
     ;;
   bench) bench "${2:-}" ;;
   bench-hdz) bench_hdz ;;
-  *) sed -n '2,19p' "$0"; exit 2 ;;
+  strips) strips "${2:-30}" ;;
+  *) sed -n '2,22p' "$0"; exit 2 ;;
 esac
