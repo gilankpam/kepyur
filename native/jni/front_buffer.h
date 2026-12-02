@@ -1,8 +1,8 @@
-// kepyur screen: front-buffer drawing (backported from fpvDROID's render/front_buffer). The window surface is made
+// kepyur screen: front-buffer drawing. The window surface is made
 // single-buffered (EGL_KHR_mutable_render_buffer: the buffer queue in shared-buffer mode), so a frame is drawn
 // straight into the buffer the display scans out, with no queue and no compositor frame in between.
 // EGL_ANDROID_front_buffer_auto_refresh has the compositor take that buffer at every refresh, queued or not.
-// The price is tearing where the scan passes the drawing. fpvDROID measured 34 -> 5 ms (Pixel 8 Pro, 120 Hz).
+// The price is tearing where the scan passes the drawing.
 #pragma once
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
