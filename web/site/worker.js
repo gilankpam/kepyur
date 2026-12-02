@@ -11,7 +11,7 @@ const handle = (m) => {
     const p = mod.stringToNewUTF8(m.text);
     mod._kp_cmd(p);
     mod._free(p);
-  } else if (m.t === 'ack') mod._kp_frame_ack();
+  } else if (m.t === 'ack') mod._kp_frame_ack(0);
 };
 self.onmessage = ({ data }) => (mod ? handle(data) : queue.push(data));
 

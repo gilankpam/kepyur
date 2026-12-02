@@ -219,7 +219,7 @@ function startScan(from, preferMhz = 0) {
     card('Scanning for video…', { busy: true });
   }
   $('scan').disabled = true;
-  cmd(preferMhz ? `scan ${preferMhz}` : 'scan');
+  cmd(`scan 1 ${preferMhz * 1e6} 0`);
 }
 
 // ---- status (2 Hz) ----
@@ -295,7 +295,7 @@ function renderPilots(s) {
 }
 $('pilots').addEventListener('click', (e) => {
   const row = e.target.closest('.row');
-  if (row) cmd(`watch ${row.dataset.mhz}`);
+  if (row) cmd(`watch ${row.dataset.mhz * 1e6} 0`);
 });
 $('scan').onclick = () => startScan('settings');
 $('rescan').onclick = () => startScan('card');
@@ -428,6 +428,7 @@ function renderDebug() {
   $('dbg-log').textContent = logLines.slice(-80).reverse().join('\n');
 }
 if (DEBUG) {
+  window.kp = cmd; // the console: kp('watch 5658000000 1')
   const d = $('debug');
   d.hidden = false;
   d.innerHTML = '<div><button data-c="test 2 20">Test 20 MS/s 20 s</button><button data-c="test 1 20">Test 40 MS/s 20 s</button>' +
