@@ -70,7 +70,7 @@ public:
   void set_refresh(float hz) { _hz = hz; }
   void set_layer_screen(float ms) { _layer_ms = ms; }
   // The window is a Quest layer, which takes strips too (Native.setLayerStrips): each is posted as it comes, the
-  // whole picture with it. The layer's queue keeps the newest: 485 posts a second at 120 Hz never waited over
+  // whole picture with it (HDZero's are larger there for that: kLayerHdzRows). The layer's queue keeps the newest: 485 posts a second at 120 Hz never waited over
   // 0.7 ms for a buffer (Quest 3S, 2026-12-03). Not for the phone compositor's queue, which shows them in turn.
   void set_layer_strips(bool on) { _layer_strips = on; }
   bool layer_strips() const { return _layer_strips; }
@@ -173,6 +173,10 @@ private:
 
 std::unique_ptr<Renderer> g_render;
 std::atomic<bool> g_strips{true};  // Native.setStrips (Settings' Low latency)
+// HDZero's strip on a Quest layer, picture rows: its 2.7 MB picture is posted whole with every strip, on a headset
+// that runs near its limit. Quest 3S, two antennas, 2026-12-03, the readout and the app's CPU (cores): whole frames
+// 31.6 ms, 2.44; 45 rows 25.8, 2.51; 30 rows 23.7, 2.55; 18 rows 22.1, 2.63; 10 rows 21.9, 2.74. Nothing dropped at any.
+constexpr int kLayerHdzRows = 18;
 std::unique_ptr<Radio> g_radio;
 std::mutex g_api;  // serialises open/close against the other calls
 }  // namespace
@@ -203,8 +207,7 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_Native_init(JNIEnv *env, jclass, jstr
   if (!g_radio)
     g_radio = std::make_unique<Radio>([](const Frame &f) {
       g_render->post(f);
-      // a Quest layer: analog's alone (f.std; HDZero's 2.7 MB picture 540 times a second has not been tried there)
-      g_radio->set_strips(g_strips && (g_render->front_on() || (g_render->layer_strips() && f.std)));
+      g_radio->set_strips(g_strips && (g_render->front_on() || g_render->layer_strips()));
       g_radio->note_display(g_render->display_ms());
       g_radio->note_screen(g_render->screen_ms());
     });
@@ -327,6 +330,7 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setStrips(JNIEnv *, jclass, jb
 
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setLayerStrips(JNIEnv *, jclass, jboolean on) {
   if (g_render) g_render->set_layer_strips(on);
+  if (g_radio) g_radio->set_hdz_strip_rows(on ? kLayerHdzRows : Radio::kHdzStripRows);
 }
 
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setRefresh(JNIEnv *, jclass, jfloat hz) {

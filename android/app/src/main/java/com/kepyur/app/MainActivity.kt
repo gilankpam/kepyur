@@ -135,7 +135,7 @@ open class MainActivity : Activity() {
      *  --ef watch 5769 --es kind analog|hdz   tune there and decode it as that system (default analog), found or not
      *  --ei pin 1|0|-1                    HDZero: Native.setPin
      *  --ez front false|true              the picture through the compositor's queue, or the front buffer (default)
-     *  --ez strips false|true             on the front buffer: each field or frame whole, or in strips (until the
+     *  --ez strips false|true             on the front buffer or a Quest layer: each field or frame whole, or in strips (until the
      *                                     setting, Video > Low latency, is next changed or the app restarted)
      *  (gain 999: each system's own way again, the default; < 0: the chip's AGC) */
     private fun debugExtras(i: Intent) {

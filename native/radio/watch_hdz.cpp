@@ -468,7 +468,7 @@ void Radio::equalize_loop() {
       if (b.gap) b.fe->equalize_gap();  // symbols are missing: as an unlock, the frame in progress is dropped and the next start awaited
       done.clear();
       _eq_ts = b.ts;
-      b.fe->set_strips(_strips ? kHdzStripRows : 0);
+      b.fe->set_strips(_strips ? _hdz_rows.load() : 0);
       b.fe->equalize(std::move(b.syms), _on_cells, done);  // (it keeps the batch a few rounds: hdz::EqIn)
       if (const hdz::Osd &o = b.fe->osd(); o.packets != link_packets || b.fe.get() != link_fe) {
         std::lock_guard<std::mutex> l(_m);
@@ -575,7 +575,7 @@ void Radio::decode_hdz_loop() {
     if (!cells.empty()) {
       const auto ta = Clock::now();
       next_row = row0, end_row = row1;
-      if (row1 - row0 == hdz::ROWS) {  // (a strip is a ninth of the work: not worth waking the helper for)
+      if (row1 - row0 > kHdzStripRows) {  // (a strip of that size is a ninth of the work: not worth waking the helper for)
         {
           std::lock_guard<std::mutex> l(hm);
           job = &cells;

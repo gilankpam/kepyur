@@ -107,20 +107,23 @@ def hdzero(sim):
     # new, as a screen that draws only those): the same pictures at the same rate, counted once each, and the
     # picture's age when it goes out a strip's, not a frame's
     whole = pictures(out)
-    st, out, rate = run(sim, 'r1-g12.cs16', ['--watch', '5658', '--kind', 'hdz', '--frames', '--strips'], 6)
-    v, lat = st['video'], st['latency']
-    check(len(out) % FRAME == 0 and len(out) // FRAME >= 100 and rate >= 50 and 50 <= v['fps'] <= 65
-          and st['decode_dropped'] == 0, 'in strips: %d pictures, %.1f a second, fps %.0f, decode dropped %d'
-          % (len(out) // FRAME, rate, v['fps'], st['decode_dropped']), st)
-    check(abs(lat['frame'] - 1.5) < 0.05 and abs(sum(x for k, x in lat.items() if k != 'total') - lat['total']) < 0.01,
-          'in strips: a line is %.1f ms old when it goes out (whole frames: 8.6), latency %.1f ms' % (lat['frame'], lat['total']), st)
-    # each picture against the whole-frame run's most like it, picture row by picture row (8 lines; 2 of them
-    # sampled): a row left out of a strip is another frame's, 1-3 % the same. (Not byte for byte: on a busy PC
-    # the same frame comes out with a few blocks different from run to run, whole frames too; rows stay over 97 %)
-    got = pictures(out)[20:120:10]
-    rows = [(whole[(whole == g).reshape(len(whole), -1).mean(1).argmax()] == g).reshape(90, -1).mean(1).min() for g in got]
-    check(len(got) == 10 and min(rows) > 0.9, 'in strips: 10 of the pictures, each put together from its strips, are '
-          'pictures of the whole-frame run in every picture row (the worst row %.3f the same)' % min(rows), st)
+    # (10 rows a strip, the phone's: 1.5 ms; 18, the Quest's, which the decode thread's helper shares in: 2.2)
+    for extra, age in ([], 1.5), (['18'], 2.2):
+        what = 'in strips%s' % (' of %s rows' % extra[0] if extra else '')
+        st, out, rate = run(sim, 'r1-g12.cs16', ['--watch', '5658', '--kind', 'hdz', '--frames', '--strips'] + extra, 6)
+        v, lat = st['video'], st['latency']
+        check(len(out) % FRAME == 0 and len(out) // FRAME >= 100 and rate >= 50 and 50 <= v['fps'] <= 65
+              and st['decode_dropped'] == 0, '%s: %d pictures, %.1f a second, fps %.0f, decode dropped %d'
+              % (what, len(out) // FRAME, rate, v['fps'], st['decode_dropped']), st)
+        check(abs(lat['frame'] - age) < 0.05 and abs(sum(x for k, x in lat.items() if k != 'total') - lat['total']) < 0.01,
+              '%s: a line is %.1f ms old when it goes out (whole frames: 8.6), latency %.1f ms' % (what, lat['frame'], lat['total']), st)
+        # each picture against the whole-frame run's most like it, picture row by picture row (8 lines; 2 of them
+        # sampled): a row left out of a strip is another frame's, 1-3 % the same. (Not byte for byte: on a busy PC
+        # the same frame comes out with a few blocks different from run to run, whole frames too; rows stay over 97 %)
+        got = pictures(out)[20:120:10]
+        rows = [(whole[(whole == g).reshape(len(whole), -1).mean(1).argmax()] == g).reshape(90, -1).mean(1).min() for g in got]
+        check(len(got) == 10 and min(rows) > 0.9, '%s: 10 of the pictures, each put together from its strips, are '
+              'pictures of the whole-frame run in every picture row (the worst row %.3f the same)' % (what, min(rows)), st)
 
     # the stream jams 3 s in (as on a Quest 3S): the radio reopens the adapter at the first failed restart
     st, out, _ = run(sim, 'r1-g12.cs16', ['--watch', '5658', '--kind', 'hdz', '--frames'], 10, KP_SIM_JAM_S='3')

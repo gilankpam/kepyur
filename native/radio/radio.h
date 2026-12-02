@@ -86,6 +86,10 @@ public:
   // lines at a time, FrontEnd::set_strips; HDZero kHdzStripRows picture rows), from the next field or frame on.
   // For a sink that puts a strip on the screen at once: through a queue that shows every picture in turn it only costs.
   void set_strips(bool on) { _strips = on; }
+  // HDZero: how many picture rows a strip has, from the next frame on. kHdzStripRows unless said: 80 lines, 1.9 ms
+  // of picture, 9 strips a frame.
+  static constexpr int kHdzStripRows = 10;
+  void set_hdz_strip_rows(int rows) { _hdz_rows = rows; }
   // What a watch does with the adapter's two antennas, from the next watch on (the scan listens on A).
   // One (the default): antenna A. Combine: both combined (analog: added in phase, dsp/combine.h; HDZero: carrier
   // by carrier), through fades one antenna does not ride out, for more CPU. Best: one at a time, the better one
@@ -114,7 +118,7 @@ public:
   //   decode_q, decode  as analog                                                (measured)
   //   frame    the picture's mean age when its frame is complete: half a frame, and the symbols the equalizer
   //            waits for after a frame's last before it finishes that one (from the decoder's constants: 8.6); in
-  //            strips (set_strips) half a strip and those symbols: 1.5
+  //            strips (set_strips) half a strip and those symbols: 1.5 (the Quest's larger strips: 2.2)
   // Both:
   //   display  what the FrameSink's owner reports with note_display (the app: until the frame is posted to
   //            the screen's queue; with front-buffer drawing: until it is drawn in the buffer the display shows);
@@ -225,6 +229,7 @@ private:
   std::thread _dsp;
   std::atomic<bool> _stop{false};
   std::atomic<bool> _strips{false};   // set_strips
+  std::atomic<int> _hdz_rows{kHdzStripRows};  // set_hdz_strip_rows
   std::atomic<float> _display_ms{0};  // note_display
   std::atomic<float> _screen_ms{0};   // note_screen
   // The system whose frames go to the sink (a Kind), -1 while nothing is watched: a frame still on its way
@@ -395,7 +400,6 @@ private:
     int row0, row1;  // the picture rows to decode of it
   };
   static constexpr size_t kDecodeQueue = 4;  // frames (in strips: as many rows)
-  static constexpr int kHdzStripRows = 10;   // set_strips: 80 lines, 1.9 ms of picture, 9 strips a frame
   std::thread _hdecoder;
   std::mutex _hdqm;
   std::condition_variable _hdqcv;

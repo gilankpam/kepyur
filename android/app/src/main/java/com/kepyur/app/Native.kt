@@ -58,7 +58,7 @@ object Native {
     @JvmStatic external fun setSurface(surface: Surface?, front: Boolean)
     /** Settings' Low latency: the picture in strips where the front buffer is drawn into (the default), or whole. */
     @JvmStatic external fun setStrips(on: Boolean)
-    /** The surface given is a Quest layer: it takes strips too (analog's), each posted as it comes. */
+    /** The surface given is a Quest layer: it takes strips too, each posted as it comes (HDZero's larger ones). */
     @JvmStatic external fun setLayerStrips(on: Boolean)
     /** The display's refresh rate now (the latency's "screen" stage). */
     @JvmStatic external fun setRefresh(hz: Float)

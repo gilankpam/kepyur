@@ -11,7 +11,8 @@
 //   ... --gain DB|auto                      fixed gain, or each system's own way (the default)
 //   ... --record SECONDS PREFIX             save the first SECONDS of the watch as PREFIX.cs16 + .json (two
 //                                           antennas: + PREFIX-b.cs16), then stop
-//   ... --strips                            the watched picture in strips as it is decoded (Radio::set_strips);
+//   ... --strips [ROWS]                     the watched picture in strips as it is decoded (Radio::set_strips;
+//                                           ROWS: HDZero's strip size in picture rows, 10 unless given);
 //                                           --frames still writes whole pictures, each put together from its strips
 //   ... --frames | ffplay -f rawvideo -pixel_format rgb0 -video_size 720x480 -framerate 60 -fflags nobuffer -i -
 //                                           (HDZero: 960x720)
@@ -42,6 +43,7 @@ int main(int argc, char **argv) {
   int rate = 1;
   Diversity diversity = Diversity::One;
   bool frames = false, strips = false;
+  int strip_rows = 0;
   for (int i = 1; i < argc; i++) {
     const std::string k = argv[i];
     if (k == "--scan") {
@@ -56,7 +58,10 @@ int main(int argc, char **argv) {
     else if (k == "--stop-after" && i + 1 < argc) stop_after = std::atof(argv[++i]);
     else if (k == "--retune" && i + 2 < argc) { retune_s = std::atof(argv[++i]); retune_mhz = std::atof(argv[++i]); }
     else if (k == "--frames") frames = true;
-    else if (k == "--strips") strips = true;
+    else if (k == "--strips") {
+      strips = true;
+      if (i + 1 < argc && std::atoi(argv[i + 1]) > 0) strip_rows = std::atoi(argv[++i]);
+    }
     else if (k == "--antennas" && i + 1 < argc) {
       const std::string v = argv[++i];
       diversity = v == "best" ? Diversity::Best : v == "2" ? Diversity::Combine : Diversity::One;
@@ -65,7 +70,7 @@ int main(int argc, char **argv) {
     else if (k == "-v") set_log_debug(true);
     else {
       std::fprintf(stderr, "usage: kp_live [--scan [analog|hdz|both] [--stop-after SECONDS] | --watch MHZ [--kind analog|hdz] [--retune SECONDS MHZ] | --test RATE_SEL "
-                           "SECONDS] [--antennas 1|2|best] [--gain DB|auto] [--record SECONDS PREFIX] [--frames] [--strips] [-v]\n");
+                           "SECONDS] [--antennas 1|2|best] [--gain DB|auto] [--record SECONDS PREFIX] [--frames] [--strips [ROWS]] [-v]\n");
       return 2;
     }
   }
@@ -91,6 +96,7 @@ int main(int argc, char **argv) {
   radio.set_diversity(diversity);
   radio.set_gain(gain);
   radio.set_strips(strips);
+  if (strip_rows) radio.set_hdz_strip_rows(strip_rows);
   if (rec_secs > 0) radio.record(rec_secs, rec_prefix);
   if (mode == "scan") radio.scan(systems);
   else if (mode == "watch") radio.watch(mhz * 1e6, kind);

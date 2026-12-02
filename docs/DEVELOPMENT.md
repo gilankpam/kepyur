@@ -217,7 +217,8 @@ HDZero is measured the same way, with its own stages: usb queue, resample, front
 queue before it to the queue after), decode queue, decode, and `frame` in place of `field`: half the 409 symbols
 a frame's picture takes (the 17 before them are its header) plus the 15 symbols the equalizer waits for after a
 frame's last, 8.6 ms from the decoder's constants (1.5 ms where the phone draws straight into the display's
-buffer: the frame then goes up in strips of 10 picture rows, 80 lines). `kp_sim` on this PC,
+buffer: the frame then goes up in strips of 10 picture rows, 80 lines; 2.2 ms on the Quest, in strips of 18 rows,
+larger because the whole picture is posted to the layer with each). `kp_sim` on this PC,
 one antenna: 0.0 + 0.1 + 0.0 + 0.1 + 0.0 + 1.3 + 8.6 = 10.0 ms. Not measured on a phone or a Quest yet. The
 status's `watch.latency_ms` is the total for whichever system is watched.
 

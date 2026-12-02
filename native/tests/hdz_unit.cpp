@@ -267,16 +267,18 @@ void strips(const char *rec) {
   };
   hdz::FrontEnd fa(OFFSET);
   for (size_t at = 0; at < PAIRS; at += CHUNK) fa.push(&iq[2 * at], std::min(CHUNK, PAIRS - at), to_whole);
-  // strips throughout, then switched on and off every 3.8 ms as Settings' Low latency can be, anywhere in a frame:
-  // off, what is left of the frame comes with its last symbol; on, the rows there so far come at once
-  for (const bool toggle : {false, true}) {
+  // strips throughout, ten rows at a time and thirty (the Quest posts a whole picture for each: fewer, larger);
+  // then switched on and off every 3.8 ms as Settings' Low latency can be, anywhere in a frame: off, what is left of
+  // the frame comes with its last symbol; on, the rows there so far come at once
+  struct Case { int rows; bool toggle; };
+  for (const Case k : {Case{10, false}, Case{30, false}, Case{10, true}}) {
     int next = 0;
     size_t calls = 0;
     built.clear();
     const hdz::FrontEnd::FrameFn to_built = [&](const uint8_t *c, size_t n, int row0, int row1) {
       assert(row0 == next && row1 > row0 && row1 <= hdz::ROWS);
-      // before the frame's last: ten rows, all their cells there, and out before another symbol (under 900 cells) came
-      if (row1 < hdz::ROWS) assert(n >= row1 * ROW && (toggle ? row1 - row0 >= 10 : row1 - row0 == 10 && n < row1 * ROW + 900));
+      // before the frame's last: a strip's rows, all their cells there, and out before another symbol (under 900 cells) came
+      if (row1 < hdz::ROWS) assert(n >= row1 * ROW && (k.toggle ? row1 - row0 >= k.rows : row1 - row0 == k.rows && n < row1 * ROW + 900));
       hdz::decode_rows(c, n, pic.data(), row0, row1);
       calls++;
       next = row1 < hdz::ROWS ? row1 : 0;
@@ -284,11 +286,12 @@ void strips(const char *rec) {
     };
     hdz::FrontEnd fb(OFFSET);
     for (size_t at = 0, i = 0; at < PAIRS; at += CHUNK, i++) {
-      fb.set_strips(!toggle || i / 37 % 2 == 0 ? 10 : 0);
+      fb.set_strips(!k.toggle || i / 37 % 2 == 0 ? k.rows : 0);
       fb.push(&iq[2 * at], std::min(CHUNK, PAIRS - at), to_built);
     }
-    std::printf("strips%s: %zu frames in %zu strips, %zu whole\n", toggle ? ", switched on and off" : "", built.size(), calls, whole.size());
-    assert(whole.size() >= 25 && (toggle ? calls > 3 * whole.size() && calls < 8 * whole.size() : calls == 9 * whole.size()));
+    std::printf("strips of %d rows%s: %zu frames in %zu strips, %zu whole\n", k.rows, k.toggle ? ", switched on and off" : "", built.size(), calls, whole.size());
+    const size_t each = hdz::ROWS / k.rows;  // strips in a frame
+    assert(whole.size() >= 25 && (k.toggle ? calls > 3 * whole.size() && calls < 8 * whole.size() : calls == each * whole.size()));
     assert(built == whole && fb.status().frames == fa.status().frames && fb.status().dropped == fa.status().dropped);
   }
 }

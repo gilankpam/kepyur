@@ -111,37 +111,38 @@ bench_hdz() {
   done
 }
 
-# Whole fields (HDZero: frames) against strips (--ez strips), in turn: per stretch the means of the status lines'
-# latency stages (each the last second's mean, one line every 5 s; the first after the switch left out) and the
-# app's CPU.
-strips() {
-  local secs=$1 i pid on t0 c0 t1 c1
+# A debug switch's values in turn (strips: --ez strips false true ...), SECS
+# each: per stretch the means of the status lines' latency stages (each the last second's mean, one line every
+# 5 s; the first after the switch left out), the app's CPU, and what the last line says was dropped.
+stretches() {
+  local secs=$1 extra=$2 i pid v t0 c0 t1 c1 n0
+  shift 2
   ticks() { adb shell cat /proc/$pid/stat | awk '{ print $14 + $15 }'; }
   last() { adb shell cat "$APP_LOG" | grep -a "status: watch" | tail -1; }
-  echo "waiting for a picture (adapter in the phone, VTX on, the app watching it) ..."
+  echo "waiting for a picture (adapter in, VTX on, the app watching it) ..."
   for i in $(seq 1 120); do
     last | grep -qE "(lock (0\.9|1\.0)[0-9]|locked carrier .*) fps [5-6][0-9]" && break
     [ "$i" = 120 ] && { echo "no picture in 10 min: $(last | cut -c1-160)" >&2; exit 1; }
     sleep 5
   done
   pid=$(adb shell pidof $PKG | tr -d '\r')
-  echo "screen: $(adb shell cat "$APP_LOG" | grep -a "screen: " | tail -1 | cut -c16-), $(adb shell dumpsys display | grep -m1 -o 'mActiveRenderFrameRate=[0-9.]*')"
-  for on in false true false true; do
-    adb shell am start -n $PKG/$ACT --ez strips $on > /dev/null
-    sleep 7
+  for v in "$@"; do
+    adb shell am start -n $PKG/$ACT $extra "$v" > /dev/null 2>&1
+    sleep 8  # (on the Quest the intent restarts the XR session: the refresh dips for a moment)
     t0=$(date +%s.%N); c0=$(ticks)
-    local n0; n0=$(adb shell cat "$APP_LOG" | wc -l)
+    n0=$(adb shell cat "$APP_LOG" | wc -l)
     sleep "$secs"
     t1=$(date +%s.%N); c1=$(ticks)
-    adb shell cat "$APP_LOG" | tail -n +$((n0 + 1)) | grep -a "status: watch" | awk -v on=$on -v cpu=$(awk "BEGIN { print ($c1 - $c0) / 100 / ($t1 - $t0) }") '
+    adb shell cat "$APP_LOG" | tail -n +$((n0 + 1)) | grep -a "status: watch" | awk -v v="$extra $v" -v cpu=$(awk "BEGIN { print ($c1 - $c0) / 100 / ($t1 - $t0) }") '
       { for (i = 1; i <= NF; i++) if ($i == "fps") fps += $(i + 1)
+        if (match($0, /dropped usb[^,]*/)) drop = substr($0, RSTART, RLENGTH)
         sub(/.*latency /, "")  # usb queue A demod B decode queue C decode D field E display F screen G = H ms (HDZero: frame)
         for (i = 1; i <= NF; i++) { if ($i == "field" || $i == "frame") f += $(i + 1); if ($i == "display") d += $(i + 1); if ($i == "screen") s += $(i + 1);
                                     if ($i == "decode" && $(i + 1) != "queue") de += $(i + 1); if ($i == "=") tot += $(i + 1) }
         n++ }
-      END { if (!n) { print "strips " on ": no status lines"; exit }
-            printf "strips %-5s  field/frame %.1f  decode %.1f  display %.1f  screen %.1f  total %.1f ms  fps %.0f  app cpu %.2f cores  (%d status lines)\n",
-                   on, f / n, de / n, d / n, s / n, tot / n, fps / n, cpu, n }'
+      END { if (!n) { print v ": no status lines"; exit }
+            printf "%-18s field/frame %.1f  decode %.1f  display %.1f  screen %.1f  total %.1f ms  fps %.0f  app cpu %.2f cores  %s  (%d lines)\n",
+                   v, f / n, de / n, d / n, s / n, tot / n, fps / n, cpu, drop, n }'
   done
   echo "thermal: $(adb shell dumpsys thermalservice | grep -m1 'Thermal Status' | tr -d '\r')"
 }
@@ -194,6 +195,6 @@ case "${1:-}" in
     ;;
   bench) bench "${2:-}" ;;
   bench-hdz) bench_hdz ;;
-  strips) strips "${2:-30}" ;;
-  *) sed -n '2,22p' "$0"; exit 2 ;;
+  strips) stretches "${2:-30}" "--ez strips" false true false true ;;
+  *) sed -n '2,21p' "$0"; exit 2 ;;
 esac

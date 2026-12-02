@@ -131,9 +131,9 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
 
     private fun video(quest: Boolean) = page("Video", "Settings that cost CPU or add latency say so.").apply {
         val cpu = { tag("More CPU", R.drawable.ic_chip) }
-        // (the Quest: analog's picture alone, and what it gains through the headset's compositor is not measured)
+        // (the Quest: what it gains through the headset's compositor is not measured)
         rowLine(row("Low latency", cpu(), "Each part of the picture goes to the screen as soon as it is received, without waiting for the rest of the frame: " +
-            (if (quest) "less delay. Analog only on the Quest." else "about 9 ms less delay.") + " A seam can show across fast motion. Uses more CPU.",
+            (if (quest) "less delay." else "about 9 ms less delay.") + " A seam can show across fast motion. Uses more CPU.",
             toggle("Low latency", prefs.strips, "strips") { prefs.strips = it }))
         rowLine(row("NTSC colour filter", cpu(), "Fewer rainbow fringes on fine detail and OSD text. NTSC cameras only. Uses more CPU.",
             toggle("NTSC colour filter", prefs.comb, "comb") { prefs.comb = it }))
