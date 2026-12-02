@@ -5,6 +5,7 @@
 #include <android/native_window_jni.h>
 #include <jni.h>
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <cstdio>
@@ -18,6 +19,7 @@
 
 #include "front_buffer.h"
 #include "log.h"
+#include "pending_picture.h"
 #include "quest/refresh_rate.hpp"
 #include "radio.h"
 #include "usbmode.h"
@@ -63,6 +65,8 @@ public:
   // display's scan to pass a line; a Quest layer: as its scene has it (XrScreen::screen_ms); 0 through the phone
   // compositor's queue (not known)
   float screen_ms() const { return _screen_ms; }
+  // front-buffer drawing is on: a strip posted is a strip on the screen (Radio::set_strips)
+  bool front_on() const { return _front_on; }
   void set_refresh(float hz) { _hz = hz; }
   void set_layer_screen(float ms) { _layer_ms = ms; }
   void set_window(ANativeWindow *w, bool front) {
@@ -75,23 +79,20 @@ public:
     }
     _cv.notify_one();
   }
-  // DSP thread: copy and go
+  // DSP thread: copy and go (of a strip, Frame::y0, y1, its lines only)
   void post(const Frame &f) {
     {
       std::lock_guard<std::mutex> l(_m);
-      _w = f.width;
-      _h = f.height;
-      _pending.assign(f.data, f.data + static_cast<size_t>(f.width) * f.height * 4);
-      if (!_have) _t_post = std::chrono::steady_clock::now();  // (a frame replaced before it was shown: the older one's time)
-      _have = true;
+      if (!_pending.have()) _t_post = std::chrono::steady_clock::now();  // (a frame replaced before it was shown: the older one's time)
+      _pending.put(f);
     }
     _cv.notify_one();
   }
 
 private:
   void loop() {
-    std::vector<uint8_t> px;  // RGBX
-    int w = 0, h = 0, geom_w = 0, geom_h = 0;
+    std::vector<uint8_t> px;  // RGBX, the whole picture
+    int w = 0, h = 0, y0 = 0, y1 = 0, geom_w = 0, geom_h = 0;
     ANativeWindow *win = nullptr;  // the render thread's own reference
     FrontBuffer fb;
     for (;;) {
@@ -99,7 +100,7 @@ private:
       bool got;
       {
         std::unique_lock<std::mutex> l(_m);
-        _cv.wait(l, [&] { return _have || _stop || _win_new; });
+        _cv.wait(l, [&] { return _pending.have() || _stop || _win_new; });
         if (_stop) break;
         if (_win_new) {
           _win_new = false;
@@ -111,20 +112,19 @@ private:
             ANativeWindow_acquire(win);
             if (_front) fb.up(win);
           }
+          _front_on = fb.on();
         }
-        got = _have;
+        got = _pending.have();
         if (got) {
-          px.swap(_pending);
           t_post = _t_post;
-          w = _w;
-          h = _h;
-          _have = false;
+          _pending.take(px, w, h, y0, y1);
         }
       }
       if (!got || !win) continue;
       bool shown = false;
       if (fb.on()) {
-        shown = fb.draw(px.data(), w, h);
+        shown = fb.draw(px.data(), w, h, y0, y1);
+        if (!shown) _front_on = false;
       } else {
         if (geom_w != w || geom_h != h) {
           ANativeWindow_setBuffersGeometry(win, w, h, WINDOW_FORMAT_RGBX_8888);
@@ -157,9 +157,9 @@ private:
   bool _front = false, _win_new = false;
   std::atomic<float> _hz{0};  // the display's refresh rate
   std::atomic<float> _layer_ms{0};  // set_layer_screen (the Quest's alone)
-  std::vector<uint8_t> _pending;
-  int _w = 0, _h = 0;
-  bool _have = false, _stop = false;
+  PendingPicture _pending;  // under _m
+  std::atomic<bool> _front_on{false};
+  bool _stop = false;
   std::chrono::steady_clock::time_point _t_post;  // under _m: when the frame in _pending came
   std::atomic<float> _display_ms{0}, _screen_ms{0};
   std::thread _th;
@@ -196,6 +196,7 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_Native_init(JNIEnv *env, jclass, jstr
   if (!g_radio)
     g_radio = std::make_unique<Radio>([](const Frame &f) {
       g_render->post(f);
+      g_radio->set_strips(g_render->front_on());
       g_radio->note_display(g_render->display_ms());
       g_radio->note_screen(g_render->screen_ms());
     });

@@ -82,6 +82,10 @@ public:
   // Analog: NTSC chroma comb (DecoderOpts::comb), taken at the next watch(): fewer rainbows on fine detail and
   // OSD text, ~60 % more decode CPU. Off by default.
   void set_comb(bool on);
+  // Analog, low latency: the picture goes to the FrameSink in strips as it is decoded (Frame::y0, y1;
+  // FrontEnd::set_strips), from the next field on. For a sink that puts a strip on the screen at once: through a
+  // queue of whole pictures it only costs.
+  void set_strips(bool on) { _strips = on; }
   // What a watch does with the adapter's two antennas, from the next watch on (the scan listens on A).
   // One (the default): antenna A. Combine: both combined (analog: added in phase, dsp/combine.h; HDZero: carrier
   // by carrier), through fades one antenna does not ride out, for more CPU. Best: one at a time, the better one
@@ -100,7 +104,8 @@ public:
   //   decode_q its samples waiting for the decode thread                         (measured)
   //   decode   from there to the frame going to the FrameSink                    (measured)
   //   field    the picture's mean age when its field is complete: the field's last line is new, its first
-  //            most of a field old (from the standard's line counts, not measured: NTSC 7.9, PAL 9.4)
+  //            most of a field old (from the standard's line counts, not measured: NTSC 7.9, PAL 9.4); in strips
+  //            (set_strips) half a strip: 1.0
   // HDZero, of the bank whose symbols completed the frame:
   //   usb_q     waiting for the DSP thread                                       (measured)
   //   resample  through unpack and the resampler(s), to the front end's queue    (measured)
@@ -218,6 +223,7 @@ private:
 
   std::thread _dsp;
   std::atomic<bool> _stop{false};
+  std::atomic<bool> _strips{false};   // set_strips
   std::atomic<float> _display_ms{0};  // note_display
   std::atomic<float> _screen_ms{0};   // note_screen
   // The system whose frames go to the sink (a Kind), -1 while nothing is watched: a frame still on its way

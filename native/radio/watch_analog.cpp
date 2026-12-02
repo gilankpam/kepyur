@@ -209,6 +209,7 @@ void Radio::decode_analog_loop() {
     _lat_blk[0] = blk.usb_q_ms, _lat_blk[1] = blk.demod_ms;
     _lat_blk[2] = std::chrono::duration<float, std::milli>(ta - blk.t_done).count();
     _lat_t = ta;
+    cur->set_strips(_strips);
     cur->decode(blk.d.data(), blk.d.size());
     busy += std::chrono::duration<double>(Clock::now() - ta).count();
     {
@@ -243,8 +244,10 @@ void Radio::on_frame(const Frame &f) {
   for (int i = 0; i < 3; i++) _lat_sum[i] += _lat_blk[i];
   _lat_sum[3] += std::chrono::duration<double, std::milli>(Clock::now() - _lat_t).count();
   // the field went out when the next one's vertical sync began: its lines are from (lines a field - skip) down
-  // to (lines a field - skip - active) line periods old then
-  _lat_sum[4] += ((f.std == &kPal ? 312.5 : 262.5) - f.std->skip - f.std->active / 2.0) * f.std->T_us / 1e3;
+  // to (lines a field - skip - active) line periods old then. A strip went out at its last line: its
+  // (y1 - y0) / 2 field lines are from none to that many line periods old
+  const bool strip = f.y1 - f.y0 < f.height;
+  _lat_sum[4] += (strip ? (f.y1 - f.y0) / 4.0 : (f.std == &kPal ? 312.5 : 262.5) - f.std->skip - f.std->active / 2.0) * f.std->T_us / 1e3;
   _lat_n++;
   if (_live == static_cast<int>(Kind::Analog)) _frames(f);
 }

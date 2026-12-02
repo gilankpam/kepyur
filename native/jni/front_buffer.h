@@ -9,6 +9,7 @@
 #include <GLES2/gl2.h>
 #include <android/native_window.h>
 
+#include <algorithm>
 #include <cstring>
 #include <initializer_list>
 #include <utility>
@@ -75,19 +76,24 @@ public:
     return true;
   }
 
-  // The w x h RGBX frame over the whole surface, done drawing on return. False: the surface is gone (down()).
-  bool draw(const uint8_t *px, int w, int h) {
+  // Lines y0 <= y < y1 of the w x h RGBX frame (px: all of it) to their part of the surface, the frame being over
+  // the whole of it; done drawing on return. False: the surface is gone (down()).
+  bool draw(const uint8_t *px, int w, int h, int y0, int y1) {
     if (w != _tw || h != _th) {
       glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
       _tw = w;
       _th = h;
+      y0 = 0, y1 = h;
     } else {
-      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, y0, w, y1 - y0, GL_RGBA, GL_UNSIGNED_BYTE, px + static_cast<size_t>(y0) * w * 4);
     }
     EGLint sw = 1, sh = 1;
     eglQuerySurface(_dpy, _surf, EGL_WIDTH, &sw);
     eglQuerySurface(_dpy, _surf, EGL_HEIGHT, &sh);
     glViewport(0, 0, sw, sh);
+    // from a line above the first: the filter mixed the old first line into the screen rows of that one
+    const int top = std::max(y0 - 1, 0) * sh / h, bottom = (y1 * sh + h - 1) / h;
+    glScissor(0, sh - bottom, sw, bottom - top);  // (GL counts rows from the bottom)
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glFinish();  // then it is in the buffer the display shows
     if (eglSwapBuffers(_dpy, _surf)) return true;  // single buffer: tells the compositor it changed
@@ -137,6 +143,7 @@ private:
     glGetProgramiv(prog, GL_LINK_STATUS, &ok);
     if (!ok) return false;
     glUseProgram(prog);
+    glEnable(GL_SCISSOR_TEST);  // draw() says where
     static const GLfloat tri[] = {-1, -1, 3, -1, -1, 3};
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, tri);  // client-side array: the context keeps the pointer
