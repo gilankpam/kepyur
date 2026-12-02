@@ -9,6 +9,7 @@
   import Readout from './Readout.svelte';
   import OsdView from './OsdView.svelte';
   import Stats from './Stats.svelte';
+  import Button from '../widgets/Button.svelte';
   import { placeReadout, Placement } from '../lib/readout.js';
   import { AppState } from '../lib/signal.js';
 
@@ -57,6 +58,9 @@
     {/if}
     <div class="picture" style:width="{pw}px" style:height="{ph}px">
       {#if running && app.video?.showStatic}<StaticView width={pw} height={ph} />{/if}
+      {#if app.unplugged && app.needsPick}
+        <div class="pick"><Button label="Connect" icon="usb" primary onclick={() => app.connect(true)} /></div>
+      {/if}
       {#if running}<VideoChrome pill={app.video?.pill} stutterMs={app.video?.stutterMs ?? 0} lineAbove={showReadout && placement === Placement.TOP_LINE} />{/if}
     </div>
   </div>
@@ -77,4 +81,5 @@
   .layer > * { grid-area: 1 / 1; }
   .video { background: var(--void); display: block; }
   .picture { position: relative; pointer-events: none; }
+  .pick { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); pointer-events: auto; }
 </style>

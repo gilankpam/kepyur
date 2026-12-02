@@ -104,3 +104,66 @@ test('setting_change_rewatches', async () => {
   expect(s.worker.sent).toEqual(['diversity 2', 'watch 5695000000 0']);
   expect(s.prefs.diversity).toBe('best');
 });
+
+// ---- unplug and replug (Task 11) ----
+const watchStatus = { mode: 'watch', watch_hz: 5658e6, watch: { kind: 'analog', mhz: 5658, name: 'R1', locked: true, fps: 59.9 }, ant_snr_db: [24, 18], pilots: [] };
+
+async function flying() {
+  const s = setup();
+  await s.app.connect(false);
+  s.worker.emit({ ev: 'status', st: watchStatus });
+  expect(s.app.flying).toBe(true);
+  return s;
+}
+
+test('unplug_while_flying_keeps_video', async () => {
+  const s = await flying();
+  s.usb.unplug();
+  expect(s.worker.sent).toContain('close');
+  expect(s.app.state).toBe(AppState.NO_ADAPTER);
+  expect(s.app.sheet).toBe('none');
+  expect(s.app.video.pill.title).toBe('Adapter unplugged');
+  // the radio's own status (closed now) does not replace the last one: it is replayed
+  s.worker.emit({ ev: 'status', st: { mode: 'idle', open: false, pilots: [] } });
+  expect(s.app.video.pill.title).toBe('Adapter unplugged');
+  expect(s.app.video.antennas.map((a) => a.text)).toEqual(['lost', 'lost']);
+});
+
+test('replug_listed_returns_to_channel', async () => {
+  const s = await flying();
+  s.usb.unplug();
+  s.worker.sent.length = 0;
+  s.usb.replug(true);
+  await vi.waitFor(() => expect(s.app.state).toBe(AppState.RUNNING));
+  await vi.waitFor(() => expect(s.worker.sent).toContain('watch 5658000000 0'));
+});
+
+test('replug_not_listed_shows_connect', async () => {
+  const s = await flying();
+  s.usb.unplug();
+  s.usb.replug(false);
+  await vi.waitFor(() => expect(s.app.needsPick).toBe(true));
+  expect(s.app.state).toBe(AppState.NO_ADAPTER);
+  expect(s.app.sheet).toBe('none'); // still the video view, with a Connect button
+});
+
+test('unplug_during_usb3_switch_ignored', async () => {
+  const s = setup({ replies: { usb3: 'Requested' } });
+  const done = s.app.connect(false);
+  await vi.waitFor(() => expect(s.app.state).toBe(AppState.SWITCHING));
+  s.usb.unplug();
+  expect(s.app.state).toBe(AppState.SWITCHING);
+  expect(s.worker.sent).not.toContain('close');
+  s.usb.replug();
+  await done;
+  expect(s.app.state).toBe(AppState.RUNNING);
+});
+
+test('unplug_not_flying_shows_the_card', async () => {
+  const s = setup();
+  await s.app.connect(false);
+  s.worker.emit({ ev: 'status', st: { mode: 'idle', pilots: [] } });
+  s.usb.unplug();
+  expect(s.app.state).toBe(AppState.NO_ADAPTER);
+  expect(s.app.sheet).toBe('card');
+});

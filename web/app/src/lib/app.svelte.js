@@ -19,6 +19,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
   let lastWatchKey = '';
   let watchingHz = 0, watchingKind = ANALOG;
   let testPlan = [], testRunning = false, testResults = [];
+  let lastRunning = null; // the last status while running: replayed while unplugged mid-flight (the radio is closed)
 
   const app = $state({
     state: AppState.NO_ADAPTER,
@@ -32,6 +33,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     osd: null, osdVisible: false,
     channels: [],
     testLine: null, statsOn: false, logTick: 0,
+    needsPick: false, // replugged, but the browser no longer lists it: Connect (a click) picks it again
     settings: { comb: prefs.comb, diversity: prefs.diversity, readout: prefs.readout, readoutPos: prefs.readoutPos },
     recent: prefs.recent, last: prefs.last,
     frameSink: null, // the video stage's painter (until Task 12 draws in the worker)
@@ -125,6 +127,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
       await cmd(`diversity ${prefs.diversity === 'best' ? DIV_BEST : DIV_COMBINE}`);
       await cmd(`comb ${prefs.comb ? 1 : 0}`);
       app.channels = parseChannels((await cmd('channels')).text);
+      app.needsPick = false;
       setState(AppState.RUNNING);
       // a replug mid-flight: back to the channel, not the start panel
       if (app.flying && prefs.last) pick(prefs.last);
@@ -141,10 +144,33 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     return connect(true);
   }
 
+  // the adapter went away: the radio closed; mid-flight the video view stays (last frame, red edges, the pill)
+  function unplugged() {
+    if (switching || ![AppState.RUNNING, AppState.OPENING, AppState.USB2].includes(app.state)) return;
+    addLog(`adapter unplugged${app.flying ? ' while watching' : ''}`);
+    cmd('close').catch(() => {});
+    app.needsPick = false;
+    setState(AppState.NO_ADAPTER);
+    if (app.flying && lastRunning) render(lastRunning);
+  }
+
+  // it came back: open it again (a replug mid-flight returns to the channel); not listed, Connect asks for it
+  async function replugged() {
+    if (app.state !== AppState.NO_ADAPTER) return;
+    if ((await paired()).length) connect(false);
+    else app.needsPick = true;
+  }
+
+  usb?.addEventListener('disconnect', (e) => ours(e.device) && unplugged());
+  usb?.addEventListener('connect', (e) => ours(e.device) && !switching && replugged());
+
   function render(st) {
     app.raw = st;
+    if (app.unplugged) st = lastRunning; // the video view keeps the last picture's figures, marked lost
+    else if (app.state !== AppState.RUNNING) return;
+    else lastRunning = st;
+    if (st.rx_state === 'lost' && !app.unplugged) return unplugged();
     const rs = parseStatus(st);
-    if (app.state !== AppState.RUNNING) return;
     app.status = rs;
     const m = rs.mode;
     const t = st.test;
@@ -167,7 +193,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     app.panelHeld = sheet === Sheet.PANEL;
     if (app.panelHeld && !app.panelShown) app.panelShown = true;
     if (testRunning && m === 'idle' && t?.done) { testResults.push(JSON.stringify(t)); nextTest(); }
-    if (st.rx_state === 'error') fail('The adapter stopped', 'Unplug the adapter, plug it back in and try again.', st.rx_error || 'rx error');
+    if (st.rx_state === 'error' && !app.unplugged) fail('The adapter stopped', 'Unplug the adapter, plug it back in and try again.', st.rx_error || 'rx error');
   }
 
   function remember(t) {

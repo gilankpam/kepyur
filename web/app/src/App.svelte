@@ -23,6 +23,7 @@
     worker = fakeWorker();
     fakeScenario(worker);
     usb = fakeUsb(1);
+    globalThis.__usb = usb; // ?fake: unplug() / replug() from the console
   } else {
     worker = new Worker('./worker.js', { type: 'module' });
     usb = navigator.usb;
