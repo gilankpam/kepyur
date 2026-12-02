@@ -69,6 +69,11 @@ public:
   bool front_on() const { return _front_on; }
   void set_refresh(float hz) { _hz = hz; }
   void set_layer_screen(float ms) { _layer_ms = ms; }
+  // The window is a Quest layer, which takes strips too (Native.setLayerStrips): each is posted as it comes, the
+  // whole picture with it. The layer's queue keeps the newest: 485 posts a second at 120 Hz never waited over
+  // 0.7 ms for a buffer (Quest 3S, 2026-12-03). Not for the phone compositor's queue, which shows them in turn.
+  void set_layer_strips(bool on) { _layer_strips = on; }
+  bool layer_strips() const { return _layer_strips; }
   void set_window(ANativeWindow *w, bool front) {
     {
       std::lock_guard<std::mutex> l(_m);
@@ -157,6 +162,7 @@ private:
   bool _front = false, _win_new = false;
   std::atomic<float> _hz{0};  // the display's refresh rate
   std::atomic<float> _layer_ms{0};  // set_layer_screen (the Quest's alone)
+  std::atomic<bool> _layer_strips{false};  // set_layer_strips
   PendingPicture _pending;  // under _m
   std::atomic<bool> _front_on{false};
   bool _stop = false;
@@ -197,7 +203,8 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_Native_init(JNIEnv *env, jclass, jstr
   if (!g_radio)
     g_radio = std::make_unique<Radio>([](const Frame &f) {
       g_render->post(f);
-      g_radio->set_strips(g_strips && g_render->front_on());
+      // a Quest layer: analog's alone (f.std; HDZero's 2.7 MB picture 540 times a second has not been tried there)
+      g_radio->set_strips(g_strips && (g_render->front_on() || (g_render->layer_strips() && f.std)));
       g_radio->note_display(g_render->display_ms());
       g_radio->note_screen(g_render->screen_ms());
     });
@@ -317,6 +324,10 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setSurface(JNIEnv *env, jclass
 }
 
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setStrips(JNIEnv *, jclass, jboolean on) { g_strips = on; }
+
+JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setLayerStrips(JNIEnv *, jclass, jboolean on) {
+  if (g_render) g_render->set_layer_strips(on);
+}
 
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setRefresh(JNIEnv *, jclass, jfloat hz) {
   if (g_render) g_render->set_refresh(hz);

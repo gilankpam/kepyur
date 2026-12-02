@@ -84,7 +84,7 @@ public:
   void set_comb(bool on);
   // Low latency: the picture goes to the FrameSink in strips as it is decoded (Frame::y0, y1: analog 32 field
   // lines at a time, FrontEnd::set_strips; HDZero kHdzStripRows picture rows), from the next field or frame on.
-  // For a sink that puts a strip on the screen at once: through a queue of whole pictures it only costs.
+  // For a sink that puts a strip on the screen at once: through a queue that shows every picture in turn it only costs.
   void set_strips(bool on) { _strips = on; }
   // What a watch does with the adapter's two antennas, from the next watch on (the scan listens on A).
   // One (the default): antenna A. Combine: both combined (analog: added in phase, dsp/combine.h; HDZero: carrier

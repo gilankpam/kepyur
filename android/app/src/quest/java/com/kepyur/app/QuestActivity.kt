@@ -147,7 +147,8 @@ class QuestActivity : MainActivity() {
                 setContentView(overlayRoot!!)
                 show()
             }
-            Native.setSurface(picture, false)   // an XR layer: the CPU copy, as before
+            Native.setSurface(picture, false)   // an XR layer: the CPU copy
+            Native.setLayerStrips(true)         // of each strip as it comes (Settings' Low latency)
             Native.log("quest: scene up, overlay ${OVERLAY_W}x$OVERLAY_H at $OVERLAY_DPI dpi")
         }
     }
