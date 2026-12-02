@@ -1,5 +1,5 @@
 # The web version (web/, scripts/build-web.sh) on GitHub Pages, rebuilt on every push to main that touches it.
-# Pages cannot send the COOP/COEP headers the WebAssembly threads need: web/app/public/coi-serviceworker.js adds them
+# Pages cannot send the COOP/COEP headers the WebAssembly threads need: web/app/public/sw.js adds them
 # (the first visit reloads once).
 name: pages
 

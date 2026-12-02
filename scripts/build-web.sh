@@ -24,5 +24,11 @@ cmake --build "$OUT/wasm" --target kepyur
 npm ci --prefix "$ROOT/web/app" --no-audit --no-fund
 npm run build --prefix "$ROOT/web/app"
 cp "$OUT/wasm/kepyur.js" "$OUT/wasm/kepyur.wasm" "$OUT/site/"
-echo "export const BUILD = '$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo dev)';" >"$OUT/site/build.js"
+BUILD=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo dev)
+echo "export const BUILD = '$BUILD';" >"$OUT/site/build.js"
+# the service worker: its cache is named by the build (and a new sw.js per deploy is how browsers find the update);
+# it caches every file of the site for offline use
+sed -i "s/__KEPYUR_BUILD__/$BUILD/" "$OUT/site/sw.js"
+(cd "$OUT/site" && find . -type f ! -name precache.json ! -name sw.js ! -name '*.LICENSE' | sed 's|^\./||' | sort |
+  node -e 'const f = require("fs").readFileSync(0, "utf8").trim().split("\n"); process.stdout.write(JSON.stringify({ build: process.argv[1], files: ["./", ...f] }))' "$BUILD") >"$OUT/site/precache.json"
 ls -la "$OUT/site"

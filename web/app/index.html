@@ -6,8 +6,10 @@
 <title>kepyur</title>
 <meta name="description" content="Analog and HDZero FPV video receiver in the browser: a TP-Link Archer T4U v3, T3U or T3U Plus over WebUSB.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<!-- GitHub Pages cannot send COOP/COEP; this adds them (the first visit reloads once). Must load first. -->
-<script src="coi-serviceworker.js"></script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#000000">
+<!-- sw.js: COOP/COEP (GitHub Pages cannot send them; the first visit reloads once) and the offline copy. First. -->
+<script src="sw-register.js"></script>
 </head>
 <body>
 <div id="app"></div>
