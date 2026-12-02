@@ -82,9 +82,9 @@ public:
   // Analog: NTSC chroma comb (DecoderOpts::comb), taken at the next watch(): fewer rainbows on fine detail and
   // OSD text, ~60 % more decode CPU. Off by default.
   void set_comb(bool on);
-  // Analog, low latency: the picture goes to the FrameSink in strips as it is decoded (Frame::y0, y1;
-  // FrontEnd::set_strips), from the next field on. For a sink that puts a strip on the screen at once: through a
-  // queue of whole pictures it only costs.
+  // Low latency: the picture goes to the FrameSink in strips as it is decoded (Frame::y0, y1: analog 32 field
+  // lines at a time, FrontEnd::set_strips; HDZero kHdzStripRows picture rows), from the next field or frame on.
+  // For a sink that puts a strip on the screen at once: through a queue of whole pictures it only costs.
   void set_strips(bool on) { _strips = on; }
   // What a watch does with the adapter's two antennas, from the next watch on (the scan listens on A).
   // One (the default): antenna A. Combine: both combined (analog: added in phase, dsp/combine.h; HDZero: carrier
@@ -113,7 +113,8 @@ public:
   //   equalize  waiting there and through the equalizer, to the decode queue     (measured)
   //   decode_q, decode  as analog                                                (measured)
   //   frame    the picture's mean age when its frame is complete: half a frame, and the symbols the equalizer
-  //            waits for after a frame's last before it finishes that one (from the decoder's constants: 8.9)
+  //            waits for after a frame's last before it finishes that one (from the decoder's constants: 8.6); in
+  //            strips (set_strips) half a strip and those symbols: 1.5
   // Both:
   //   display  what the FrameSink's owner reports with note_display (the app: until the frame is posted to
   //            the screen's queue; with front-buffer drawing: until it is drawn in the buffer the display shows);
@@ -340,7 +341,8 @@ private:
   void frontend_loop();
   void equalize_loop();
   void decode_hdz_loop();
-  void on_cells(const uint8_t *cells, size_t n);  // equalizer thread: one frame's picture stream -> decode queue
+  // equalizer thread: a frame's picture stream so far, its rows row0 <= r < row1 new (all of them, or a strip) -> decode queue
+  void on_cells(const uint8_t *cells, size_t n, int row0, int row1);
   void scan_hdz(Bank &b);
   void scan_hdz_done();
 
@@ -386,12 +388,14 @@ private:
   double _eload = 0;  // under _m
   Stamps _eq_ts{};    // equalizer thread: the batch in hand's
 
-  // decode thread (and the helper it starts): picture streams from the equalizer, one per frame
+  // decode thread (and the helper it starts): picture streams from the equalizer, one per frame, or per strip of it
   struct HFrame {
     std::vector<uint8_t> cells;
     Stamps ts;
+    int row0, row1;  // the picture rows to decode of it
   };
-  static constexpr size_t kDecodeQueue = 4;
+  static constexpr size_t kDecodeQueue = 4;  // frames (in strips: as many rows)
+  static constexpr int kHdzStripRows = 10;   // set_strips: 80 lines, 1.9 ms of picture, 9 strips a frame
   std::thread _hdecoder;
   std::mutex _hdqm;
   std::condition_variable _hdqcv;

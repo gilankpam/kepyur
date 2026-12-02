@@ -11,9 +11,9 @@
 #   scripts/phone.sh logs [NAME]             pull kepyur.log + logcat into logs/<date>-NAME/
 #   scripts/phone.sh record2 [SECONDS]       while the app is watching: record both antennas (default 5 s) and
 #                                            pull the take into rec/ (then: scripts/antennas.sh rec/NAME.cs16)
-#   scripts/phone.sh strips [SECONDS]        while the app is watching analog: fields whole against in strips, each
-#                                            SECONDS (default 30) twice in turn; the latency stages and the app's
-#                                            CPU of each (waits up to 10 min for a picture)
+#   scripts/phone.sh strips [SECONDS]        while the app is watching (analog or HDZero): the picture whole against
+#                                            in strips, each SECONDS (default 30) twice in turn; the latency stages
+#                                            and the app's CPU of each (waits up to 10 min for a picture)
 #   scripts/phone.sh bench [REC.cs16]        the decoder's speed on the device, no adapter: kp_replay on 1.2 s of a
 #                                            two-antenna take (default rec/ab-still.cs16), one antenna and both, on
 #                                            a fastest core and on one of the next class
@@ -111,16 +111,17 @@ bench_hdz() {
   done
 }
 
-# Analog, whole fields against strips (--ez strips), in turn: per stretch the means of the status lines' latency
-# stages (each the last second's mean, one line every 5 s; the first after the switch left out) and the app's CPU.
+# Whole fields (HDZero: frames) against strips (--ez strips), in turn: per stretch the means of the status lines'
+# latency stages (each the last second's mean, one line every 5 s; the first after the switch left out) and the
+# app's CPU.
 strips() {
   local secs=$1 i pid on t0 c0 t1 c1
   ticks() { adb shell cat /proc/$pid/stat | awk '{ print $14 + $15 }'; }
   last() { adb shell cat "$APP_LOG" | grep -a "status: watch" | tail -1; }
-  echo "waiting for an analog picture (adapter in the phone, VTX on, the app watching it) ..."
+  echo "waiting for a picture (adapter in the phone, VTX on, the app watching it) ..."
   for i in $(seq 1 120); do
-    last | grep -qE "lock (0\.9|1\.0)[0-9] fps [5-6][0-9]" && break
-    [ "$i" = 120 ] && { echo "no analog picture in 10 min: $(last | cut -c1-160)" >&2; exit 1; }
+    last | grep -qE "(lock (0\.9|1\.0)[0-9]|locked carrier .*) fps [5-6][0-9]" && break
+    [ "$i" = 120 ] && { echo "no picture in 10 min: $(last | cut -c1-160)" >&2; exit 1; }
     sleep 5
   done
   pid=$(adb shell pidof $PKG | tr -d '\r')
@@ -134,12 +135,12 @@ strips() {
     t1=$(date +%s.%N); c1=$(ticks)
     adb shell cat "$APP_LOG" | tail -n +$((n0 + 1)) | grep -a "status: watch" | awk -v on=$on -v cpu=$(awk "BEGIN { print ($c1 - $c0) / 100 / ($t1 - $t0) }") '
       { for (i = 1; i <= NF; i++) if ($i == "fps") fps += $(i + 1)
-        sub(/.*latency /, "")  # usb queue A demod B decode queue C decode D field E display F screen G = H ms
-        for (i = 1; i <= NF; i++) { if ($i == "field") f += $(i + 1); if ($i == "display") d += $(i + 1); if ($i == "screen") s += $(i + 1);
+        sub(/.*latency /, "")  # usb queue A demod B decode queue C decode D field E display F screen G = H ms (HDZero: frame)
+        for (i = 1; i <= NF; i++) { if ($i == "field" || $i == "frame") f += $(i + 1); if ($i == "display") d += $(i + 1); if ($i == "screen") s += $(i + 1);
                                     if ($i == "decode" && $(i + 1) != "queue") de += $(i + 1); if ($i == "=") tot += $(i + 1) }
         n++ }
       END { if (!n) { print "strips " on ": no status lines"; exit }
-            printf "strips %-5s  field %.1f  decode %.1f  display %.1f  screen %.1f  total %.1f ms  fps %.0f  app cpu %.2f cores  (%d status lines)\n",
+            printf "strips %-5s  field/frame %.1f  decode %.1f  display %.1f  screen %.1f  total %.1f ms  fps %.0f  app cpu %.2f cores  (%d status lines)\n",
                    on, f / n, de / n, d / n, s / n, tot / n, fps / n, cpu, n }'
   done
   echo "thermal: $(adb shell dumpsys thermalservice | grep -m1 'Thermal Status' | tr -d '\r')"

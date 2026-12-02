@@ -19,10 +19,13 @@ namespace {
 constexpr double kScanCapture = 0.03; // s of IQ per scan step: the decoder's lock-on reads ~10 ms, then tracks
 constexpr int kGainBanks = 488;       // the gain controller's stretch: 100 ms
 constexpr int kAvgCycles = 8;         // scattered-pilot cycles the front end's channel estimate averages
-// Latency's fixed part, ms: the picture's mean age when the equalizer completes its frame. Half a frame, and the
-// symbols it waits for after a frame's last before that one is equalized (FrontEnd: look_ = half the channel
-// window - 1), at 27 MS/s.
-constexpr double kFrameAgeMs = (hdz::FRAME / 2.0 + (4 * kAvgCycles / 2 - 1)) * hdz::T / 27e6 * 1e3;
+// Latency's fixed part, ms: the mean age of `rows` picture rows when the equalizer gives them out together (a
+// whole frame, or a strip). Half of their share of the symbols a frame's picture takes (its first 17 are the
+// header: FrontEnd::equalize_symbol), and the symbols it waits for after their last before that one is equalized
+// (FrontEnd: look_ = half the channel window - 1), at 27 MS/s.
+constexpr double rows_age_ms(int rows) {
+  return ((hdz::FRAME - 17) * rows / double(hdz::ROWS) / 2 + (4 * kAvgCycles / 2 - 1)) * hdz::T / 27e6 * 1e3;
+}
 float ms_between(Radio::Clock::time_point a, Radio::Clock::time_point b) {
   return std::chrono::duration<float, std::milli>(b - a).count();
 }
@@ -465,6 +468,7 @@ void Radio::equalize_loop() {
       if (b.gap) b.fe->equalize_gap();  // symbols are missing: as an unlock, the frame in progress is dropped and the next start awaited
       done.clear();
       _eq_ts = b.ts;
+      b.fe->set_strips(_strips ? kHdzStripRows : 0);
       b.fe->equalize(std::move(b.syms), _on_cells, done);  // (it keeps the batch a few rounds: hdz::EqIn)
       if (const hdz::Osd &o = b.fe->osd(); o.packets != link_packets || b.fe.get() != link_fe) {
         std::lock_guard<std::mutex> l(_m);
@@ -490,7 +494,7 @@ void Radio::equalize_loop() {
   }
 }
 
-void Radio::on_cells(const uint8_t *cells, size_t n) {
+void Radio::on_cells(const uint8_t *cells, size_t n, int row0, int row1) {
   std::vector<uint8_t> v;
   {
     std::lock_guard<std::mutex> l(_hdqm);
@@ -499,17 +503,23 @@ void Radio::on_cells(const uint8_t *cells, size_t n) {
       _hdpool.pop_back();
     }
   }
-  v.assign(cells, cells + n);
+  // the new rows' cells only, in their place: decode_rows reads no others (and what a vector from the pool has
+  // before them is of an older frame)
+  const size_t from = std::min(n, size_t(row0) * hdz::UNITS * hdz::UNIT);
+  v.resize(n);
+  std::copy(cells + from, cells + n, v.begin() + from);
   {
     std::lock_guard<std::mutex> l(_hdqm);
-    if (_hdq.size() >= kDecodeQueue) {  // the decoder is behind: drop the oldest frame, never wait
+    size_t rows = 0;
+    for (const HFrame &h : _hdq) rows += h.row1 - h.row0;
+    if (rows >= kDecodeQueue * hdz::ROWS) {  // the decoder is behind: drop the oldest frame (or strip), never wait
       _hdpool.push_back(std::move(_hdq.front().cells));
       _hdq.pop_front();
       _ddropped++;
     }
-    Stamps ts = _eq_ts;  // of the batch whose symbols completed this frame
+    Stamps ts = _eq_ts;  // of the batch whose symbols completed these rows
     ts[4] = Clock::now();
-    _hdq.push_back(HFrame{std::move(v), ts});
+    _hdq.push_back(HFrame{std::move(v), ts, row0, row1});
   }
   _hdqcv.notify_one();
 }
@@ -524,9 +534,9 @@ void Radio::decode_hdz_loop() {
   std::condition_variable hcv;
   const std::vector<uint8_t> *job = nullptr;  // under hm: a frame the helper has not joined yet
   bool helping = false, quit = false;         // under hm
-  std::atomic<int> next_row{0};
+  std::atomic<int> next_row{0}, end_row{0};  // of the rows in hand: the next not taken, and where they end
   const auto rows = [&](const std::vector<uint8_t> &cells) {
-    for (int r; (r = next_row.fetch_add(1)) < hdz::ROWS;) hdz::decode_rows(cells.data(), cells.size(), rgbx.data(), r, r + 1);
+    for (int r; (r = next_row.fetch_add(1)) < end_row;) hdz::decode_rows(cells.data(), cells.size(), rgbx.data(), r, r + 1);
   };
   std::thread helper([&] {
     boost_thread("decode helper");
@@ -546,41 +556,48 @@ void Radio::decode_hdz_loop() {
   double busy = 0, cpu_t0 = thread_cpu_s();
   int64_t t0 = now_ms();
   uint64_t decoded_at_last = _decoded;
-  double lat_sum[6] = {};  // this second's frames: usb_q, resample, front_end, equalize, decode_q, decode
+  double lat_sum[7] = {};  // this second's frames (or strips): usb_q, resample, front_end, equalize, decode_q, decode, frame
   int lat_n = 0;
   while (!_stop) {
     std::vector<uint8_t> cells;
     Stamps ts;
+    int row0 = 0, row1 = 0;
     {
       std::unique_lock<std::mutex> l(_hdqm);
       _hdqcv.wait_for(l, std::chrono::milliseconds(200), [&] { return !_hdq.empty() || _stop; });
       if (!_hdq.empty()) {
         cells = std::move(_hdq.front().cells);
         ts = _hdq.front().ts;
+        row0 = _hdq.front().row0, row1 = _hdq.front().row1;
         _hdq.pop_front();
       }
     }
     if (!cells.empty()) {
       const auto ta = Clock::now();
-      next_row = 0;
-      {
-        std::lock_guard<std::mutex> l(hm);
-        job = &cells;
+      next_row = row0, end_row = row1;
+      if (row1 - row0 == hdz::ROWS) {  // (a strip is a ninth of the work: not worth waking the helper for)
+        {
+          std::lock_guard<std::mutex> l(hm);
+          job = &cells;
+        }
+        hcv.notify_all();
       }
-      hcv.notify_all();
       rows(cells);
       {
         std::unique_lock<std::mutex> l(hm);
         job = nullptr;  // if the helper never woke, this thread did every row
         hcv.wait(l, [&] { return !helping; });
       }
-      if (_live == static_cast<int>(Kind::Hdz)) _frames(Frame{rgbx.data(), hdz::W, hdz::H, nullptr});
-      _decoded++;
-      _last_frame_ms = now_ms();
+      if (_live == static_cast<int>(Kind::Hdz)) _frames(Frame{rgbx.data(), hdz::W, hdz::H, nullptr, 8 * row0, 8 * row1});
+      if (row1 == hdz::ROWS) {  // a frame is done: with its last strip
+        _decoded++;
+        _last_frame_ms = now_ms();
+      }
       const auto tb = Clock::now();
       for (int i = 0; i < 4; i++) lat_sum[i] += ms_between(ts[i], ts[i + 1]);
       lat_sum[4] += ms_between(ts[4], ta);
       lat_sum[5] += ms_between(ta, tb);
+      lat_sum[6] += rows_age_ms(row1 - row0);
       lat_n++;
       busy += std::chrono::duration<double>(tb - ta).count();
       std::lock_guard<std::mutex> l(_hdqm);
@@ -592,8 +609,7 @@ void Radio::decode_hdz_loop() {
       std::lock_guard<std::mutex> l(_m);
       _hfps = static_cast<float>((d - decoded_at_last) * 1000.0 / (t - t0));
       decoded_at_last = d;
-      for (int i = 0; i < 6; i++) _hlat[i] = lat_n ? static_cast<float>(lat_sum[i] / lat_n) : 0, lat_sum[i] = 0;
-      _hlat[6] = lat_n ? static_cast<float>(kFrameAgeMs) : 0;
+      for (int i = 0; i < 7; i++) _hlat[i] = lat_n ? static_cast<float>(lat_sum[i] / lat_n) : 0, lat_sum[i] = 0;
       lat_n = 0;
       const double cpu = thread_cpu_s();
       _hdload = busy / ((t - t0) / 1000.0);
@@ -636,7 +652,7 @@ void Radio::scan_hdz(Bank &b) {
 void Radio::scan_hdz_done() {
   const ScanStep ch = scan_next();
   hdz::FrontEnd fe(_cap_shift);
-  fe.push(_hcap.data(), _hcap.size() / 2, [](const uint8_t *, size_t) {});
+  fe.push(_hcap.data(), _hcap.size() / 2, [](const uint8_t *, size_t, int, int) {});
   const hdz::Status st = fe.status();
   KP_LOGI("scan: %s %.0f MHz centre %.1f -> %s evm %.1f dB", ch.name, ch.hz / 1e6, _cap_centre / 1e6,
           st.locked ? "HDZERO" : "no lock", st.evm_db);
