@@ -3,8 +3,8 @@
 //    response gets them here (after coi-serviceworker, MIT, Guido Zuidhof: coi-serviceworker.LICENSE).
 // 2. Offline: install caches the whole site (precache.json, written by scripts/build-web.sh) under a cache named
 //    by the build; the site's files are served from it first. A new deploy installs beside the old one and takes
-//    over on the next load (sw-register.js), when the old caches are dropped.
-import { cacheName, shouldCache, isOurs } from './swcache.js';
+//    over on a later load (sw-register.js); old caches go once no other window may still run an old build.
+import { cacheName, shouldCache, cachesToDelete } from './swcache.js';
 
 // scripts/build-web.sh writes the build's commit here: the cache's name, known offline, and a new sw.js per deploy
 const BUILD = '__KEPYUR_BUILD__';
@@ -21,8 +21,9 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    for (const k of await caches.keys()) if (isOurs(k) && k !== CACHE) await caches.delete(k);
     await self.clients.claim();
+    const windows = (await self.clients.matchAll({ type: 'window' })).length;
+    for (const k of cachesToDelete(await caches.keys(), CACHE, windows)) await caches.delete(k);
   })());
 });
 
@@ -45,7 +46,8 @@ self.addEventListener('fetch', (event) => {
   event.respondWith((async () => {
     if (shouldCache(r, self.location.origin)) {
       const cache = await caches.open(CACHE);
-      const hit = await cache.match(r, { ignoreSearch: r.mode === 'navigate' });
+      // this build's copy, else an older build's (a window still running it, now under this worker)
+      const hit = (await cache.match(r, { ignoreSearch: r.mode === 'navigate' })) ?? (await caches.match(r));
       if (hit) return isolated(hit);
       const res = await fetch(r);
       if (res.ok) cache.put(r, res.clone()); // anything the precache missed, for next time offline

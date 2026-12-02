@@ -5,7 +5,10 @@
   import Button from './widgets/Button.svelte';
   import { AppState, Tone } from './lib/signal.js';
   import { toneVar } from './lib/tone.js';
-  let { app, webusb, onguide } = $props();
+  let { app, mode = 'run', onguide } = $props();
+  // the first visit's set-up should take seconds; past 20 s the browser will not do it (a private window, blocked storage)
+  let slow = $state(false);
+  if (mode === 'prepare') setTimeout(() => (slow = true), 20000);
   let copied = $state(false);
 
   async function copy() {
@@ -18,8 +21,13 @@
   const tryAgain = { label: 'Try again', icon: 'refresh', primary: true, onclick: () => app.retry() };
 
   const card = $derived.by(() => {
-    if (!webusb) return { icon: 'warning', tone: Tone.CAUTION, title: 'Use Chrome or Edge',
+    if (mode === 'no-usb') return { icon: 'warning', tone: Tone.CAUTION, title: 'Use Chrome or Edge',
       body: 'kepyur needs Chrome or Edge on a computer: this browser cannot reach USB devices (WebUSB).', buttons: [] };
+    if (mode === 'unsupported' || (mode === 'prepare' && slow)) return { icon: 'warning', tone: Tone.CAUTION, title: 'kepyur could not set itself up',
+      body: 'This browser would not let kepyur install its offline copy, which the receiver needs. Use a normal (not private) Chrome or Edge window with site data allowed, then reload.',
+      buttons: [{ label: 'Reload', icon: 'refresh', primary: true, onclick: () => location.reload() }] };
+    if (mode === 'prepare') return { icon: 'pulse', tone: Tone.ACCENT, ring: true, title: 'Getting kepyur ready…',
+      body: 'The first visit saves kepyur on this computer, so it also works offline. This takes a few seconds.', buttons: [] };
     switch (app.state) {
       case AppState.SWITCHING: return { icon: 'usb', tone: Tone.ACCENT, ring: true, title: 'Switching the adapter to USB 3…',
         body: 'The adapter disconnects and reconnects once. Leave it plugged in.', buttons: [] };

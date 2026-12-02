@@ -53,3 +53,13 @@ test('old_lastMhz_migrates_once', () => {
   p.remember({ hz: 5658e6, kind: 1 });
   expect(makePrefs(s).last).toEqual({ hz: 5658e6, kind: 1 });
 });
+
+test('blocked_storage_property_is_no_storage', async () => {
+  const { browserStorage } = await import('./prefs.js');
+  // Chrome with site data blocked: reading localStorage itself throws
+  const g = { get localStorage() { throw new DOMException('denied', 'SecurityError'); } };
+  expect(browserStorage(g)).toBeNull();
+  expect(makePrefs(browserStorage(g)).readout).toBe(true);
+  const ls = { getItem: () => null };
+  expect(browserStorage({ localStorage: ls })).toBe(ls);
+});

@@ -20,13 +20,13 @@ export function fakeWorker({ replies = {}, silent = [] } = {}) {
       if (m.t !== 'cmd') return;
       w.sent.push(m.text);
       const op = m.text.split(' ')[0];
+      w.onCmd?.(m.text);
       if (silent.includes(op)) return;
       let r = replies[op] ?? defaults[op] ?? op;
       if (Array.isArray(r)) r = r[Math.min((used[op] = (used[op] ?? -1) + 1), r.length - 1)];
       if (typeof r === 'function') r = r(m.text);
       if (typeof r === 'string') r = { ok: true, text: r };
       queueMicrotask(() => w.emit({ ev: 'reply', cmd: op, ...r }));
-      w.onCmd?.(m.text);
     },
   };
   queueMicrotask(() => w.onmessage?.({ data: { t: 'ready' } }));

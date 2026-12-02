@@ -19,6 +19,8 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
   let lastWatchKey = '';
   let watchingHz = 0, watchingKind = ANALOG;
   let testPlan = [], testRunning = false, testResults = [];
+  let connectGen = 0; // each connect's number: an unplug or a newer connect supersedes the one in flight
+  let lastStatusAt = 0; // the radio's status comes every 250 ms; silence means the receiver stopped
   let lastRunning = null; // the last status while running: replayed while unplugged mid-flight (the radio is closed)
 
   const app = $state({
@@ -52,6 +54,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
   }
   radio.on('log', addLog);
   radio.on('fatal', (msg) => fail('The receiver could not start', 'This browser could not run the receiver. Use a current Chrome or Edge.', msg));
+  radio.on('status', (e) => (lastStatusAt = now()));
   radio.on('status', (e) => render({ ...e.st, sent: e.sent, skipped: e.skipped })); // + the bridge's frame counts (?debug)
   radio.on('osd', (e) => (app.osd = e));
   radio.on('painted', (m) => (app.painted = m));
@@ -87,10 +90,20 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     });
   }
 
+  // A frozen picture that still looks healthy is the worst failure: no status for 1.5 s while running stops the view.
+  setInterval(() => {
+    if (app.state === AppState.RUNNING && now() - lastStatusAt > 1500)
+      fail('The receiver stopped', 'The receiver in this page stopped responding. Try again, or reload the page.',
+        `no status for ${((now() - lastStatusAt) / 1000).toFixed(1)} s`);
+  }, 500);
+
   async function connect(fromClick) {
     if ([AppState.OPENING, AppState.RUNNING, AppState.SWITCHING].includes(app.state)) return;
+    const gen = ++connectGen;
+    const stale = () => gen !== connectGen; // unplugged, or another connect took over: stop quietly
     try {
       if (!(await paired()).length) {
+        if (stale()) return;
         if (!fromClick) return setState(AppState.NO_ADAPTER);
         try {
           await usb.requestDevice({ filters: ADAPTERS });
@@ -99,22 +112,28 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
           throw e;
         }
       }
+      if (stale()) return;
       setState(AppState.OPENING);
       await radio.ready();
+      if (stale()) return;
       switching = true;
       const sw = await cmd('usb3');
+      if (stale()) return (switching = false);
       if (sw.text.startsWith('Requested')) {
         setState(AppState.SWITCHING);
         const back = await waitForAdapter(8000);
+        if (stale()) return (switching = false);
         if (!back || !(await paired()).length) {
           switching = false;
           return setState(AppState.NO_ADAPTER); // re-enumerated as a new device: Connect picks it again
         }
         await sleep(300);
+        if (stale()) return (switching = false);
         setState(AppState.OPENING);
       }
       switching = false;
       const op = await cmd('open');
+      if (stale()) return;
       if (!op.ok) {
         const access = /access|claim|busy|LIBUSB_ERROR|permission|denied/i.test(op.text);
         return access
@@ -127,13 +146,18 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
       }
       await cmd(`diversity ${prefs.diversity === 'best' ? DIV_BEST : DIV_COMBINE}`);
       await cmd(`comb ${prefs.comb ? 1 : 0}`);
-      app.channels = parseChannels((await cmd('channels')).text);
+      if (stale()) return;
+      const ch = await cmd('channels');
+      if (stale()) return;
+      app.channels = parseChannels(ch.text);
       app.needsPick = false;
+      lastStatusAt = now();
       setState(AppState.RUNNING);
       // a replug mid-flight: back to the channel, not the start panel
       if (app.flying && prefs.last) pick(prefs.last);
     } catch (e) {
       switching = false;
+      if (stale()) return;
       fail('Could not connect', 'Unplug the adapter, plug it back in and try again.', e?.message ?? String(e));
     }
   }
@@ -149,6 +173,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
   function unplugged() {
     if (switching || ![AppState.RUNNING, AppState.OPENING, AppState.USB2].includes(app.state)) return;
     addLog(`adapter unplugged${app.flying ? ' while watching' : ''}`);
+    connectGen++; // a connect still in flight stops where it is
     cmd('close').catch(() => {});
     app.needsPick = false;
     setState(AppState.NO_ADAPTER);

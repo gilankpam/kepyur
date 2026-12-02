@@ -11,9 +11,10 @@
   import { keyAction } from './lib/keys.js';
   import { createRadio } from './lib/radio.js';
   import { createApp, ours } from './lib/app.svelte.js';
-  import { makePrefs } from './lib/prefs.js';
+  import { makePrefs, browserStorage } from './lib/prefs.js';
   import { AppState } from './lib/signal.js';
   import { fakeWorker, fakeUsb, fakeScenario } from './lib/fakeworker.js';
+  import { startupMode } from './lib/startup.js';
 
   const q = new URLSearchParams(location.search);
   const FAKE = q.has('fake');
@@ -24,12 +25,16 @@
     fakeScenario(worker);
     usb = fakeUsb(1);
     globalThis.__usb = usb; // ?fake: unplug() / replug() from the console
-  } else {
-    worker = new Worker('./worker.js', { type: 'module' });
-    usb = navigator.usb;
+  }
+  const mode = FAKE ? 'run' : startupMode({ isolated: globalThis.crossOriginIsolated === true, serviceWorker: 'serviceWorker' in navigator,
+    secure: globalThis.isSecureContext === true, usb: !!navigator.usb });
+  if (!FAKE) {
+    usb = mode === 'run' ? navigator.usb : null;
+    // the radio, a path per build; not started while it could not run (no isolation yet): a worker that waits
+    worker = mode === 'run' ? new Worker(`./r/${__BUILD__}/worker.js`, { type: 'module' }) : { postMessage() {}, onmessage: null };
   }
   const radio = createRadio(worker);
-  const app = createApp({ radio, usb, prefs: makePrefs(globalThis.localStorage) });
+  const app = createApp({ radio, usb, prefs: makePrefs(browserStorage()) });
   globalThis.kpApp = app; // the console and the headless checks
 
   let guide = $state(false);
@@ -103,7 +108,7 @@
     ontune={(t) => { tune = false; app.pick(t); }} onback={() => { tune = false; app.panelShown = true; }} />
 {/if}
 {#if settings && running}<SettingsScreen {app} debug={DEBUG} onback={() => (settings = false)} />{/if}
-{#if showCard}<StatusCard {app} webusb={!!usb} onguide={() => (guide = true)} />{/if}
+{#if showCard}<StatusCard {app} {mode} onguide={() => (guide = true)} />{/if}
 {#if guide}<DriverGuide onback={() => (guide = false)} />{/if}
 {#if DEBUG}<Debug {app} />{/if}
 

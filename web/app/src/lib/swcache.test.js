@@ -18,3 +18,13 @@ test('old_caches_are_ours_to_delete_others_are_not', () => {
   expect(isOurs('kepyur-old1')).toBe(true);
   expect(isOurs('some-other-app')).toBe(false);
 });
+
+test('old_caches_kept_while_another_window_runs_them', async () => {
+  const { cachesToDelete } = await import('../../public/swcache.js');
+  const keys = ['kepyur-a', 'kepyur-b', 'other'];
+  // the new build's own page and an old tab: the old tab still loads its fonts and OSD font from kepyur-a
+  expect(cachesToDelete(keys, 'kepyur-b', 2)).toEqual([]);
+  // only the new page (or none): the old copies go
+  expect(cachesToDelete(keys, 'kepyur-b', 1)).toEqual(['kepyur-a']);
+  expect(cachesToDelete(keys, 'kepyur-b', 0)).toEqual(['kepyur-a']);
+});

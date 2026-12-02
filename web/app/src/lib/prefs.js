@@ -5,6 +5,15 @@ import { pushRecent, encodeRecent, decodeRecent } from './channels.js';
 /** Diversity as stored (anything unknown: combine); antennas2 is v0.0.1's Android switch (on = combine, off = best). */
 export const diversityFrom = (stored, antennas2) => (stored === 'best' || (stored == null && antennas2 === false) ? 'best' : 'combine');
 
+/** The browser's localStorage, or null: with site data blocked, even reading the property throws. */
+export function browserStorage(g = globalThis) {
+  try {
+    return g.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function makePrefs(storage) {
   const read = (k) => {
     try {

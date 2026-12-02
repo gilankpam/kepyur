@@ -34,6 +34,13 @@ export function createRadio(worker, { timeoutMs = 15000, readyMs = 30000 } = {})
     }
   };
 
+  // the worker itself failed (its script did not load, or it died): nothing more will come from it
+  worker.onerror = (e) => {
+    fatal = e?.message || 'the receiver stopped';
+    fire('fatal', fatal);
+    readyResolve(false);
+  };
+
   return {
     cmd(text) {
       const op = text.split(' ')[0];

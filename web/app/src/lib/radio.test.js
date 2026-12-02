@@ -167,3 +167,54 @@ test('unplug_not_flying_shows_the_card', async () => {
   expect(s.app.state).toBe(AppState.NO_ADAPTER);
   expect(s.app.sheet).toBe('card');
 });
+
+// ---- the final review's fixes ----
+test('worker_error_is_fatal', async () => {
+  const worker = fakeWorker();
+  const radio = createRadio(worker);
+  let fatal = null;
+  radio.on('fatal', (m) => (fatal = m));
+  worker.onerror({ message: 'import failed' });
+  expect(fatal).toMatch(/import failed/);
+});
+
+test('status_silence_stops_the_view', async () => {
+  vi.useFakeTimers();
+  let t = 0;
+  const worker = fakeWorker();
+  const radio = createRadio(worker);
+  const app = createApp({ radio, usb: fakeUsb(1), prefs: makePrefs(memory()), now: () => t });
+  await app.connect(false);
+  worker.emit({ ev: 'status', st: watchStatus });
+  t = 1000; await vi.advanceTimersByTimeAsync(1000);
+  expect(app.state).toBe(AppState.RUNNING); // 1 s: still fine
+  t = 3000; await vi.advanceTimersByTimeAsync(2000);
+  expect(app.state).toBe(AppState.ERROR);
+  expect(app.errorTitle).toBe('The receiver stopped');
+});
+
+test('unplug_during_open_bails_quietly', async () => {
+  let answerOpen;
+  const s = setup({ replies: { open: () => ({ ok: true, text: 'USB 3' }) }, silent: ['open'] });
+  s.worker.onCmd = (line) => { if (line === 'open') answerOpen = () => s.worker.emit({ ev: 'reply', cmd: 'open', ok: false, text: 'LIBUSB_ERROR_NO_DEVICE' }); };
+  const done = s.app.connect(false);
+  await vi.waitFor(() => expect(answerOpen).toBeTypeOf('function'));
+  s.usb.unplug();
+  expect(s.app.state).toBe(AppState.NO_ADAPTER);
+  answerOpen();
+  await done;
+  expect(s.app.state).toBe(AppState.NO_ADAPTER); // not the error card: the unplug won
+});
+
+test('unplug_during_open_then_success_does_not_run', async () => {
+  let answerOpen;
+  const s = setup({ silent: ['open'] });
+  s.worker.onCmd = (line) => { if (line === 'open') answerOpen = () => s.worker.emit({ ev: 'reply', cmd: 'open', ok: true, text: 'USB 3' }); };
+  const done = s.app.connect(false);
+  await vi.waitFor(() => expect(answerOpen).toBeTypeOf('function'));
+  s.usb.unplug();
+  answerOpen();
+  await done;
+  expect(s.app.state).toBe(AppState.NO_ADAPTER);
+  expect(s.worker.sent).not.toContain('channels');
+});
