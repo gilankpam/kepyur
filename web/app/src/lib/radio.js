@@ -1,7 +1,7 @@
 // The page's side of the radio: commands to public/worker.js (kepyur.wasm, web/kepyur_web.cpp), each answered by
 // a "reply" event; status, OSD, log and frame events from it.
-//   worker -> page: {t:'ready'}, {t:'fatal', msg}, {t:'ev', json}, {t:'frame', buf, w, h, ts}, {t:'log', text}
-//   page -> worker: {t:'cmd', text}, {t:'ack', ms}
+//   worker -> page: {t:'ready'}, {t:'fatal', msg}, {t:'ev', json}, {t:'painted', n, ms}, {t:'log', text}
+//   page -> worker: {t:'cmd', text}, {t:'canvas', canvas} (the video's OffscreenCanvas, transferred)
 
 /** A command's answer: ok and the bridge's text. Rejects with Error('timeout: OP') when none comes in timeoutMs. */
 export function createRadio(worker, { timeoutMs = 15000, readyMs = 30000 } = {}) {
@@ -13,7 +13,7 @@ export function createRadio(worker, { timeoutMs = 15000, readyMs = 30000 } = {})
   let fatal = null;
 
   worker.onmessage = ({ data: m }) => {
-    if (m.t === 'frame') fire('frame', m);
+    if (m.t === 'painted') fire('painted', m);
     else if (m.t === 'ev') {
       const e = typeof m.json === 'string' ? JSON.parse(m.json) : m.json;
       if (e.ev === 'reply') {

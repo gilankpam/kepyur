@@ -26,27 +26,9 @@
   const showReadout = $derived(running && app.settings.readout && !app.panelShown && app.video != null);
   $effect(() => { app.letterbox = letterbox; app.placement = placement; });
 
-  // frames from the worker: the newest one painted on the next animation frame, then acked
+  // the worker draws the frames on this canvas (Task 12): it is handed over once, sized by CSS here
   onMount(() => {
-    const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
-    let pending = null;
-    function paint() {
-      const m = pending;
-      pending = null;
-      try {
-        if (canvas.width !== m.w || canvas.height !== m.h) { canvas.width = m.w; canvas.height = m.h; }
-        ctx.putImageData(new ImageData(new Uint8ClampedArray(m.buf), m.w, m.h), 0, 0);
-        app.lastFrameAt = performance.now();
-      } finally {
-        app.ackFrame(Date.now() - m.ts);
-      }
-    }
-    app.frameSink = (m) => {
-      if (!pending) requestAnimationFrame(paint);
-      else app.ackFrame(0); // the one it replaces is dropped
-      pending = m;
-    };
-    return () => (app.frameSink = null);
+    if (canvas.transferControlToOffscreen) app.attachCanvas(canvas);
   });
 </script>
 

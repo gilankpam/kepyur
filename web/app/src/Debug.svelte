@@ -21,6 +21,7 @@
       `last fault ${s.last_fault || '-'}\n` +
       `dsp ${(+s.dsp_load || 0).toFixed(2)}  decode ${(+s.decode_load || 0).toFixed(2)}  snr ${s.snr_db?.toFixed?.(1) ?? '-'} dB\n` +
       `video lock ${(100 * (v.lock || 0)).toFixed(1)} % ${v.std} colour ${v.colour} ${(v.fps || 0).toFixed(0)} fps  latency ${JSON.stringify(s.latency ?? {})}\n` +
+      `frames sent ${s.sent ?? '-'} skipped ${s.skipped ?? '-'}  drawn ${app.painted?.n ?? '-'}/s  decode→drawn ${app.painted?.ms?.toFixed(1) ?? '-'} ms\n` +
       `test ${s.test ? JSON.stringify(s.test) : '-'}`;
   });
   const copy = () => navigator.clipboard?.writeText(`${text}\n\n${app.logLines().join('\n')}`);

@@ -68,7 +68,8 @@ void reply(const std::string &cmd, bool ok, const std::string &text) {
           jstr(text) + "}");
 }
 
-// Decoder thread. One frame in flight to the page (it acks after painting); the rest are skipped.
+// Decoder thread. One frame in flight to the worker (it draws it on the page's OffscreenCanvas, frees it and acks);
+// the rest are skipped.
 void on_frame(const kp::Frame &f) {
   if (g_frame_busy.exchange(true)) {
     g_skipped++;
@@ -79,9 +80,8 @@ void on_frame(const kp::Frame &f) {
   const auto *s = reinterpret_cast<const uint32_t *>(f.data);
   for (size_t i = 0; i < px; i++) p[i] = s[i] | 0xff000000u;  // RGBX -> opaque RGBA
   g_sent++;
-  // Date.now(): the same clock on every thread and on the page (performance.now() is per thread)
-  MAIN_THREAD_ASYNC_EM_ASM({ Module.onFrame(HEAPU8.slice($0, $0 + $1 * $2 * 4), $1, $2, $3); _free($0); }, p,
-                           f.width, f.height, emscripten_date_now());
+  // Date.now(): the same clock on every thread (performance.now() is per thread). worker.js frees p.
+  MAIN_THREAD_ASYNC_EM_ASM({ Module.onFrame($0, $1, $2, $3); }, p, f.width, f.height, emscripten_date_now());
 }
 
 std::string port_path(libusb_device *d) {
@@ -250,7 +250,7 @@ EMSCRIPTEN_KEEPALIVE void kp_cmd(const char *line) {
   g_cv.notify_one();
 }
 
-// The page painted the last frame, display_ms after it was handed over (Radio::note_display).
+// The worker drew the last frame, display_ms after it was handed over (Radio::note_display).
 EMSCRIPTEN_KEEPALIVE void kp_frame_ack(double display_ms) {
   if (g_radio && display_ms > 0) g_radio->note_display(display_ms);
   g_frame_busy = false;

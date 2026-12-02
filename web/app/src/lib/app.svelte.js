@@ -36,9 +36,10 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     needsPick: false, // replugged, but the browser no longer lists it: Connect (a click) picks it again
     settings: { comb: prefs.comb, diversity: prefs.diversity, readout: prefs.readout, readoutPos: prefs.readoutPos },
     recent: prefs.recent, last: prefs.last,
-    frameSink: null, // the video stage's painter (until Task 12 draws in the worker)
-    lastFrameAt: 0, letterbox: 0, placement: null, // set by the video stage
-    ackFrame: (ms) => radio.post({ t: 'ack', ms }),
+    letterbox: 0, placement: null, // set by the video stage
+    painted: null, // {n, ms}: frames the worker drew in the last second, and their mean age when drawn (?debug)
+    // the video's canvas, handed to the worker once: frames are drawn there, never copied to the page
+    attachCanvas: (c) => { const off = c.transferControlToOffscreen(); radio.post({ t: 'canvas', canvas: off }, [off]); },
 
     connect, retry, pick, scanFor, command: (t) => cmd(t), stopScan, setPref, startUsbTest, details, logLines: () => log,
     get unplugged() { return app.flying && app.state === AppState.NO_ADAPTER; },
@@ -51,9 +52,9 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
   }
   radio.on('log', addLog);
   radio.on('fatal', (msg) => fail('The receiver could not start', 'This browser could not run the receiver. Use a current Chrome or Edge.', msg));
-  radio.on('status', (e) => render(e.st));
+  radio.on('status', (e) => render({ ...e.st, sent: e.sent, skipped: e.skipped })); // + the bridge's frame counts (?debug)
   radio.on('osd', (e) => (app.osd = e));
-  radio.on('frame', (m) => (app.frameSink ? app.frameSink(m) : radio.post({ t: 'ack', ms: 0 })));
+  radio.on('painted', (m) => (app.painted = m));
 
   const cmd = (text) => radio.cmd(text);
 
