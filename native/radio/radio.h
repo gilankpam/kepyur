@@ -114,8 +114,9 @@ public:
   //            the screen's queue; with front-buffer drawing: until it is drawn in the buffer the display shows);
   //            0 if it does not
   //   screen   from there to the display lighting it, as note_screen has it (the app, front-buffer drawing: half
-  //            a refresh, the mean wait for the scan to pass a line: an estimate); 0, and not in "latency",
-  //            where it is not known (the compositor's queue)
+  //            a refresh, the mean wait for the scan to pass a line; a Quest layer: half a refresh and the
+  //            runtime's lead; estimates); 0, and not in "latency", where it is not known (the phone
+  //            compositor's queue)
   // Not in it: the camera and the transmitter, the adapter and USB before a bank arrives (a bank is 0.2 ms).
   void note_display(double ms) { _display_ms = static_cast<float>(ms); }
   void note_screen(double ms) { _screen_ms = static_cast<float>(ms); }

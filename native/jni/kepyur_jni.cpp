@@ -60,9 +60,11 @@ public:
   // ms from post() to the frame being in the screen's queue (front buffer: drawn), smoothed (Radio::note_display)
   float display_ms() const { return _display_ms; }
   // ms from drawn to lit (Radio::note_screen): with front-buffer drawing half a refresh, the mean wait for the
-  // display's scan to pass a line; 0 through the compositor's queue (not known)
+  // display's scan to pass a line; a Quest layer: as its scene has it (XrScreen::screen_ms); 0 through the phone
+  // compositor's queue (not known)
   float screen_ms() const { return _screen_ms; }
   void set_refresh(float hz) { _hz = hz; }
+  void set_layer_screen(float ms) { _layer_ms = ms; }
   void set_window(ANativeWindow *w, bool front) {
     {
       std::lock_guard<std::mutex> l(_m);
@@ -140,7 +142,7 @@ private:
         }
       }
       const float hz = _hz;
-      _screen_ms = fb.on() && hz > 0 ? 500.f / hz : 0.f;
+      _screen_ms = fb.on() && hz > 0 ? 500.f / hz : _layer_ms.load();
       if (shown) {
         const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t_post).count();
         _display_ms = _display_ms + 0.1f * (ms - _display_ms);
@@ -154,6 +156,7 @@ private:
   ANativeWindow *_win = nullptr;  // under _m: the window last given, and whether to draw into its front buffer
   bool _front = false, _win_new = false;
   std::atomic<float> _hz{0};  // the display's refresh rate
+  std::atomic<float> _layer_ms{0};  // set_layer_screen (the Quest's alone)
   std::vector<uint8_t> _pending;
   int _w = 0, _h = 0;
   bool _have = false, _stop = false;
@@ -166,6 +169,11 @@ std::unique_ptr<Renderer> g_render;
 std::unique_ptr<Radio> g_radio;
 std::mutex g_api;  // serialises open/close against the other calls
 }  // namespace
+
+// The Quest's XR thread, each frame (quest_jni.cpp): the "screen" stage of its picture layer.
+void kepyur_layer_screen(float ms) {
+  if (g_render) g_render->set_layer_screen(ms);
+}
 
 extern "C" {
 
