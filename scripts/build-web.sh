@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The web version: libusb (Emscripten/WebUSB backend) -> kepyur.{js,wasm} -> the site in build/web/site.
+# The web version: libusb (Emscripten/WebUSB backend) -> kepyur.{js,wasm}, the page (web/app) -> the site in build/web/site.
 # Run inside nix-shell (or nix-shell --arg web true). Serve it locally with: node web/serve.mjs
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -20,9 +20,9 @@ EM_PKG_CONFIG_PATH=$OUT/prefix/lib/pkgconfig PKG_CONFIG_PATH_x86_64_unknown_linu
   -DMIPS_AS="$(tool as)" -DMIPS_LD="$(tool ld)" -DMIPS_OBJCOPY="$(tool objcopy)" >/dev/null
 cmake --build "$OUT/wasm" --target kepyur
 
-rm -rf "$OUT/site"
-cp -r "$ROOT/web/site" "$OUT/site"
+# the page (web/app, Svelte) into $OUT/site, then the radio and the build's commit (shown in ?debug) beside it
+npm ci --prefix "$ROOT/web/app" --no-audit --no-fund
+npm run build --prefix "$ROOT/web/app"
 cp "$OUT/wasm/kepyur.js" "$OUT/wasm/kepyur.wasm" "$OUT/site/"
-# the build's commit, shown in ?debug
 echo "export const BUILD = '$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo dev)';" >"$OUT/site/build.js"
 ls -la "$OUT/site"
