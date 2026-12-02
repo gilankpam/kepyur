@@ -1,6 +1,6 @@
 // Hosts kepyur.wasm (web/kepyur_web.cpp). Its main thread serves libusb's proxied WebUSB calls and the stream's
 // bulk-IN reads; it never blocks.
-// Page -> worker: {t:'cmd', text}, {t:'ack'} (a frame was painted).
+// Page -> worker: {t:'cmd', text}, {t:'ack', ms} (a frame was painted, ms after it was posted).
 // Worker -> page: {t:'ready'}, {t:'fatal', msg}, {t:'ev', json}, {t:'frame', buf, w, h, ts}, {t:'log', text}.
 import createKepyur from './kepyur.js';
 
@@ -11,7 +11,7 @@ const handle = (m) => {
     const p = mod.stringToNewUTF8(m.text);
     mod._kp_cmd(p);
     mod._free(p);
-  } else if (m.t === 'ack') mod._kp_frame_ack(0);
+  } else if (m.t === 'ack') mod._kp_frame_ack(m.ms ?? 0);
 };
 self.onmessage = ({ data }) => (mod ? handle(data) : queue.push(data));
 
