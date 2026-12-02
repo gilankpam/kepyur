@@ -38,7 +38,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     lastFrameAt: 0, letterbox: 0, placement: null, // set by the video stage
     ackFrame: (ms) => radio.post({ t: 'ack', ms }),
 
-    connect, pick, scanFor, stopScan, setPref, startUsbTest, details, logLines: () => log,
+    connect, retry, pick, scanFor, stopScan, setPref, startUsbTest, details, logLines: () => log,
     get unplugged() { return app.flying && app.state === AppState.NO_ADAPTER; },
   });
 
@@ -132,6 +132,13 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
       switching = false;
       fail('Could not connect', 'Unplug the adapter, plug it back in and try again.', e?.message ?? String(e));
     }
+  }
+
+  // the card's Try again: the radio closed, then a fresh connect (a click, so the chooser may open)
+  function retry() {
+    radio.cmd('close').catch(() => {});
+    app.state = AppState.NO_ADAPTER;
+    return connect(true);
   }
 
   function render(st) {
