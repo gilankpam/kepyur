@@ -28,17 +28,17 @@ def check(replay, file):
         file.write_bytes(data)
         return subprocess.check_output([replay, *args, str(file)])
 
-    legacy = run(unit(22, 9).ljust(334180, b"\0"), "--from-bits")
+    standard = run(unit(22, 9).ljust(334180, b"\0"), "--from-bits")
 
     def tile(rgb, width, x, y, lines):
         return b"".join(rgb[p:p + 64] for p in
                         (4 * (i * width + x) for i in range(y, y + lines)))
 
-    expected = tile(legacy, 960, 0, 0, 8)
-    blank = tile(legacy, 960, 16, 0, 8)
+    expected = tile(standard, 960, 0, 0, 8)
+    blank = tile(standard, 960, 16, 0, 8)
     assert expected != blank
 
-    for mode, w, h, y, c in [("720p60", 960, 720, 20, 8), ("540p90", 720, 540, 23, 10),
+    for mode, w, h, y, c in [("nano720", 960, 720, 20, 8), ("540p90", 720, 540, 23, 10),
                               ("540p60", 720, 540, 22, 9)]:
         args = ("--picture", mode)
         block = unit(y, c)

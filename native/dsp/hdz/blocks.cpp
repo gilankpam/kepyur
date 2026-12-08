@@ -270,11 +270,11 @@ const PictureLayout NANO_540P60 = picture_layout<720, 540, 22, 9>(268, 60, 17);
 
 const char *format_name(Format format) {
   switch (format) {
-    case Format::Nano720: return "720p60";
+    case Format::Standard: return "720p60";
+    case Format::Nano720: return "nano720";
     case Format::Wide90: return "540p90";
     case Format::Narrow60: return "540p60";
-    case Format::Auto: return "auto";
-    default: return "legacy";
+    default: return "auto";
   }
 }
 
@@ -288,12 +288,12 @@ bool parse_format(const char *name, Format &format) {
 }
 
 const PictureLayout &picture(Format format) {
-  static constexpr PictureLayout legacy{W, H, STREAM, UNITS * UNIT, FRAME, 60, 27, decode_rows};
+  static constexpr PictureLayout standard{W, H, STREAM, UNITS * UNIT, FRAME, 60, 27, decode_rows};
   switch (format) {
     case Format::Nano720: return NANO_720P60;
     case Format::Wide90: return NANO_540P90;
     case Format::Narrow60: return NANO_540P60;
-    default: return legacy;
+    default: return standard;
   }
 }
 

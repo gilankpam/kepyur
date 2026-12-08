@@ -13,7 +13,7 @@
 //   stop                       end a scan now
 //   watch HZ KIND              tune and decode as KIND (0 analog, 1 HDZero)
 //   channels                   text = the standard channels, [{"name":"R1","mhz":5658}, ...]
-//   hdzformat 0..4             legacy / Nano 720 / 540p90 / 540p60 / auto
+//   hdzformat 0..4             720p60 / Nano 720 / 540p90 / 540p60 / auto (the default; ?debug)
 //   diversity 0|1|2            one / combine / best, from the next watch
 //   comb 0|1                   NTSC chroma comb, from the next watch
 //   watchrate 1|2              analog watch at 40 / 20 MS/s (?debug)

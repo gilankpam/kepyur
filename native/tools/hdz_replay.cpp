@@ -3,10 +3,10 @@
 //   hdz_replay --coef-from-bits CELLS_FILE FRAME OUT_PREFIX   coefficients of one frame of a picture-stream dump
 //   hdz_replay REC.cs16 --bench [--offset HZ] [--avg N] [--chunk PAIRS]
 //       load the recording into memory, decode it three times, print the best speed and the time per stage
-//   hdz_replay --picture MODE CELLS_FILE                     one Nano 90 picture (720p60, 540p90 or 540p60) to stdout
+//   hdz_replay --picture MODE CELLS_FILE                     one Nano 90 picture (nano720, 540p90 or 540p60) to stdout
 //   hdz_replay --from-bits CELLS_FILE [--frame N]             RGBX frames (960 x 720 x 4) of a dump to stdout
 //   hdz_replay REC.cs16 [--offset HZ] [--start S] [--seconds S] [--avg N] [--chunk PAIRS] [--frames | --bits OUT]
-//       [--format legacy|720p60|540p90|540p60] [--msps 40|20]
+//       [--format 720p60|nano720|540p90|540p60] [--msps 40|20]
 //       decode a recording (40 MS/s by default), read and pushed in chunks of PAIRS (default 65536); prints the status and the
 //       speed (wall time of push against recording time). --frames: RGBX frames to stdout (the text then goes to
 //       stderr); --bits: the front end alone, every frame's picture stream (layout.max_cells bytes) to OUT
@@ -87,10 +87,10 @@ int from_bits(const char *cells_file, long only) {
 
 int picture(const std::string &mode, const char *path) {
   const hdz::PictureLayout *layout;
-  if (mode == "720p60") layout = &hdz::NANO_720P60;
+  if (mode == "nano720") layout = &hdz::NANO_720P60;
   else if (mode == "540p90") layout = &hdz::NANO_540P90;
   else if (mode == "540p60") layout = &hdz::NANO_540P60;
-  else die("expected 720p60, 540p90 or 540p60, got ", mode.c_str());
+  else die("expected nano720, 540p90 or 540p60, got ", mode.c_str());
 
   FILE *f = std::fopen(path, "rb");
   if (!f) die("cannot open ", path);
@@ -108,7 +108,7 @@ struct Args {
   const char *rec = nullptr, *bits = nullptr, *b = nullptr;  // b: the second antenna's recording
   double offset = -1.98e6, start = 0, seconds = 1e30, snr = 99;  // snr: dB of white noise to add (99: none)
   int avg = 8, input_msps = 40;
-  hdz::Format format = hdz::Format::Legacy;
+  hdz::Format format = hdz::Format::Standard;
   double fs() const { return input_msps * 1e6; }
   size_t chunk = 65536;
   bool frames = false, bench = false, osd = false, select = false;
@@ -275,7 +275,7 @@ int bench(const Args &a) {
 
 int main(int argc, char **argv) {
   if (argc >= 2 && !std::strcmp(argv[1], "--picture")) {
-    if (argc != 4) die("usage: hdz_replay --picture {720p60|540p90|540p60} CELLS_FILE");
+    if (argc != 4) die("usage: hdz_replay --picture {nano720|540p90|540p60} CELLS_FILE");
     return picture(argv[2], argv[3]);
   }
   if (argc == 5 && !std::strcmp(argv[1], "--coef-from-bits")) return coef_from_bits(argv[2], std::atol(argv[3]), argv[4]);
@@ -311,5 +311,5 @@ int main(int argc, char **argv) {
     if (a.input_msps == 20 && a.format != hdz::Format::Narrow60) die("20 MS/s requires --format 540p60");
     return a.bench ? bench(a) : replay(a);
   }
-  die("usage: hdz_replay --picture MODE CELLS_FILE | --coef-from-bits CELLS_FILE FRAME OUT_PREFIX | --from-bits CELLS_FILE [--frame N] | REC.cs16 [--format legacy|720p60|540p90|540p60] [--msps 40|20] [--b REC-b.cs16 [--select]] [--offset HZ] [--start S] [--seconds S] [--snr DB] [--avg N] [--chunk PAIRS] [--osd] [--frames | --bits OUT]");
+  die("usage: hdz_replay --picture MODE CELLS_FILE | --coef-from-bits CELLS_FILE FRAME OUT_PREFIX | --from-bits CELLS_FILE [--frame N] | REC.cs16 [--format 720p60|nano720|540p90|540p60] [--msps 40|20] [--b REC-b.cs16 [--select]] [--offset HZ] [--start S] [--seconds S] [--snr DB] [--avg N] [--chunk PAIRS] [--osd] [--frames | --bits OUT]");
 }

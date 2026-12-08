@@ -60,7 +60,7 @@ class FrontEnd {
   // combined carrier by carrier (every push then takes the second antenna's samples too, as AntennaPrep leaves
   // them: same count, lined up with the first's).
   explicit FrontEnd(double offset_hz = -1.98e6, int avg_cycles = 8, int antennas = 1,
-                    Format format = Format::Legacy, int input_msps = 40);
+                    Format format = Format::Standard, int input_msps = 40);
   const PictureLayout &layout() const { return layout_; }
   // on_frame gets one byte per cell (thumb.stream_bits, XOR pattern applied), only for frames whose preamble and
   // whole picture were received while locked.

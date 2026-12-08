@@ -1,5 +1,6 @@
 // No hardware or external reference recordings required.
 #include <cassert>
+#include <cstring>
 #include <random>
 #include <vector>
 
@@ -57,6 +58,15 @@ void statuses() {
   for (int code : {0x44, 0x66, 0x77, 0xff}) assert(!status_format(code));
 }
 
+// Standard HDZero is "720p60"; the Nano 90's 56-cell 720p is "nano720".
+void names() {
+  Format f = Format::Auto;
+  assert(!std::strcmp(format_name(Format::Standard), "720p60"));
+  assert(parse_format("720p60", f) && f == Format::Standard);
+  assert(parse_format("nano720", f) && f == Format::Nano720);
+  assert(!parse_format("legacy", f));
+}
+
 void bands(Format from, Format to) {
   BandProbe probe;
   const size_t n = BandProbe::PAIRS;
@@ -100,9 +110,10 @@ void resample(int input) {
 }
 
 int main() {
+  names();
   statuses();
   bands(Format::Wide90, Format::Narrow60);
-  bands(Format::Narrow60, Format::Legacy);
+  bands(Format::Narrow60, Format::Standard);
   for (int i = 0; i < 4; ++i) strips(Format(i));
   resample(20);
   resample(40);

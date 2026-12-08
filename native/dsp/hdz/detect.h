@@ -15,7 +15,7 @@ namespace hdz {
 // 0x44 (crop), 0x66 and 0x77 do not have verified layouts here.
 inline std::optional<Format> status_format(uint8_t code) {
   switch (code) {
-    case 0x99: return Format::Legacy;
+    case 0x99: return Format::Standard;
     case 0x55: return Format::Nano720;
     case 0xee: return Format::Wide90;
     case 0x33: return Format::Narrow60;
@@ -63,7 +63,7 @@ class BandProbe {
                        (narrow > wide) != (current == Format::Narrow60);
     if (other && previous_) {
       previous_ = false;
-      return narrow > wide ? Format::Narrow60 : Format::Legacy;
+      return narrow > wide ? Format::Narrow60 : Format::Standard;
     }
     previous_ = other;
     return current;

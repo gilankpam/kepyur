@@ -339,7 +339,7 @@ private:
   void start_hdz();              // open(): the threads
   void stop_hdz();               // close(), after the DSP thread is gone
   void reset_hdz();              // DSP thread, on a mode change
-  hdz::Format _format_req = hdz::Format::Legacy, _format = hdz::Format::Legacy;  // writes under _m
+  hdz::Format _format_req = hdz::Format::Auto, _format = hdz::Format::Standard;  // writes under _m
   bool _auto_format = false;  // DSP thread
   hdz::BandProbe _probe;
   std::vector<int16_t> _probe_a, _probe_b;
@@ -457,7 +457,6 @@ private:
   int _lv_banks = 0;
   // scan
   std::vector<int16_t> _hcap;
-  bool _scan_best = false;
   double _cap_shift = 0;
   // status
   double _cpu_b = 0, _fcpu = 0, _ecpu = 0, _hdcpu = 0;  // under _m

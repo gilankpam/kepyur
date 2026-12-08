@@ -141,7 +141,7 @@ void Radio::set_hdz_format(hdz::Format format) {
 int Radio::begin_watch_hdz() {
   std::lock_guard<std::mutex> l(_m);
   _auto_format = _format_req == hdz::Format::Auto;
-  _format = _auto_format ? hdz::Format::Legacy : _format_req;
+  _format = _auto_format ? hdz::Format::Standard : _format_req;
   _link_seen = 0;
   _vstat = {};
   _last_frame_ms = -1;
@@ -722,9 +722,6 @@ void Radio::scan_hdz(Bank &b) {
   if (_settle < 0) {
     _settle = kSettleBanks;
     _hcap.clear();
-    std::lock_guard<std::mutex> l(_m);
-    _scan_best = _format_req != hdz::Format::Legacy && _paths >= 2 && _div_req != Diversity::One;
-    if (_scan_best) _sel = hdz::AntennaSelect();
   }
   if (_settle > 0) {
     _settle--;
@@ -736,10 +733,7 @@ void Radio::scan_hdz(Bank &b) {
   _cap_centre = b.centre_hz;
   _cap_shift = b.shift_hz;
   const size_t need = 2 * static_cast<size_t>(kScanCapture * kFs);
-  if (_scan_best) {
-    unpack16b(b.data, _hiq, _hiq_b);
-    _sel.process(_hiq.data(), _hiq_b.data(), _hiq.size() / 2, false, 0);
-  } else unpack16(b.data, _hiq);
+  unpack16(b.data, _hiq);
   _hcap.insert(_hcap.end(), _hiq.begin(), _hiq.begin() + std::min(_hiq.size(), need - _hcap.size()));
   if (_hcap.size() >= need) scan_hdz_done();
 }
@@ -819,7 +813,7 @@ Radio::WatchNow Radio::now_hdz() {
 }
 
 void Radio::status_hdz(std::ostream &o) {
-  o << ",\"hdz_format\":\"" << hdz::format_name(_format) << "\",\"fe_dropped\":" << _fdropped.load() << ",\"eq_dropped\":" << _edropped.load() << ",\"repins\":" << _repins.load()
+  o << ",\"hdz_format\":\"" << hdz::format_name(_format) << "\",\"hdz_auto\":" << (_format_req == hdz::Format::Auto ? "true" : "false") << ",\"fe_dropped\":" << _fdropped.load() << ",\"eq_dropped\":" << _edropped.load() << ",\"repins\":" << _repins.load()
     << ",\"resample_b\":" << _load_b << ",\"level_a\":" << _level_a << ",\"level_b\":" << _level_b
     << ",\"fe_load\":" << _fload << ",\"eq_load\":" << _eload << ",\"decode_load\":" << _hdload
     << ",\"level\":" << _level_rms;

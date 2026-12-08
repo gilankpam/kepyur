@@ -56,6 +56,8 @@ def hdzero(sim):
     st, _, _ = run(sim, 'r1-g12.cs16', ['--scan', 'hdz'], 12)
     check([(c['kind'], c['name']) for c in st['pilots']] == [('hdzero', 'R1')], 'r1-g12 HDZero scan lists R1 only', st)
     check(st['mode'] == 'watch' and st['watch_hz'] == 5658e6 and st['watch_kind'] == 'hdzero', 'and watches it', st)
+    check(st.get('hdz_auto') is True and st.get('hdz_format') == '720p60' and st['link']['format_code'] == 0x99,
+          'Auto by default: VTX code 0x99, stays on 720p60', st)
     v = st['video']
     check(v['locked'] and v['fps'] >= 50, 'locked, %.0f fps' % v['fps'], st)
     check(st.get('fe_dropped') == 0 and st.get('eq_dropped') == 0 and st['decode_dropped'] == 0 and st['dropped'] == 0,

@@ -23,8 +23,8 @@ void decode_frame(const uint8_t *cells, size_t n_cells, uint8_t *rgbx, Profile *
 // other: threads may decode different rows of one frame at the same time.
 void decode_rows(const uint8_t *cells, size_t n_cells, uint8_t *rgbx, int row0, int row1, Profile *prof = nullptr);
 
-// The first four values also index the platform settings. Auto is a request, never an active layout.
-enum class Format { Legacy, Nano720, Wide90, Narrow60, Auto };
+// The values are also the web debug command's (hdzformat N). Auto is a request, never an active layout.
+enum class Format { Standard, Nano720, Wide90, Narrow60, Auto };
 
 // Supply up to max_cells bytes in
 // sending order and width * height * 4 output bytes. Missing cells are zero-filled, excess cells ignored.

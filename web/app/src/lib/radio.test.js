@@ -43,7 +43,7 @@ test('connect_happy_path', async () => {
   expect(s.app.state).toBe(AppState.RUNNING);
   expect(s.worker.sent).toContain('diversity 1');
   expect(s.worker.sent).toContain('comb 0');
-  expect(s.worker.sent).toContain('hdzformat 0');
+  expect(s.worker.sent.some((c) => c.startsWith('hdzformat'))).toBe(false); // the radio picks the HDZero format itself
   expect(s.app.channels.length).toBeGreaterThan(0);
 });
 
@@ -104,10 +104,6 @@ test('setting_change_rewatches', async () => {
   await s.app.setPref('diversity', 'best');
   expect(s.worker.sent).toEqual(['diversity 2', 'watch 5695000000 0']);
   expect(s.prefs.diversity).toBe('best');
-  s.worker.sent.length = 0;
-  await s.app.setPref('hdzFormat', 4);
-  expect(s.worker.sent).toEqual(['hdzformat 4']);
-  expect(s.prefs.hdzFormat).toBe(4);
 });
 
 // ---- unplug and replug (Task 11) ----
