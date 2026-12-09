@@ -327,15 +327,14 @@ void Radio::tick_analog() {
 
 void Radio::log_status_analog() {
   KP_LOGI("status: watch %.1f MHz, antennas %d (a %.0f b %.0f dB), cpu demod %.0f%% decode %.0f%%, dropped usb "
-          "%llu decode %llu, restarts %llu, late banks %llu, missing packets %llu, "
+          "%llu decode %llu, restarts %llu, dropped banks %llu, "
           "reopens %llu, gain retries %u, %s %s%s lock %.2f fps %.0f, acq %llu lost %llu rephase %llu, holds %llu, fields "
           "coasted %llu, sync snr %.0f, filter %.0f MHz (%llu changes), cpu time: demod %.0f%% "
           "decode %.0f%%, usb gaps 2/5/8 ms: %llu/%llu/%llu, latency usb queue %.1f demod %.1f decode queue %.1f "
           "decode %.1f field %.1f display %.1f screen %.1f = %.1f ms", _watch_hz / 1e6, _ants.load(), _ant_snr[0],
           _ant_snr[1], _load * 100, _dload * 100,
           (unsigned long long)_dropped.load(), (unsigned long long)_ddropped.load(),
-          (unsigned long long)(_rx ? _rx->status().restarts : 0), (unsigned long long)(_rx ? _rx->status().late_banks : 0),
-          (unsigned long long)(_rx ? _rx->status().missing_packets : 0),
+          (unsigned long long)(_rx ? _rx->status().restarts : 0), (unsigned long long)(_rx ? _rx->status().drops : 0),
           (unsigned long long)_reopens.load(), _rx ? _rx->status().gain_retries : 0u, _vstats.std_name, _vstats.colour ? "colour" : "grey", _vstats.holding ? " held" : "", _vstats.lock_recent, _fps,
           (unsigned long long)_vstats.acquisitions, (unsigned long long)_vstats.losses,
           (unsigned long long)_vstats.rephases, (unsigned long long)_vstats.holds,

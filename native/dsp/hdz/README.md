@@ -945,7 +945,13 @@ them for continuous 40 MS/s on the 8822B):
   once it has caught up, about 40 µs a bank. More than 250 in a row is a link that cannot carry the rate: a
   fault as before, so a caller's lower rate still comes.
 
-The status lines count them (`late banks N, missing packets N`, the second in chunks), and a fault's text carries
+**Since 2026-12-09 this is wifi-sdr's own way** (upstream #42 to #44, in place of the three rules above): a bank
+the host collected too late is dropped, the on-chip program skips one it would start too late, and the bank after
+says how many are missing (`BankMeta::gap`). The radio hands those on as zeros, up to 250 in a row, so the decoders
+stay in step as before; a bank a little late is now zeros too, where it came with its samples. The status lines
+say `dropped banks N`. Not run on hardware.
+
+Before that, the status lines counted them (`late banks N, missing packets N`, the second in chunks), and a fault's text carries
 the timing of the 12 banks before it. Analog is now watched at 20 MS/s from the start (the same picture, and a
 bank has 390 µs instead of 185; on this phone it always ended there after three restarts anyway). What still restarts:
 the jam (no packet at all), more than 250 banks too late in a row. **Not run on hardware yet in this form.** Not

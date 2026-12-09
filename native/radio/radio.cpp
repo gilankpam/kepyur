@@ -131,6 +131,15 @@ void Radio::open(int fd) {
 
 void Radio::start_stream() {
   _rx->start([this](const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
+    // Banks wifi-sdr dropped just before this one (the host collected them too late: BankMeta::gap) go on as zeros,
+    // so the decoders stay in step with the signal. More than kGapFill in a row (51 ms at 40 MS/s) are left out, as
+    // banks the queue drops are: the decoders find the signal again.
+    constexpr uint32_t kGapFill = 250;
+    if (m.gap && m.gap <= kGapFill) {
+      static const std::vector<uint8_t> zeros(wsdr::Stream8822b::kBankSamples * 8);
+      for (uint32_t g = m.gap; g && n <= zeros.size(); g--)
+        on_bank(zeros.data(), n, m.seq - g, m.gen, m.fs, m.centre_hz, m.shift_hz);
+    }
     on_bank(b, n, m.seq, m.gen, m.fs, m.centre_hz, m.shift_hz);
   });
 }
