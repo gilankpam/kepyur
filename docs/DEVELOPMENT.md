@@ -132,7 +132,7 @@ build/desktop/kp_replay rec/r4.cs16 --cnr 8      # with noise added (CNR in an 1
 build/desktop/kp_replay rec/r4.cs16 --frames | ffplay -f rawvideo -pixel_format rgb0 -video_size 720x484 -i -
 KP_SIM_FILE=rec/r4.cs16 build/desktop/kp_sim --scan   # scan -> watch without hardware
 build/desktop/kp_live --scan analog --frames | ffplay -f rawvideo -pixel_format rgb0 -video_size 720x484 -framerate 60 -fflags nobuffer -i -
-build/desktop/kp_live --watch 5658 --kind hdz --frames | ffplay -f rawvideo -pixel_format rgb0 -video_size 960x720 -framerate 60 -fflags nobuffer -i -
+build/desktop/kp_live --watch 5658 --kind hdz --frames | ffplay -f rawvideo -pixel_format rgb0 -video_size 960x720 -framerate 60 -fflags nobuffer -i -   # (720p60; 720x536 and 1440x1080 in the other modes)
 ```
 
 Measured on bench recordings (R4 NTSC VTX on the bench): 96.5 % of lines locked, no lock losses
@@ -213,8 +213,37 @@ Taken from fpvDROID on 2026-12-09 (branch `fpvdroid-backports`), none of it run 
   antenna has a quarter of the samples). `rec/rec-164411` (20 MS/s) comes out the same with and without. Both
   were recorded with the chip's gain control on, which the repair stands aside for while it steps.
 
-Left in fpvDROID: tuning beside the channel, its spectrum tab, its HDZero work (the last row, 540p90 crop and
-1080p30, a mode not decoded named, the Lowband, the VTX's aspect ratio).
+**HDZero, 2026-12-10: fpvDROID's decoder whole** (`native/dsp/hdz` is theirs at `565a8b6`; what changed and the
+checks: `native/dsp/hdz/README.md`, its first section). How kepyur's own code stands around it:
+
+- **The watch** (`radio/watch_hdz.cpp`) keeps kepyur's threads, strips and queues. It builds the resampler and the
+  front end for a band (`hdz::Band`, `Radio::_band`): the wide one at the start of every watch, the narrow
+  (540p60) once `hdz::BandProbe` has seen it in two stretches of samples in a row while the front end has no
+  lock (`detect_hdz`). Both bands come from the 40 MS/s stream: a change of band builds a new front end and does
+  not retune. The mode inside the band is the front end's business; each frame arrives with its `hdz::Mode`.
+- **The picture** is the mode's size (`Frame::width`, `height`: 960 x 720, 720 x 536, 1440 x 1080) and changes
+  with the mode during a watch. A strip's cells are its own rows' (from its first row's first), decoded to their
+  place in the picture.
+- **Status JSON**: `hdz_format` (the mode's name, or the one the VTX's status packet names that the decoder does
+  not take), `hdz_decoded` (false then: no frames come, `Status::held`), `hdz_band` (27 or 17), `aspect`
+  (`"4:3"`, `"16:9"`, `null` while not known: `hdz::picture_aspect`). `hdz_auto` is always true.
+- **The apps** (`Status.kt` / `status.js` `pictureAspect`): HDZero at the status's shape, kept while it is null;
+  analog 4:3. Quest: `quest::quads(size, distance, wide)`.
+- **The scan** tries `kHdzChannels` (20: Raceband, the Lowband, E1, F1, F2, F4), each in the wide band and, with
+  no lock, in the narrow.
+- **A format cannot be forced** any more (`Radio::set_hdz_format`, `kp_live --format`, the web's `hdzformat`).
+- **Checks added**: `ctest -R '^hdz$'` (fpvDROID's on their synthetic transmitter, 387), `hdz_lastrow`,
+  `sim_modes` (the radio on a made-up VTX that goes between 720p60 and 1080p30; `kp_hdz_tests --write` makes its
+  480 MB recording in the build directory), the band check under noise in `hdz_unit`. `sim` and `sim_modes` run
+  alone (`RUN_SERIAL`): real time, each failed once in three runs beside seven other tests.
+- **Kept out of their files, to carry on the next sync** (marked `// kepyur:`): `tools/hdz_replay.cpp` has
+  `--bits` back and no `--osd-font`; `tests/hdz_tests.cpp` has no scan and OSD-drawing tests and has `--write`.
+
+Not measured: anything on a phone or a Quest (the decoder's speed on the PC is as before), the scan's time with 20
+channels on an adapter (8 took a third of a second), any mode but 720p60 on a VTX.
+
+Left in fpvDROID: tuning beside the channel, its spectrum tab, its radio's HDZero scan (which channels are worth
+trying from the band picture) and the OSD drawn into the picture.
 
 ## Speed
 

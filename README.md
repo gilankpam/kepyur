@@ -13,7 +13,8 @@ eye on your own quad, with no goggles and no receiver module.
 ## What it does
 
 - **Analog and HDZero in one app.** One scan finds both: analog across the 5.8 GHz bands (NTSC and PAL, in
-  colour) and HDZero on R1–R8 (960 × 720, with the pilot's OSD drawn over the picture).
+  colour) and HDZero on Raceband and the Lowband (720p60, 540p90, 540p60 and 1080p30, at the VTX's 4:3 or 16:9, with
+  the pilot's OSD drawn over the picture).
 - **Meta Quest 3 / 3S.** An immersive mode with the picture fixed in front of you like goggles, over black or
   your room (passthrough). Adjust the picture size and distance to taste.
 - **Two antennas.** The adapter's two antennas are combined for a cleaner picture that holds through fades
@@ -68,8 +69,7 @@ Settings and the readout.
   Edge can install it as an app (the install icon in the address bar).
 - **Keys:** `C` the channel list, `S` stats, `F` full screen, `Esc` closes. Move the mouse over the picture for
   Tune, Stats and Settings.
-- **HDZero needs a fast enough computer** and a steady USB 3 link at 40 MS/s (20 MS/s for the Nano 90's 540p60,
-  which the app detects by itself: [formats](native/dsp/hdz/README.md#hdzero-format-selection)). If yours can't keep up, the
+- **HDZero needs a fast enough computer** and a steady USB 3 link at 40 MS/s. If yours can't keep up, the
   picture stutters and the readout and edges say so (dropped frames, "USB link unstable"). Analog is watched at
   20 MS/s, which leaves the link twice the time.
 
@@ -90,9 +90,9 @@ Settings and the readout.
 
 How it works, how to build it, and the measurements behind it are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-The analog decoder's weak-signal work and comb filter, the analog gain, the repair of the adapter's blind spot and
-the choice of antenna on a weak signal are [fpvDROID](https://github.com/Auburn/fpvDROID)'s, a fork of
-kepyur; its picture processing came from [Play RX](https://github.com/scerstt/PlayRX).
+The analog decoder's weak-signal work and comb filter, the analog gain, the repair of the adapter's blind spot,
+the choice of antenna on a weak signal, and the HDZero decoder as it is now (its modes, the whole last row, the
+VTX's picture shape) are [fpvDROID](https://github.com/Auburn/fpvDROID)'s, a fork of kepyur; its picture processing came from [Play RX](https://github.com/scerstt/PlayRX).
 
 Kepyur stands on [wifi-sdr](https://github.com/snokvist/wifi-sdr) and [devourer](https://github.com/OpenIPC/devourer),
 which turn the adapter's Wi-Fi chip into a software-defined radio.
