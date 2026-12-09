@@ -48,11 +48,12 @@ def main():
               f"(at most {100 * most:.0f} %): {'ok' if good else 'FAILED'}")
     if os.path.exists(os.path.join(SPIKE, "rec", "phone-124122.cs16")):
         got, status, _ = run(tool, rec="phone-124122")
-        # 184 with kepyur's own decoder (floor 175); fpvDROID's gives 172: it reads each frame's mode from its header,
-        # and at this recording's -7 dB that reading is wrong for 12 frames, which it gives up (dsp/hdz/README.md)
-        good = len(got) >= 170
+        # 184 with kepyur's own decoder (floor 175); fpvDROID's gives 172, a real cost on a picture still watchable:
+        # half of it is frames whose mode it read wrong from their header at -7 dB, the rest not traced
+        # (dsp/hdz/README.md). The replay is the same every run, so any loss from here shows.
+        good = len(got) >= 172
         ok &= good
-        print(f"fade: {status}\n  frames {len(got)} (at least 170): {'ok' if good else 'FAILED'}")
+        print(f"fade: {status}\n  frames {len(got)} (at least 172): {'ok' if good else 'FAILED'}")
     sys.exit(0 if ok else 1)
 
 

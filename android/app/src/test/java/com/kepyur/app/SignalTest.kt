@@ -262,5 +262,7 @@ class SignalTest {
         assertEquals("Can't show 720p50", u.update(s, 9000, false).pill?.title)
         // a picture is a picture
         assertNull(SignalTracker().update(st(kind = Native.HDZERO).copy(undecoded = "720p50"), 0, false).pill)
+        // and it is said of the watch: not on the idle screen after Stop (the status keeps the last watch's word)
+        assertEquals("No signal", t.update(st(mode = "idle").copy(undecoded = "720p50"), 12000, false).pill?.title)
     }
 }

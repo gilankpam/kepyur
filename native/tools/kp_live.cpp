@@ -17,6 +17,7 @@
 //   ... --frames | ffplay -f rawvideo -pixel_format rgb0 -video_size 720x484 -framerate 60 -fflags nobuffer -i -
 //                                           (HDZero: 960x720 or 720x540)
 // Status JSON goes to stderr once a second.
+#include <map>
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -79,6 +80,7 @@ int main(int argc, char **argv) {
   std::signal(SIGTERM, [](int) { g_stop = true; });
   std::signal(SIGPIPE, [](int) { g_stop = true; });
   std::vector<uint8_t> pic;  // as a screen that draws only the lines a frame says are new (Frame::y0, y1)
+  std::map<std::pair<int, int>, long> written;  // --frames: the pictures written, by size (said at the end)
   Radio radio([&](const Frame &f) {
     if (!frames || g_stop) return;
     const size_t rowb = static_cast<size_t>(f.width) * 4;
@@ -87,6 +89,7 @@ int main(int argc, char **argv) {
     if (f.y1 < f.height) return;  // (a picture's last strip, or all of it)
     std::fwrite(pic.data(), 1, pic.size(), stdout);
     std::fflush(stdout);
+    written[{f.width, f.height}]++;
   });
   try {
     radio.open(-1);
@@ -127,5 +130,6 @@ int main(int argc, char **argv) {
     if (mode == "test" && std::chrono::steady_clock::now() - t0 > std::chrono::duration<double>(secs + 30)) break;
   }
   radio.close();
+  for (const auto &[size, n] : written) std::fprintf(stderr, "pictures %dx%d %ld\n", size.first, size.second, n);
   return 0;
 }

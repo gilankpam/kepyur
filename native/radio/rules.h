@@ -42,7 +42,8 @@ inline constexpr std::array<std::pair<const char *, double>, 20> kHdzChannels{{
 // Merge sightings into `list`. The same pilot (same kind, within 4 MHz) is replaced by the newer sighting unless
 // that is much worse (analog: over 3 dB less SNR; HDZero: over 3 dB more EVM), then only seen_ms is updated. One
 // carrier is one pilot: an analog sighting within 8 MHz of an HDZero pilot seen in the same minute is dropped
-// (analog's hump finder takes humps as wide as HDZero's). Sorted best first: most bars, HDZero before analog
+// (analog's hump finder takes humps as wide as HDZero's), and so is an HDZero sighting within 25 MHz of a better
+// one of the same minute (the front end locks on the edge of a VTX 20 MHz away: F1 and F2). Sorted best first: most bars, HDZero before analog
 // among equals, then each system's own measure.
 void merge_pilots(std::vector<Pilot> &list, const std::vector<Pilot> &found);
 

@@ -230,12 +230,17 @@ checks: `native/dsp/hdz/README.md`, its first section). How kepyur's own code st
 - **The apps** (`Status.kt` / `status.js` `pictureAspect`): HDZero at the status's shape, kept while it is null;
   analog 4:3. Quest: `quest::quads(size, distance, wide)`.
 - **The scan** tries `kHdzChannels` (20: Raceband, the Lowband, E1, F1, F2, F4), each in the wide band and, with
-  no lock, in the narrow.
+  no lock, in the narrow. The front end also locks, badly, on the edge of a VTX 20 MHz away (F1 and F2: in
+  `kp_sim` a VTX on F1 read -21 dB there and -7 dB on F2), so `merge_pilots` drops an HDZero sighting within
+  25 MHz of a better one of the same minute. Not covered: in `kp_sim`, which has no anti-alias filter, a VTX on
+  E1 was also listed on R3 (27 MHz) and one on R3 on F2 (28 MHz); whether an adapter shows that is not known.
 - **A format cannot be forced** any more (`Radio::set_hdz_format`, `kp_live --format`, the web's `hdzformat`).
 - **Checks added**: `ctest -R '^hdz$'` (fpvDROID's on their synthetic transmitter, 387), `hdz_lastrow`,
-  `sim_modes` (the radio on a made-up VTX that goes between 720p60 and 1080p30; `kp_hdz_tests --write` makes its
-  480 MB recording in the build directory), the band check under noise in `hdz_unit`. `sim` and `sim_modes` run
-  alone (`RUN_SERIAL`): real time, each failed once in three runs beside seven other tests.
+  `sim_modes` (the radio on made-up VTXs: one that goes between 720p60 and 1080p30, one that says 1080p24, a
+  540p60 one found by the scan; `kp_hdz_tests --write` makes their three 480 MB recordings in the build
+  directory), the band check under noise in `hdz_unit`. `sim` and `sim_modes` run alone (`RUN_SERIAL`): they are
+  real time and count pictures in a fixed stretch of seconds, and beside seven other tests `sim_modes` came
+  under its count (57 pictures where it asks 60, nothing dropped by the radio).
 - **Kept out of their files, to carry on the next sync** (marked `// kepyur:`): `tools/hdz_replay.cpp` has
   `--bits` back and no `--osd-font`; `tests/hdz_tests.cpp` has no scan and OSD-drawing tests and has `--write`.
 

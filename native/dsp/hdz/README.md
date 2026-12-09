@@ -37,10 +37,14 @@ without the four that need their radio): 387 checks, 0 failed. kepyur's on its r
 swap except where said: `frontend`, `partial`, `chunks`, `noise`, `offset`, `timeline`, `pipe`, `stress`,
 `datalink`, `overload`, `antennas`, `unit` pass unchanged; `lastrow` is new (above).
 
-One number went down: `weak`'s fade recording `phone-124122` (EVM -7 dB, no usable picture either way) gives 172
-frames where kepyur's decoder gave 184. Counted in a scratch build: 12 frames are given up because their header was
-read as another mode than the VTX's (`FrontEnd::frame_symbol`), which kepyur's one-mode decoder never asked. The
-floor is 170 now (was 175).
+One number went down: `weak`'s fade recording `phone-124122` (EVM -7 dB) gives 172 frames where kepyur's decoder
+gave 184, about 6 % fewer. Its picture is watchable (scattered wrong blocks, a band of noise now and then: the "no
+usable picture either way" further down is wrong), and the loss is spread over the recording: per half second, old
+and new, 19/18, 21/19, 29/29, 9/10, 28/27, 27/26, 25/24, 16/10. Cause, half known: in a scratch build 12 frames are
+given up because their header was read as another mode than the VTX's (`FrontEnd::frame_symbol`), which kepyur's
+one-mode decoder never asked; with that give-up taken out the count is 178, not 184, so the other 6 go elsewhere in
+the frame rules, not traced. The decoder is left as fpvDROID's; the check holds it at 172 (the replay is the same
+every run; it was a floor of 175).
 
 Speed, `hdz_replay r1-g12.cs16 --bench`, same PC, before and after: 2.8 and 2.9 x real time; resample 0.222 and
 0.218 s, sync + FFT 0.098 and 0.096, equalize + demap 0.123 and 0.125, block decode 0.179 and 0.171, colour 0.057

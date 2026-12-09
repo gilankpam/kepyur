@@ -258,4 +258,6 @@ test('a_mode_not_decoded_is_named', () => {
   expect(u.update(s, 9000, false).pill?.title).toBe("Can't show 720p50");
   // a picture is a picture
   expect(new SignalTracker().update({ ...st({ kind: HDZERO }), undecoded: '720p50' }, 0, false).pill).toBeNull();
+  // and it is said of the watch: not on the idle screen after Stop (the status keeps the last watch's word)
+  expect(t.update({ ...st({ mode: 'idle' }), undecoded: '720p50' }, 12000, false).pill?.title).toBe('No signal');
 });

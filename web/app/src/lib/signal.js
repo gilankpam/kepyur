@@ -97,7 +97,7 @@ export class SignalTracker {
           : usbBad ? { title: 'USB link unstable', detail: '', tone: Tone.CRITICAL }
             : tuning ? { title: 'Tuning', detail: ch, tone: Tone.TEXT }
               // HDZero in a mode the decoder does not take: no picture will come until the pilot changes it
-              : s.undecoded != null && !locked ? { title: `Can't show ${s.undecoded}`, detail: 'set the VTX to 720p60, 540p90 or 1080p30', tone: Tone.CAUTION }
+              : s.undecoded != null && waiting ? { title: `Can't show ${s.undecoded}`, detail: 'set the VTX to 720p60, 540p90 or 1080p30', tone: Tone.CAUTION }
               : searching ? { title: 'Searching', detail: ch, tone: Tone.CAUTION }
                 : lost ? { title: 'Signal lost', detail: 'picture returns by itself', tone: Tone.CRITICAL }
                   : s.mode === 'idle' && s.pilots.length === 0 ? { title: 'No signal', detail: '', tone: Tone.TEXT }

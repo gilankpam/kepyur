@@ -28,17 +28,20 @@ Not yet run on a phone, a Quest or an adapter:
     picture of noise (720p50, 720p30, 1080p24).
   - **The picture's shape follows the VTX**: 16:9 for a wide camera or 1080p30, 4:3 otherwise. On the Quest a
     16:9 picture is as tall as the 4:3 one and wider.
-  - **The Lowband.** A scan also looks on L1–L8, E1 and F1, and manual tune offers them for HDZero. The scan's
-    HDZero part visits 20 channels where it visited 8, so it takes about two and a half times as long.
+  - **The Lowband.** A scan also looks on L1–L8, E1, F1, F2 and F4, and manual tune offers L1–L8, E1 and F1 for
+    HDZero beside the rest. The scan's HDZero part visits 20 channels where it visited 8 and tries each in two
+    bands: about two and a half times as long in the simulator, not timed on an adapter. A VTX also seen, weakly,
+    on the channel 20 MHz beside its own (F1 and F2) is listed once.
   - **The mode is always found by the app.** The debug options that forced one are gone (`kp_live --format`, the
     web's HDZero format buttons).
   - The Nano 90's 540p60 is received at 40 MS/s like the other modes (was 20).
   - Fine texture is decoded at 0.7 of the strength kepyur used (fpvDROID's choice from their recordings: less
     of a woven ripple over grass, leaves and sky), and colour is worked out for each pixel. Not compared on our
     own pictures.
-  - On one recording of a deep fade (no usable picture either way) it shows 172 frames where the old decoder
-    showed 184: it reads each frame's mode from its header, and gives up a frame whose header noise made read
-    as another mode.
+  - **A cost on a weak signal:** on our recording of a fading signal, whose picture is speckled but watchable,
+    it shows 172 frames where the old decoder showed 184 (about 6 % fewer, spread over the recording). About
+    half of that is frames whose header noise made read as another mode, which the old one-mode decoder never
+    asked; the rest is not traced.
 
 ## v0.0.2 — 2026-12-05
 

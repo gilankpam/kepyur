@@ -65,6 +65,26 @@ static void test_scan_merge_rule() {
   assert(an.size() == 2);
 }
 
+// One HDZero carrier is one pilot: the front end also locks, badly, 20 MHz beside a VTX (its signal is 27 MHz wide, so
+// its edge is in the neighbour's passband: F1 and F2), and the scan visits both.
+static void test_scan_hdz_edge_is_not_a_pilot() {
+  std::vector<Pilot> list;
+  merge_pilots(list, {H("F1", 5740e6, -21, kNow)});
+  merge_pilots(list, {H("F2", 5760e6, -7, kNow + 40)});  // the next step of the same scan
+  assert(list.size() == 1 && list[0].name == "F1" && list[0].evm_db == -21);
+  list.clear();
+  merge_pilots(list, {H("F1", 5740e6, -7, kNow)});       // the VTX on F2: the edge is seen first
+  merge_pilots(list, {H("F2", 5760e6, -21, kNow + 40)});
+  assert(list.size() == 1 && list[0].name == "F2");
+  list.clear();
+  merge_pilots(list, {H("R1", 5658e6, -20, kNow), H("R2", 5695e6, -8, kNow)});  // 37 MHz apart: two pilots
+  assert(list.size() == 2);
+  list.clear();
+  merge_pilots(list, {H("F2", 5760e6, -8, kNow)});       // a pilot who was on F2 ten minutes ago stays listed (as old)
+  merge_pilots(list, {H("F1", 5740e6, -21, kNow + 600000)});
+  assert(list.size() == 2);
+}
+
 static void test_scan_prefers_watched_over_best() {
   std::vector<Pilot> list;
   merge_pilots(list, {H("R1", 5658e6, -22, kNow), H("R4", 5769e6, -15, kNow)});
@@ -258,6 +278,7 @@ int main() {
   test_scan_nothing_keeps_watched_channel();
   test_scan_best_first();
   test_scan_merge_rule();
+  test_scan_hdz_edge_is_not_a_pilot();
   test_scan_prefers_watched_over_best();
   test_scan_old_pilots_not_auto_watched();
   test_scan_back_to_blind_watch();

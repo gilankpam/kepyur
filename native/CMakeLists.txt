@@ -176,7 +176,8 @@ if(NOT ANDROID)
     # the radio end to end on recordings: HDZero's from kepyur-hd, analog's from rec/ (each part skipped where
     # its recording is not)
     add_test(NAME sim COMMAND ${PY} ${T}/check_sim.py ${CMAKE_BINARY_DIR}/kp_sim)
-    # ... and on a made-up VTX that changes mode (kp_hdz_tests --write: no recording needed; 960 MB in the build directory)
+    # ... and on made-up VTXs: one that changes mode, one in a mode not decoded, a 540p60 one (kp_hdz_tests --write: no
+    # recording needed; three files of 480 MB in the build directory)
     add_test(NAME sim_modes COMMAND ${PY} ${T}/check_sim.py ${CMAKE_BINARY_DIR}/kp_sim modes)
     list(APPEND HDZ_TESTS sim sim_modes)
     # (real time: beside seven other tests each has failed once in three runs, with nothing wrong when run again)

@@ -781,18 +781,22 @@ static void a_vtx_that_says_a_mode_not_decoded() {
   CHECK(kept.st.held >= 25 && kept.st.frames == uint64_t(kept.frames) + kept.st.held);
 }
 
-// kepyur: --write FILE, for the radio's check of a VTX that changes mode (check_sim.py modes): 1 s of 720p60 then 2 s
-// of 1080p30, 2 MHz under the samples' centre, as a recording (.cs16, as the transmitter gives its samples). kp_sim
-// plays a recording's first 3 s over and over: the VTX goes from each mode to the other.
-static int write_mode_change(const char *path) {
+// kepyur: --write FILE WHAT, a made-up VTX for the radio's checks (check_sim.py modes), 2 MHz under the samples'
+// centre, as a recording (.cs16, as the transmitter gives its samples). kp_sim plays a recording's first 3 s over and
+// over. WHAT: "modes", 1 s of 720p60 then 2 s of 1080p30 (the VTX goes from each mode to the other); "undecoded", a
+// VTX whose status says 1080p24; "narrow", the Nano 90's 540p60.
+static int write_vtx(const char *path, const std::string &what) {
   FILE *f = std::fopen(path, "wb");
   if (!f) return 2;
   constexpr size_t kBank = 16384;
   std::vector<int16_t> a(2 * kBank);
-  const std::pair<const hdz::Mode *, double> segs[] = {{&hdz::k720p60, 1.0}, {&hdz::k1080p30, 2.0}};
-  for (const auto &[mode, seconds] : segs) {
+  struct Seg { const hdz::Mode *mode; int status; double seconds; };
+  std::vector<Seg> segs{{&hdz::k720p60, -1, 1.0}, {&hdz::k1080p30, -1, 2.0}};
+  if (what == "undecoded") segs = {{&hdz::k720p60, 0xBB, 3.0}};
+  if (what == "narrow") segs = {{&hdz::k540p60, -1, 3.0}};
+  for (const auto &[mode, status, seconds] : segs) {
     hdztx::Options o;
-    o.mode = mode, o.status = hdztx::vtx_byte(*mode), o.offset_hz = -2e6, o.snr_db = 30;
+    o.mode = mode, o.status = status < 0 ? hdztx::vtx_byte(*mode) : status, o.offset_hz = -2e6, o.snr_db = 30;
     hdztx::Transmitter tx(o);
     for (size_t done = 0; done < size_t(seconds * hdztx::kFs); done += kBank) {
       tx.next(a.data(), nullptr, kBank);
@@ -803,7 +807,7 @@ static int write_mode_change(const char *path) {
 }
 
 int main(int argc, char **argv) {
-  if (argc == 3 && std::strcmp(argv[1], "--write") == 0) return write_mode_change(argv[2]);
+  if (argc == 4 && std::strcmp(argv[1], "--write") == 0) return write_vtx(argv[2], argv[3]);
   g_verbose = argc > 1 && std::strcmp(argv[1], "-v") == 0;
   the_carriers();
   the_frames_room();

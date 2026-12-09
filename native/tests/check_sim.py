@@ -10,6 +10,8 @@ REC = os.path.join(os.environ.get('KEPYUR_HDZ_SPIKE') or os.path.join(ROOT, '..'
 AREC = os.environ.get('KEPYUR_REC') or os.path.join(ROOT, 'rec')
 FRAME = 960 * 720 * 4
 LINES = []  # every status line of the last run
+WRITTEN = {}  # the last run's pictures written, by size ('960x720': n)
+ALIVE = True
 
 
 def run(sim, rec, args, seconds, **more_env):
@@ -28,10 +30,14 @@ def run(sim, rec, args, seconds, **more_env):
                 t_last = time.time()
                 if t_first is None:
                     t_first = t_last
+    global ALIVE
+    ALIVE = p.poll() is None  # still running: it did not crash
     p.terminate()
     rest, err = p.communicate(timeout=10)
     out += rest or b''
     lines = [l for l in err.decode(errors='replace').splitlines() if l.startswith('{')]
+    WRITTEN.clear()  # --frames: "pictures WxH N", said at the end
+    WRITTEN.update((l.split()[1], int(l.split()[2])) for l in err.decode(errors='replace').splitlines() if l.startswith('pictures '))
     LINES[:] = [json.loads(l) for l in lines]
     if not lines:
         sys.exit('FAIL %s %s: no status line\n%s' % (rec, args, err.decode(errors='replace')[-2000:]))
@@ -230,28 +236,46 @@ def analog(sim):
           'retune from R4 to 5880 MHz: locked before, first status after not locked', after[0] if after else st)
 
 
-def modes(sim):
-    """A VTX that changes mode during a watch (kp_hdz_tests --write: 1 s of 720p60 then 2 s of 1080p30, which kp_sim
-    plays over and over): the picture changes size with it, both ways, and every picture written is one of its
-    mode's size."""
-    rec = os.path.join(os.path.dirname(os.path.abspath(sim)), 'mode-change.cs16')
-    if not os.path.exists(rec):
-        subprocess.run([os.path.join(os.path.dirname(sim), 'kp_hdz_tests'), '--write', rec + '.part'], check=True)
+def made_up(sim, what):
+    """A recording of a made-up VTX (kp_hdz_tests --write), in the build directory, made again when that tool is newer."""
+    tool = os.path.join(os.path.dirname(sim), 'kp_hdz_tests')
+    rec = os.path.join(os.path.dirname(sim), 'vtx-%s.cs16' % what)
+    if not os.path.exists(rec) or os.path.getmtime(rec) < os.path.getmtime(tool):
+        subprocess.run([tool, '--write', rec + '.part', what], check=True)
         os.replace(rec + '.part', rec)
+    return rec
+
+
+def modes(sim):
+    """The radio on made-up VTXs in the modes no recording has (R1; kp_sim plays each recording over and over)."""
+    sim = os.path.abspath(sim)
+    # A VTX that changes mode during a watch (1 s of 720p60, 2 s of 1080p30): the picture changes size with it, both
+    # ways, each mode's pictures at about its rate, and the bytes written are those pictures'
+    rec = made_up(sim, 'modes')
     for extra in ([], ['--strips']):
         st, out, _ = run(sim, rec, ['--watch', '5658', '--kind', 'hdz', '--frames'] + extra, 6.6)
         seen = [(l.get('hdz_format'), l.get('aspect')) for l in LINES if l.get('video', {}).get('fps', 0) > 0]
-        # n720 pictures of 960 x 720 and n1080 of 1440 x 1080 make the bytes written, and together they are the
-        # frames the front end gave (but the few between the last status line and the end)
-        unit = 960 * 720  # bytes: a 960 x 720 picture is 4 of it, a 1440 x 1080 one 9
-        frames = st['video']['frames']
-        fit = [(9 * n - len(out) // unit, len(out) // unit - 4 * n) for n in range(frames, frames + 8)
-               if len(out) % unit == 0 and (9 * n - len(out) // unit) % 5 == 0]
-        n720, n1080 = (fit[0][0] // 5, fit[0][1] // 5) if fit else (None, None)
-        check(('720p60', '4:3') in seen and ('1080p30', '16:9') in seen and fit and n720 >= 60 and n1080 >= 60
+        n720, n1080 = WRITTEN.get('960x720', 0), WRITTEN.get('1440x1080', 0)
+        check(ALIVE and ('720p60', '4:3') in seen and ('1080p30', '16:9') in seen
+              and set(WRITTEN) == {'960x720', '1440x1080'} and 60 <= n720 <= 140 and 60 <= n1080 <= 140
+              and len(out) == 4 * (960 * 720 * n720 + 1440 * 1080 * n1080)
               and st.get('hdz_decoded') is True and st['restarts'] == 0 and st['decode_dropped'] == 0,
-              'a VTX that changes mode%s: %s pictures of 960 x 720 and %s of 1440 x 1080 (%d frames), status %s'
-              % (' (strips)' if extra else '', n720, n1080, frames, sorted(set(seen))), st)
+              'a VTX that changes mode%s: %d pictures of 960 x 720 and %d of 1440 x 1080, status %s'
+              % (' (strips)' if extra else '', n720, n1080, sorted(set(seen))), st)
+    # A VTX that says a mode the decoder does not take: no picture, and the status names the mode
+    st, out, _ = run(sim, made_up(sim, 'undecoded'), ['--watch', '5658', '--kind', 'hdz', '--frames'], 5)
+    check(ALIVE and st.get('hdz_format') == '1080p24' and st.get('hdz_decoded') is False and not st['watch']['locked']
+          and len(out) <= 2 * FRAME,
+          'a VTX that says 1080p24: named, not decoded, not locked, %d pictures' % (len(out) // FRAME), st)
+    # The Nano 90's 540p60 (the narrow band): the scan finds it at its second try of R1, and the watch, which starts
+    # in the wide band, goes to the narrow one
+    st, out, _ = run(sim, made_up(sim, 'narrow'), ['--scan', 'hdz', '--frames'], 10)
+    p = st['pilots']
+    check(ALIVE and len(p) == 1 and p[0]['name'] == 'R1' and st['mode'] == 'watch' and st['watch']['locked']
+          and st.get('hdz_band') == 17 and st.get('hdz_format') == '540p60' and st.get('aspect') == '4:3'
+          and set(WRITTEN) == {'720x536'} and WRITTEN['720x536'] >= 120 and len(out) == 4 * 720 * 536 * WRITTEN['720x536'],
+          '540p60: the scan lists R1 alone, the watch is in the narrow band, %s pictures of 720 x 536, %.0f fps'
+          % (WRITTEN.get('720x536'), st['video']['fps']), st)
 
 
 def main():
