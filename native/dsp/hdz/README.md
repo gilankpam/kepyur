@@ -1,4 +1,4 @@
-# kepyur-hd native decoder
+# HDZero decoder
 
 > These are kepyur-hd's notes as they stood when it was merged into kepyur (2026-11-30); the measurements hold,
 > the paths and names are that project's. Here: `dsp/` is `native/dsp/hdz/`, its radio is
@@ -6,6 +6,45 @@
 > `kp_live --kind hdz` / `kp_sim`, `HDZ_SIM_*` are `KP_SIM_*`, the build directory is `build/desktop`
 > (`scripts/build-desktop.sh`), the tests `ctest -L kp` there, and `spike/` stayed in the kepyur-hd directory
 > (`-DKEPYUR_HDZ_SPIKE=`).
+
+## From 2026-12-10: fpvDROID's decoder
+
+The code in this directory is now [fpvDROID](https://github.com/Auburn/fpvDROID)'s `native/dsp/hdz` at `565a8b6`,
+file for file: their fork of this decoder, which had since taken kepyur's weak-signal fix, strips and Nano 90 formats
+and added what kepyur lacked. Their notes on it are their `native/dsp/hdz/README.md` and `patches/`; everything
+below this section describes kepyur's decoder before the swap (the front end's working, the measurements and the
+radio's notes still hold; `Format`, `PictureLayout`, `detect.h`, `--format`, `--msps`, `--picture`, `--from-bits`
+and `--coef-from-bits` are gone).
+
+What changed for kepyur:
+
+- **Modes** (`mode.h`): 720p60, 540p90 crop, 1080p30, 960x720p60, 540p90, 540p60. The decoder reads the mode from
+  each frame's header and from the status packet; nothing forces one. Each frame comes with its `Mode`, whose
+  `w` x `h` is the picture (960 x 720, 720 x 536, 1440 x 1080). A mode the status packet names that is not one of
+  these (720p50 and the like) gives no frames: `Status::held`, `undecoded_mode()`.
+- **The whole last row**: a frame's last cells come in the next frame's first symbols (`TAIL_END`). A 720p60 frame
+  is 334800 cells (90 rows), not 334180; `r1-g12`'s last 8 lines right of column 800 were flat grey (3 distinct
+  values) and are picture (181).
+- **The band** (`band.h`): the front end is built for the wide band (27 MS/s) or the narrow (17, 540p60), both from
+  a 40 MS/s input. kepyur received the narrow band at 20 MS/s.
+- **Strips**: a strip's callback carries its own rows' cells, from its first row's first, not the frame's so far.
+- **The picture's look**: luma coefficients 8 to 31 on 0.7 of the step, colour evaluated at each pixel. Frames no
+  longer equal the Python reference's to the pixel, so `blocks_coef`, `blocks_rgb`, `hdz_picture`, `hdz_format` and
+  `e2e` are gone. The picture stream is still checked against the reference cell for cell (`frontend`, `--bits`).
+
+Checks, 2026-12-10 (PC): fpvDROID's own on their synthetic transmitter (`ctest -R '^hdz$'`, `tests/hdz_tests.cpp`
+without the four that need their radio): 387 checks, 0 failed. kepyur's on its recordings, numbers as before the
+swap except where said: `frontend`, `partial`, `chunks`, `noise`, `offset`, `timeline`, `pipe`, `stress`,
+`datalink`, `overload`, `antennas`, `unit` pass unchanged; `lastrow` is new (above).
+
+One number went down: `weak`'s fade recording `phone-124122` (EVM -7 dB, no usable picture either way) gives 172
+frames where kepyur's decoder gave 184. Counted in a scratch build: 12 frames are given up because their header was
+read as another mode than the VTX's (`FrontEnd::frame_symbol`), which kepyur's one-mode decoder never asked. The
+floor is 170 now (was 175).
+
+Speed, `hdz_replay r1-g12.cs16 --bench`, same PC, before and after: 2.8 and 2.9 x real time; resample 0.222 and
+0.218 s, sync + FFT 0.098 and 0.096, equalize + demap 0.123 and 0.125, block decode 0.179 and 0.171, colour 0.057
+and 0.057. Not measured on the phone or the Quest.
 
 C++20 library that turns 40 MS/s IQ samples of an HDZero VTX into 960 × 720 RGBX frames, and the desktop
 tool `hdz_replay` that runs it over `.cs16` recordings. A port of the Python spike (`spike/thumb.py`,

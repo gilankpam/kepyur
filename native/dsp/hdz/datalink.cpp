@@ -36,9 +36,9 @@ const uint8_t SYNC[6] = {1, 0, 0, 1, 1, 1};  // bits 2..7 of a block; inverted i
 DataLink::DataLink() { reset(); }
 
 void DataLink::reset() {
-  osd_.format_count = 0;
   std::fill(std::begin(pm_), std::end(pm_), 0.0f);
   n_ = 0, synced_ = false, nb_ = 0, fill_ = 0, bad_sync_ = 0, nbuf_ = 0;
+  osd_.status_repeats = 0;
 }
 
 void DataLink::push(const std::complex<float> *c) {
@@ -143,9 +143,8 @@ void DataLink::byte(uint8_t v) {
 void DataLink::packet(uint8_t type, const uint8_t *d, int n) {
   if (type == 0xFF) {
     if (n == 15) {
-      osd_.format_count = osd_.format_count && osd_.status[0] == d[0] ? 2 : 1;
-      std::memcpy(osd_.status, d, 15);
-      osd_.have_status = true;
+      osd_.status_repeats = osd_.have_status && osd_.status[0] == d[0] ? std::min(osd_.status_repeats + 1, 1000u) : 1;
+      std::memcpy(osd_.status, d, 15), osd_.have_status = true;
     }
     return;
   }

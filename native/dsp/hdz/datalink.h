@@ -14,10 +14,9 @@ struct Osd {
                                    // laid out on it as they do) or 53 x 20
   uint16_t cell[ROWS][COLS] = {};  // character code, + 256 for the second font page; 0 = empty
   bool have_status = false;
-  // Two matching valid parameter packets since lock. OSD row traffic cannot confirm a format.
-  unsigned format_count = 0;
   uint8_t status[15] = {};         // the status packet: video format, FC name (4), counter, 0x80 + temperature
                                    // level, font, 0, camera id, fc lock, ratio (0xaa = 4:3), firmware version (3)
+  unsigned status_repeats = 0;     // status packets in a row whose video format byte was the same, since a reset
   uint64_t packets = 0, bad = 0;   // packets with both checksums right; headers that failed
 };
 

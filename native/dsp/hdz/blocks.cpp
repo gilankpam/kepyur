@@ -46,28 +46,26 @@ inline uint64_t gather8(const uint8_t *cells) {
   return halve(w & 0x0303030303030303u) | halve(w >> 2 & 0x0303030303030303u) << 16;
 }
 
-// Concatenate all sign pairs, then all magnitude pairs. The last gather may overlap the
-// previous one. Keep only its trailing pairs so it never reads beyond the block.
-template <int N>
+// The stream bits of a block of N cells (luma 22, chroma 9; 1080p30: 19 and 8), as unit_bits orders them: the sign
+// bits cell by cell, then the inner/outer bits the same way. Eight cells at a time; the last eight overlap the ones
+// before. NB: how many the parse reads, zeros past the cells' 4 N (mode.h Unit: 960x720p60's blocks of 20 and 8
+// cells are read as 88 and 36 bits, as 720p60's of 22 and 9: kepyur's bd401c4).
+template <int N, int NB = 4 * N>
 inline Bits block_bits(const uint8_t *cells) {
-  static_assert(N >= 8 && N <= 23);
-  uint64_t signs = 0, magnitudes = 0;
-  for (int i = 0; i < N / 8; ++i) {
-    const uint64_t a = gather8(cells + i * 8);
-    signs = (signs << 16) | (a & 0xffff);
-    magnitudes = (magnitudes << 16) | (a >> 16);
+  static_assert(NB >= 4 * N && NB < 128, "positions stay under 128");
+  static_assert(N >= 8 && N <= 32, "a block's sign bits fit one word");
+  uint64_t s = 0, m = 0;
+  for (int c = 0; c + 8 <= N; c += 8) {
+    const uint64_t g = gather8(cells + c);
+    s = s << 16 | (g & 0xffff), m = m << 16 | g >> 16;
   }
-  if constexpr (N % 8) {
-    constexpr int tail = 2 * (N % 8);
-    constexpr uint64_t mask = (1u << tail) - 1;
-    const uint64_t a = gather8(cells + N - 8);
-    signs = (signs << tail) | (a & mask);
-    magnitudes = (magnitudes << tail) | ((a >> 16) & mask);
+  if constexpr (N % 8 != 0) {
+    constexpr int r = 2 * (N % 8);  // the bits of the cells left
+    constexpr uint64_t mask = (uint64_t(1) << r) - 1;
+    const uint64_t g = gather8(cells + N - 8);
+    s = s << r | (g & mask), m = m << r | (g >> 16 & mask);
   }
-  const auto bits = (static_cast<unsigned __int128>(signs) << (2 * N)) | magnitudes;
-  // For the 56-cell layout, zero-extend the assembled streams to 88 / 36 bits.
-  // The 66-cell layout uses all 92 / 40 bits, including the last coefficient group.
-  return {bits << (128 - 4 * N), N == 20 ? 88 : N == 8 ? 36 : 4 * N};
+  return {(static_cast<unsigned __int128>(s) << 2 * N | m) << (128 - 4 * N), NB};
 }
 
 // thumb._groups for one block: cnt sign bits then cnt magnitudes of width v, value sign * magnitude * step, a
@@ -86,15 +84,23 @@ inline int group(const Bits &x, int p, int32_t *out, int first, int cnt, int v, 
   return v ? p + cnt + cnt * v : p;
 }
 
-// thumb's orthonormal 8-point DCT basis: d[k][n], and d2 with every value twice (the colour, at the luma's width);
-// at[v][u]: the zigzag place of vertical frequency v, horizontal u.
+// thumb's orthonormal 8-point DCT basis: d[k][n]; d2, the same patterns at the luma's width for the colour (its 8
+// samples a row span 16 pixels): each pixel's value at its place, sample n's centre lying between pixels 2n and 2n + 1,
+// so the colour runs smoothly across a unit (kepyur's, and thumb's, had every value twice). How the goggles widen the
+// colour their DVR cannot show (its own colour coding wipes out detail that fine), so this is the way that looks
+// best; it costs nothing (the same table, other values). at[v][u]: the zigzag place of vertical frequency v,
+// horizontal u.
 struct Dct {
   float d[8][8], d2[8][16];
   uint8_t at[8][8];
   Dct() {
-    for (int k = 0; k < 8; k++)
-      for (int n = 0; n < 8; n++)
-        d[k][n] = d2[k][2 * n] = d2[k][2 * n + 1] = float(std::sqrt(2.0 / 8) * std::cos(M_PI * (n + 0.5) * k / 8) / (k ? 1 : std::sqrt(2.0)));
+    const auto basis = [](int k, double n) {  // pattern k at sample place n
+      return float(std::sqrt(2.0 / 8) * std::cos(M_PI * (n + 0.5) * k / 8) / (k ? 1 : std::sqrt(2.0)));
+    };
+    for (int k = 0; k < 8; k++) {
+      for (int n = 0; n < 8; n++) d[k][n] = basis(k, n);
+      for (int m = 0; m < 16; m++) d2[k][m] = basis(k, (m - 0.5) / 2);
+    }
     for (int k = 0; k < 64; k++) at[ZIGZAG[k].v][ZIGZAG[k].u] = uint8_t(k);
   }
 };
@@ -102,13 +108,14 @@ struct Dct {
 const Dct DCT;
 
 // thumb._idct of a block's first SENT zigzag coefficients (all it can carry) x scale, to 8 lines of WD values,
-// `stride` apart: WD = 8, or 16 with every value twice. The coefficients sit in a corner of the block: horizontal +
-// vertical frequency <= DIAG, vertical <= VMAX. Along the lines first (per vertical frequency the sum of its
-// coefficients' patterns, WD values), then down: line i and line 7 - i are the even vertical frequencies' sum plus
-// and minus the odd ones'. Every place of the corner is done, zero or not: about 12 (luma) and 5 (chroma)
-// coefficients are nonzero, but skipping the rest costs more in mispredicted branches than doing it.
+// `stride` apart: WD = 8, or 16 for the colour at the luma's width (Dct d2). The coefficients sit in a corner of the
+// block: horizontal + vertical frequency <= DIAG, vertical <= VMAX. Along the lines first (per vertical frequency the
+// sum of its coefficients' patterns, WD values), then down: line i and line 7 - i are the even vertical frequencies'
+// sum plus and minus the odd ones'. Every place of the corner is done, zero or not: about 12 (luma) and 5 (chroma)
+// coefficients are nonzero, but skipping the rest costs more in mispredicted branches than doing it. Always inlined:
+// with two kinds of unit (rows_of) clang left it a function, its stride no longer a constant, a tenth slower.
 template <int WD, int SENT, int DIAG, int VMAX>
-inline void idct(const int32_t *coef, float scale, float *o, ptrdiff_t stride) {
+[[gnu::always_inline]] inline void idct(const int32_t *coef, float scale, float *o, ptrdiff_t stride) {
   constexpr int NV = WD / 4;
   const float *h = WD == 8 ? &DCT.d[0][0] : &DCT.d2[0][0];
   float c[64];
@@ -153,7 +160,18 @@ void unit_bits(const uint8_t *cells, uint8_t luma[2][88], uint8_t chroma[2][36])
 
 namespace {
 
-// The coefficients a block can carry, zigzag order: 32 (luma) and 16 (chroma), 0 where not sent or not read.
+// The step of the luma's zigzag coefficients 8 to 31: 2867, 0.7 of kepyur's (tables STEPS, 4096). What the VTX's
+// step is there the goggles' DVR cannot tell: its HEVC (QP 34-39) keeps no lattice that fine, as pictures put on
+// kepyur's steps and through an HEVC at that QP show. So the decoder takes the step that looks best (the app's
+// recordings of a real VTX, 2026-12-06, compared at 1, 0.7 and 0.5 of kepyur's): on kepyur's the blocks carry a woven
+// ripple, across ground and leaves and in the sky between branches; 0.7 calms it and keeps the texture, 0.5 is too
+// smooth. Edges and branches stay either way (they are in the lower coefficients).
+constexpr int32_t HIGH_STEP = 2867;
+
+// The coefficients a block of NB bits can carry (x.n == NB: 88 luma and 36 chroma, 1080p30's 76 and 32, 540p90's 92
+// and 40), zigzag order: 32 (luma) and 16 (chroma), 0 where not sent or not read. A value that would run past the
+// block's end is 0, as group has it.
+template <int NB>
 void luma(const Bits &x, int32_t out[32]) {
   std::memset(out, 0, 32 * sizeof(int32_t));
   const Lw lw = LUMA_TAB[x.num(0, 6)];
@@ -166,20 +184,21 @@ void luma(const Bits &x, int32_t out[32]) {
   p = group(x, p, out, 4, 4, x.num(6, 3), STEPS[4]);
   int nxt = 99;
   const Ab ab = CFIELD[x.num(9, 4)];
-  if (ab.a >= 0 && p < x.n) {
+  if (ab.a >= 0 && p < NB) {
     const int a = ab.a, b = ab.b;
     nxt = p + (a + b ? 4 + 2 * a + 2 * b : 0);
     const int off[4] = {0, a, 2 * a, 2 * a + b}, wd[4] = {a, a, b, b};
     for (int k = 0; a + b && k < 4; k++) {
       int s = p + 4 + off[k];
-      out[8 + k] = s + wd[k] <= x.n ? (x.at(p + k) ? -1 : 1) * x.num(s, wd[k]) * STEPS[8] : 0;
+      out[8 + k] = s + wd[k] <= NB ? (x.at(p + k) ? -1 : 1) * x.num(s, wd[k]) * HIGH_STEP : 0;
     }
   }
-  nxt = group(x, nxt, out, 12, 4, x.num(13, 3), STEPS[12]);
-  nxt = group(x, nxt, out, 16, 8, x.num(16, 3), STEPS[16]);
-  group(x, nxt, out, 24, 8, x.num(19, 2), STEPS[24]);
+  nxt = group(x, nxt, out, 12, 4, x.num(13, 3), HIGH_STEP);
+  nxt = group(x, nxt, out, 16, 8, x.num(16, 3), HIGH_STEP);
+  group(x, nxt, out, 24, 8, x.num(19, 2), HIGH_STEP);
 }
 
+template <int NB>
 void chroma(const Bits &x, int32_t out[16]) {
   std::memset(out, 0, 16 * sizeof(int32_t));
   const int code = x.num(0, 5);
@@ -188,7 +207,7 @@ void chroma(const Bits &x, int32_t out[16]) {
   if (code != 0) {
     out[0] = (x.at(10) ? -1 : 1) * x.num(14, lw.L) * CDC_STEP * 8;
     for (int k = 0; k < 3; k++)
-      if (14 + lw.L + (k + 1) * lw.w <= x.n)
+      if (14 + lw.L + (k + 1) * lw.w <= NB)
         out[1 + k] = (x.at(11 + k) ? -1 : 1) * (2 * x.num(14 + lw.L + k * lw.w, lw.w) + 1) * (CSTEP1 / 2);
     p = 14 + lw.L + 3 * lw.w;
   }
@@ -200,49 +219,63 @@ void chroma(const Bits &x, int32_t out[16]) {
 
 void luma_coefficients(const uint8_t bits[88], int32_t out[64]) {
   std::memset(out, 0, 64 * sizeof(int32_t));
-  luma(pack(bits, 88), out);
+  luma<88>(pack(bits, 88), out);
 }
 
 void chroma_coefficients(const uint8_t bits[36], int32_t out[64]) {
   std::memset(out, 0, 64 * sizeof(int32_t));
-  chroma(pack(bits, 36), out);
+  chroma<36>(pack(bits, 36), out);
 }
 
-void decode_frame(const uint8_t *cells, size_t n_cells, uint8_t *rgbx, Profile *prof) { decode_rows(cells, n_cells, rgbx, 0, ROWS, prof); }
+void decode_frame(const Mode &mode, const uint8_t *cells, size_t n_cells, uint8_t *rgbx, Profile *prof) {
+  decode_rows(mode, cells, n_cells, rgbx, 0, mode.rows, prof);
+}
 
 namespace {
 
-template <int W, int H, int Y_CELLS, int C_CELLS>
-void decode_grid(const uint8_t *cells, size_t n_cells, uint8_t *rgbx, int row0, int row1, Profile *prof) {
-  constexpr int UNITS = W / 16, UNIT = 2 * (Y_CELLS + C_CELLS);
-  uint8_t pad[UNIT];
+// The widest picture of the modes with units of kind K.
+template <Unit K>
+constexpr int widest() {
+  int w = 0;
+  for (const Mode *m : kModes)
+    if (m->unit == K) w = std::max(w, m->w);
+  return w;
+}
+
+// decode_rows for one kind of unit (mode.h Unit). The blocks' lengths are constants, and so is how far apart a row's
+// lines are kept (W): with the lines a mode's width apart, a variable, 720p60 took a tenth longer.
+template <Unit K>
+void rows_of(const Mode &mode, const uint8_t *cells, size_t n_cells, uint8_t *rgbx, int row0, int row1, Profile *prof) {
+  constexpr int LC = K.luma, CC = K.chroma, LB = K.luma_bits, CB = K.chroma_bits, U = K.cells(), W = widest<K>();
+  n_cells = std::min(n_cells, mode.stream());
+  const int units = mode.units, w = mode.w;
+  uint8_t pad[U];
   int32_t coef[32];
-  float Y[8][W], Cb[8][W], Cr[8][W];  // one picture row of 8 lines; the colour at the luma's width (each value twice)
+  // one picture row of 8 lines (the first w columns of each); the colour at the luma's width (Dct d2)
+  float Y[8][W], Cb[8][W], Cr[8][W];
   const auto now = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
   for (int r = row0; r < row1; r++) {
     const double t0 = prof ? now() : 0;
-    for (int u = 0; u < UNITS; u++) {
-      const size_t at = (size_t(r) * UNITS + u) * UNIT;
-      const uint8_t *unit = pad;
-      if (at + UNIT > n_cells) {  // the stream ends inside or before this unit
-        std::memset(pad, 0, UNIT);
+    for (int u = 0; u < units; u++) {
+      const size_t at = (size_t(r) * units + u) * U;
+      const uint8_t *unit = cells + at;
+      if (at + U > n_cells) {  // the stream ends inside or before this unit
+        std::memset(pad, 0, U);
         if (at < n_cells) std::memcpy(pad, cells + at, n_cells - at);
-      } else {
-        unit = cells + at;
+        unit = pad;
       }
-      // Two luma blocks followed by Cb and Cr.
+      // a unit: two luma blocks, then its chroma halves (720p60: cells 0-21 and 22-43, Cb 44-52, Cr 53-61)
       for (int j = 0; j < 2; j++) {
-        luma(block_bits<Y_CELLS>(unit + Y_CELLS * j), coef);
+        luma<LB>(block_bits<LC, LB>(unit + LC * j), coef);
         idct<8, 32, 7, 6>(coef, 128.0f / 24576, &Y[0][u * 16 + 8 * j], W);
-        chroma(block_bits<C_CELLS>(unit + 2 * Y_CELLS + C_CELLS * j), coef);
+        chroma<CB>(block_bits<CC, CB>(unit + 2 * LC + CC * j), coef);
         idct<16, 16, 5, 4>(coef, 127.0f / 1920, j ? &Cr[0][u * 16] : &Cb[0][u * 16], W);
       }
     }
     const double t1 = prof ? now() : 0;
-    const int lines = H % 8 ? std::min(8, H - 8 * r) : 8;
-    for (int i = 0; i < lines; i++) {
-      uint8_t *p = rgbx + (size_t(r) * 8 + i) * W * 4;
-      for (int x = 0; x < W; x++) {
+    for (int i = 0; i < 8; i++) {
+      uint8_t *p = rgbx + (size_t(r) * 8 + i) * w * 4;
+      for (int x = 0; x < w; x++) {
         const float L = 128 + Y[i][x], cb = Cb[i][x], cr = Cr[i][x];  // three straight arrays: the loop vectorises
         const uint32_t px = uint32_t(clip(L + 1.402f * cr)) | uint32_t(clip(L - 0.344f * cb - 0.714f * cr)) << 8 |
                             uint32_t(clip(L + 1.772f * cb)) << 16 | 0xffu << 24;
@@ -255,50 +288,20 @@ void decode_grid(const uint8_t *cells, size_t n_cells, uint8_t *rgbx, int row0, 
   }
 }
 
-template <int W, int H, int Y_CELLS, int C_CELLS>
-constexpr PictureLayout picture_layout(int symbols, int fps, int msps) {
-  constexpr int row_cells = (W / 16) * 2 * (Y_CELLS + C_CELLS);
-  return {W, H, size_t((H + 7) / 8) * row_cells, row_cells, symbols, fps, msps,
-          decode_grid<W, H, Y_CELLS, C_CELLS>};
-}
+static_assert(std::all_of(std::begin(kModes), std::end(kModes),
+                          [](const Mode *m) {
+                            return m->unit == kUnit62 || m->unit == kUnit54 || m->unit == kUnit56 || m->unit == kUnit66;
+                          }),
+              "decode_rows has every mode's kind of unit");
 
 }  // namespace
 
-const PictureLayout NANO_720P60 = picture_layout<960, 720, 20, 8>(FRAME, 60, 27);
-const PictureLayout NANO_540P90 = picture_layout<720, 540, 23, 10>(284, 90, 27);
-const PictureLayout NANO_540P60 = picture_layout<720, 540, 22, 9>(268, 60, 17);
-
-const char *format_name(Format format) {
-  switch (format) {
-    case Format::Standard: return "720p60";
-    case Format::Nano720: return "nano720";
-    case Format::Wide90: return "540p90";
-    case Format::Narrow60: return "540p60";
-    default: return "auto";
-  }
-}
-
-bool parse_format(const char *name, Format &format) {
-  for (int i = 0; i <= int(Format::Auto); ++i)
-    if (!std::strcmp(name, format_name(Format(i)))) {
-      format = Format(i);
-      return true;
-    }
-  return false;
-}
-
-const PictureLayout &picture(Format format) {
-  static constexpr PictureLayout standard{W, H, STREAM, UNITS * UNIT, FRAME, 60, 27, decode_rows};
-  switch (format) {
-    case Format::Nano720: return NANO_720P60;
-    case Format::Wide90: return NANO_540P90;
-    case Format::Narrow60: return NANO_540P60;
-    default: return standard;
-  }
-}
-
-void decode_rows(const uint8_t *cells, size_t n_cells, uint8_t *rgbx, int row0, int row1, Profile *prof) {
-  decode_grid<W, H, 22, 9>(cells, std::min(n_cells, STREAM), rgbx, row0, row1, prof);
+void decode_rows(const Mode &mode, const uint8_t *cells, size_t n_cells, uint8_t *rgbx, int row0, int row1,
+                 Profile *prof) {
+  if (mode.unit == kUnit62) rows_of<kUnit62>(mode, cells, n_cells, rgbx, row0, row1, prof);
+  else if (mode.unit == kUnit54) rows_of<kUnit54>(mode, cells, n_cells, rgbx, row0, row1, prof);
+  else if (mode.unit == kUnit56) rows_of<kUnit56>(mode, cells, n_cells, rgbx, row0, row1, prof);
+  else rows_of<kUnit66>(mode, cells, n_cells, rgbx, row0, row1, prof);
 }
 
 }  // namespace hdz

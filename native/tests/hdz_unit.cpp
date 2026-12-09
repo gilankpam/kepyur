@@ -19,6 +19,12 @@
 #include "hdz.h"
 #include "tables.h"
 
+// These checks are of 720p60 (mode.h), the mode of the recordings here
+namespace hdz {
+constexpr int W = k720p60.w, H = k720p60.h, ROWS = k720p60.rows, UNITS = k720p60.units, UNIT = int(k720p60.unit.cells());
+constexpr size_t STREAM = k720p60.stream();
+}  // namespace hdz
+
 // Global Constraints: nothing is allocated in push. Count operator new while a Decoder runs.
 static long g_news = 0;
 void *operator new(size_t n) {
@@ -54,10 +60,10 @@ void decode_garbage() {
   std::mt19937 rng(2);
   std::vector<uint8_t> cells(hdz::STREAM), rgbx(size_t(hdz::W) * hdz::H * 4);
   for (auto &c : cells) c = rng() & 15;
-  hdz::decode_frame(cells.data(), cells.size(), rgbx.data());
+  hdz::decode_frame(hdz::k720p60, cells.data(), cells.size(), rgbx.data());
   std::vector<uint8_t> few(cells.begin(), cells.begin() + 1000);  // exactly 1000 bytes: ASan sees a read past it
-  hdz::decode_frame(few.data(), few.size(), rgbx.data());
-  hdz::decode_frame(nullptr, 0, rgbx.data());
+  hdz::decode_frame(hdz::k720p60, few.data(), few.size(), rgbx.data());
+  hdz::decode_frame(hdz::k720p60, nullptr, 0, rgbx.data());
   // zero bits = luma code 0, whose three level-1 values are +512 (thumb gives grey 127..129, not flat 128)
   size_t grey = 0;
   for (size_t i = 0; i < rgbx.size(); i += 4)
@@ -197,7 +203,7 @@ void decoder_no_alloc(const char *rec) {
   std::fclose(f);
   hdz::Decoder dec;
   int frames = 0;
-  const hdz::Decoder::FrameFn on_frame = [&](const uint8_t *rgbx) { frames += rgbx[3] == 255; };
+  const hdz::Decoder::FrameFn on_frame = [&](const uint8_t *rgbx, const hdz::Mode &) { frames += rgbx[3] == 255; };
   const long before = g_news;
   for (size_t at = 0; at < 12000000; at += 30011) dec.push(&iq[2 * at], std::min<size_t>(30011, 12000000 - at), on_frame);
   std::printf("decoder: %d frames, %ld allocations in push\n", frames, g_news - before);
@@ -215,8 +221,8 @@ void push_resampled(const char *rec) {
   std::fclose(f);
   std::vector<std::vector<uint8_t>> a, b;
   hdz::FrontEnd fa(OFFSET), fb(OFFSET);
-  const hdz::FrontEnd::FrameFn to_a = [&](const uint8_t *c, size_t n, int, int) { a.emplace_back(c, c + n); };
-  const hdz::FrontEnd::FrameFn to_b = [&](const uint8_t *c, size_t n, int, int) { b.emplace_back(c, c + n); };
+  const hdz::FrontEnd::FrameFn to_a = [&](const uint8_t *c, size_t n, const hdz::Mode &, int, int) { a.emplace_back(c, c + n); };
+  const hdz::FrontEnd::FrameFn to_b = [&](const uint8_t *c, size_t n, const hdz::Mode &, int, int) { b.emplace_back(c, c + n); };
   for (size_t at = 0; at < PAIRS; at += CHUNK) fa.push(&iq[2 * at], std::min(CHUNK, PAIRS - at), to_a);
   hdz::Resampler rs(OFFSET);
   std::vector<cf> y(CHUNK * 27 / 40 + 2);
@@ -229,7 +235,7 @@ void push_resampled(const char *rec) {
   // and its two halves apart (two threads in the radio): push_sync's symbols through equalize, the same again
   std::vector<std::vector<uint8_t>> c;
   hdz::FrontEnd fc(OFFSET);
-  const hdz::FrontEnd::FrameFn to_c = [&](const uint8_t *p, size_t n, int, int) { c.emplace_back(p, p + n); };
+  const hdz::FrontEnd::FrameFn to_c = [&](const uint8_t *p, size_t n, const hdz::Mode &, int, int) { c.emplace_back(p, p + n); };
   hdz::Resampler rc(OFFSET);
   std::vector<hdz::EqIn> syms;
   std::vector<std::vector<hdz::EqIn>> spare;
@@ -260,9 +266,9 @@ void strips(const char *rec) {
   std::fclose(f);
   std::vector<std::vector<uint8_t>> whole, built;
   std::vector<uint8_t> one(size_t(hdz::W) * hdz::H * 4), pic(one.size());
-  const hdz::FrontEnd::FrameFn to_whole = [&](const uint8_t *c, size_t n, int row0, int row1) {
+  const hdz::FrontEnd::FrameFn to_whole = [&](const uint8_t *c, size_t n, const hdz::Mode &, int row0, int row1) {
     assert(row0 == 0 && row1 == hdz::ROWS);  // without strips: every frame at once
-    hdz::decode_frame(c, n, one.data());
+    hdz::decode_frame(hdz::k720p60, c, n, one.data());
     whole.push_back(one);
   };
   hdz::FrontEnd fa(OFFSET);
@@ -275,11 +281,11 @@ void strips(const char *rec) {
     int next = 0;
     size_t calls = 0;
     built.clear();
-    const hdz::FrontEnd::FrameFn to_built = [&](const uint8_t *c, size_t n, int row0, int row1) {
+    const hdz::FrontEnd::FrameFn to_built = [&](const uint8_t *c, size_t n, const hdz::Mode &, int row0, int row1) {
       assert(row0 == next && row1 > row0 && row1 <= hdz::ROWS);
-      // before the frame's last: a strip's rows, all their cells there, and out before another symbol (under 900 cells) came
-      if (row1 < hdz::ROWS) assert(n >= row1 * ROW && (k.toggle ? row1 - row0 >= k.rows : row1 - row0 == k.rows && n < row1 * ROW + 900));
-      hdz::decode_rows(c, n, pic.data(), row0, row1);
+      // before the frame's last: a strip's rows, and their cells alone (from row0's first: frontend.h)
+      if (row1 < hdz::ROWS) assert(n == (row1 - row0) * ROW && (k.toggle ? row1 - row0 >= k.rows : row1 - row0 == k.rows));
+      hdz::decode_rows(hdz::k720p60, c, n, pic.data() + size_t(row0) * 8 * hdz::W * 4, 0, row1 - row0);
       calls++;
       next = row1 < hdz::ROWS ? row1 : 0;
       if (!next) built.push_back(pic);
@@ -463,7 +469,7 @@ void antenna_select() {
 }
 
 int main(int argc, char **argv) {
-  static_assert(hdz::STREAM == 334180);
+  static_assert(hdz::STREAM == 334800);  // 90 whole rows (kepyur before 2026-12-10: 334180, the last row short)
   assert(hdz::W == 960 && hdz::H == 720 && hdz::ROWS * 8 == hdz::H && hdz::UNITS * 16 == hdz::W);
   blocks_garbage();
   decode_garbage();

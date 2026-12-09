@@ -118,14 +118,14 @@ if(NOT ANDROID)
   target_link_libraries(hdz_queue PRIVATE hdz_dsp)
   target_compile_options(hdz_queue PRIVATE -O2 -Wall -Wextra)
 
-  add_executable(hdz_format_test tests/hdz_format_test.cpp)
-  target_link_libraries(hdz_format_test PRIVATE hdz_dsp)
-  target_compile_options(hdz_format_test PRIVATE -O2 -Wall -Wextra -UNDEBUG)
-  add_test(NAME hdz_format COMMAND hdz_format_test)
-  set_tests_properties(hdz_format PROPERTIES LABELS kp)
-
-  add_test(NAME hdz_picture COMMAND ${PY} ${T}/check_picture.py $<TARGET_FILE:hdz_replay>)
-  set_tests_properties(hdz_picture PROPERTIES LABELS kp)
+  # fpvDROID's checks of the decoder on its synthetic transmitter (tools/hdz_tx.h): every mode, the last row, a VTX
+  # that changes mode, the status packet's word on the mode
+  add_executable(kp_hdz_tests tests/hdz_tests.cpp)
+  target_include_directories(kp_hdz_tests PRIVATE tools)
+  target_link_libraries(kp_hdz_tests PRIVATE hdz_dsp)
+  target_compile_options(kp_hdz_tests PRIVATE -O2 -Wall -Wextra)
+  add_test(NAME hdz COMMAND kp_hdz_tests)
+  set_tests_properties(hdz PROPERTIES LABELS kp)
 
   # The other HDZero checks read kepyur-hd's recordings and Python reference (89 GB, not in any repository): they are
   # only there where that directory is
@@ -145,10 +145,8 @@ if(NOT ANDROID)
     target_compile_options(hdz_overload PRIVATE -O2 -Wall -Wextra)
     set(R ${CMAKE_BINARY_DIR}/hdz_replay)
     add_test(NAME hdz_unit COMMAND hdz_unit ${KEPYUR_HDZ_SPIKE}/rec/r1-g12.cs16)
-    add_test(NAME hdz_blocks_coef COMMAND ${PY} ${T}/check_blocks.py coef ${R})
-    add_test(NAME hdz_blocks_rgb COMMAND ${PY} ${T}/check_blocks.py rgb ${R})
     add_test(NAME hdz_frontend COMMAND ${PY} ${T}/check_frontend.py ${R} r1-g12 colours gratings-22 edges-05 levels-10)
-    foreach(m partial e2e chunks noise offset timeline pipe)
+    foreach(m partial lastrow chunks noise offset timeline pipe)
       add_test(NAME hdz_${m} COMMAND ${PY} ${T}/check_frontend.py --${m} ${R})
     endforeach()
     add_test(NAME hdz_stress COMMAND ${PY} ${T}/check_stress.py ${R})
@@ -156,7 +154,7 @@ if(NOT ANDROID)
     add_test(NAME hdz_datalink COMMAND ${PY} ${T}/check_datalink.py ${R})
     add_test(NAME hdz_overload COMMAND hdz_overload ${KEPYUR_HDZ_SPIKE}/out/stress/loop.cs16)
     add_test(NAME hdz_antennas COMMAND ${PY} ${T}/check_antennas.py ${R})
-    set(HDZ_TESTS hdz_unit hdz_blocks_coef hdz_blocks_rgb hdz_frontend hdz_partial hdz_e2e hdz_chunks hdz_noise hdz_offset
+    set(HDZ_TESTS hdz_unit hdz_frontend hdz_partial hdz_lastrow hdz_chunks hdz_noise hdz_offset
       hdz_timeline hdz_pipe hdz_stress hdz_weak hdz_datalink hdz_overload hdz_antennas)
   endif()
 
