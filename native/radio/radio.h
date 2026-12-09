@@ -32,7 +32,9 @@
 #endif
 #if KP_HDZ
 #include "hdz.h"
-#include "detect.h"
+#include "band.h"
+#include "frontend.h"
+#include "mode.h"
 #include "resample.h"
 #include "select.h"
 #endif
@@ -77,7 +79,6 @@ public:
   // watch(). Also clears a 20 MS/s fallback. HDZero sets its rate from the format.
   void set_watch_rate(int rate_sel);
 #if KP_HDZ
-  void set_hdz_format(hdz::Format format);
 #endif
   // Gain from the next tune on. >= kGainAuto (the default): each system's own way, analog a fixed gain that
   // goes down while the stream is clipped (rules.h AnalogGain), HDZero following the signal level from
@@ -347,13 +348,11 @@ private:
   void start_hdz();              // open(): the threads
   void stop_hdz();               // close(), after the DSP thread is gone
   void reset_hdz();              // DSP thread, on a mode change
-  hdz::Format _format_req = hdz::Format::Auto, _format = hdz::Format::Standard;  // writes under _m
-  bool _auto_format = false;  // DSP thread
-  hdz::BandProbe _probe;
-  std::vector<int16_t> _probe_a, _probe_b;
-  uint64_t _probe_seq = 0;
-  int64_t _next_probe = 0, _link_seen = 0;
-  bool detect_hdz(const Bank &b, double hz);
+  // The band the watch's front end is built for (dsp/hdz/band.h): the wide one, until the samples show the narrow
+  // (540p60) while there is no lock. Written by the DSP thread. The mode inside the band is the front end's business.
+  std::atomic<hdz::Band> _band{hdz::Band::Wide};
+  hdz::BandProbe _probe;  // DSP thread
+  bool detect_hdz();      // DSP thread: true when the band changed (the bank in hand is of the watch before)
   int begin_watch_hdz();        // DSP thread: a new HDZero watch, before its tune
   void watch_hdz(Bank &b);
   void tick_hdz(double dt);      // DSP thread, once a second
@@ -366,7 +365,7 @@ private:
   void equalize_loop();
   void decode_hdz_loop();
   // equalizer thread: a frame's picture stream so far, its rows row0 <= r < row1 new (all of them, or a strip) -> decode queue
-  void on_cells(const uint8_t *cells, size_t n, int row0, int row1);
+  void on_cells(const uint8_t *cells, size_t n, const hdz::Mode &mode, int row0, int row1);
   void scan_hdz(Bank &b);
   void scan_hdz_done();
 
@@ -380,7 +379,7 @@ private:
     std::vector<std::complex<float>> y, y_b;  // y_b: antenna B, the same length (empty with one antenna)
     std::vector<int16_t> iq_b;                // antenna B's bank, on its way to its resampler (_bq only)
     uint64_t watch;  // which watch it belongs to (a new one builds a new front end)
-    hdz::Format format;
+    hdz::Band band;
     double shift;    // where the carrier was before the resampler moved it to 0 Hz (the front end's offset)
     Stamps ts;
   };
@@ -413,7 +412,6 @@ private:
   std::atomic<uint64_t> _edropped{0};
   double _eload = 0;  // under _m
   uint64_t _eq_watch = 0;
-  const hdz::PictureLayout *_eq_layout = nullptr;
   Stamps _eq_ts{};    // equalizer thread: the batch in hand's
 
   // decode thread (and the helper it starts): picture streams from the equalizer, one per frame, or per strip of it
@@ -421,8 +419,8 @@ private:
     std::vector<uint8_t> cells;
     Stamps ts;
     uint64_t watch;
-    const hdz::PictureLayout *layout;
-    int row0, row1;  // the picture rows to decode of it
+    const hdz::Mode *mode;  // (mode.h's own: they stay)
+    int row0, row1;  // the picture rows the cells are of: from row0's first
   };
   static constexpr size_t kDecodeQueue = 4;  // frames (in strips: as many rows)
   std::thread _hdecoder;

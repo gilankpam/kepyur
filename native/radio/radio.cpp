@@ -57,7 +57,7 @@ std::string jstr(const std::string &s) {
 
 Radio::Radio(FrameSink frames) : _frames(std::move(frames)) {
 #if KP_HDZ
-  _on_cells = [this](const uint8_t *c, size_t n, int row0, int row1) { on_cells(c, n, row0, row1); };
+  _on_cells = [this](const uint8_t *c, size_t n, const hdz::Mode &m, int row0, int row1) { on_cells(c, n, m, row0, row1); };
 #endif
 }
 
@@ -451,9 +451,9 @@ void Radio::dsp_loop() {
           systems = _scan_systems;
         }
         _plan.clear();
-        // HDZero's channels first: its eight steps are done in a third of a second
+        // HDZero's channels first: a step of it is 40 ms or so
         if (KP_HDZ && (systems & kHdz))
-          for (const auto &ch : kRaceband) _plan.push_back({Kind::Hdz, ch.second, ch.first});
+          for (const auto &ch : kHdzChannels) _plan.push_back({Kind::Hdz, ch.second, ch.first});
         if (systems & kAnalog) {
           // the common analog bands first (A, B, E, F, R: 5645..5945), then the low band (L: 5362..5621)
           for (double c = 5652e6; c <= 5940e6; c += kStep) _plan.push_back({Kind::Analog, c, ""});

@@ -13,7 +13,6 @@
 //   stop                       end a scan now
 //   watch HZ KIND              tune and decode as KIND (0 analog, 1 HDZero)
 //   channels                   text = the standard channels, [{"name":"R1","mhz":5658}, ...]
-//   hdzformat 0..4             720p60 / Nano 720 / 540p90 / 540p60 / auto (the default; ?debug)
 //   diversity 0|1|2            one / combine / best, from the next watch
 //   comb 0|1                   NTSC chroma comb, from the next watch
 //   watchrate 1|2              analog watch at 40 / 20 MS/s (?debug)
@@ -169,12 +168,6 @@ void run(const std::string &line) {
       reply(op, true, "watching");
     } else if (op == "channels") {
       reply(op, true, channels_json());
-    } else if (op == "hdzformat") {
-      int f = 0;
-      if (!args(f)) return;
-      if (f < 0 || f > int(hdz::Format::Auto)) return reply(op, false, "Unknown HDZero format");
-      g_radio->set_hdz_format(hdz::Format(f));
-      reply(op, true, hdz::format_name(hdz::Format(f)));
     } else if (op == "diversity") {
       int d = 0;
       if (!args(d)) return;

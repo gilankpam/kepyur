@@ -781,7 +781,29 @@ static void a_vtx_that_says_a_mode_not_decoded() {
   CHECK(kept.st.held >= 25 && kept.st.frames == uint64_t(kept.frames) + kept.st.held);
 }
 
+// kepyur: --write FILE, for the radio's check of a VTX that changes mode (check_sim.py modes): 1 s of 720p60 then 2 s
+// of 1080p30, 2 MHz under the samples' centre, as a recording (.cs16, as the transmitter gives its samples). kp_sim
+// plays a recording's first 3 s over and over: the VTX goes from each mode to the other.
+static int write_mode_change(const char *path) {
+  FILE *f = std::fopen(path, "wb");
+  if (!f) return 2;
+  constexpr size_t kBank = 16384;
+  std::vector<int16_t> a(2 * kBank);
+  const std::pair<const hdz::Mode *, double> segs[] = {{&hdz::k720p60, 1.0}, {&hdz::k1080p30, 2.0}};
+  for (const auto &[mode, seconds] : segs) {
+    hdztx::Options o;
+    o.mode = mode, o.status = hdztx::vtx_byte(*mode), o.offset_hz = -2e6, o.snr_db = 30;
+    hdztx::Transmitter tx(o);
+    for (size_t done = 0; done < size_t(seconds * hdztx::kFs); done += kBank) {
+      tx.next(a.data(), nullptr, kBank);
+      if (std::fwrite(a.data(), 4, kBank, f) != kBank) return 2;
+    }
+  }
+  return std::fclose(f) ? 2 : 0;
+}
+
 int main(int argc, char **argv) {
+  if (argc == 3 && std::strcmp(argv[1], "--write") == 0) return write_mode_change(argv[2]);
   g_verbose = argc > 1 && std::strcmp(argv[1], "-v") == 0;
   the_carriers();
   the_frames_room();

@@ -74,11 +74,6 @@
               <div class="btns"><Button label="40 MS/s" small onclick={() => app.command('watchrate 1')} />
                 <Button label="20 MS/s" small onclick={() => app.command('watchrate 2')} /></div>
             </div>
-            <div class="row">
-              <div class="col"><div class="head"><b>HDZero format</b></div><p>Auto is the default. Until reload.</p></div>
-              <div class="btns">{#each ['720p60', 'Nano 720', '540p90', '540p60', 'Auto'] as f, i}
-                <Button label={f} small onclick={() => app.command(`hdzformat ${i}`)} />{/each}</div>
-            </div>
           {/if}
         </div>
       {/if}

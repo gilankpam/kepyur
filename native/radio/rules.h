@@ -31,10 +31,12 @@ struct Pilot {
   int bars() const;      // 1..4, comparable between the systems
 };
 
-// Raceband carriers: the channels an HDZero scan visits.
-inline constexpr std::array<std::pair<const char *, double>, 8> kRaceband{{
-    {"R1", 5658e6}, {"R2", 5695e6}, {"R3", 5732e6}, {"R4", 5769e6},
-    {"R5", 5806e6}, {"R6", 5843e6}, {"R7", 5880e6}, {"R8", 5917e6},
+// The channels an HDZero scan visits, by frequency: every one a VTX can be set to (fpvDROID's list, its #53: Raceband,
+// the Lowband, E1, F1, F2, F4).
+inline constexpr std::array<std::pair<const char *, double>, 20> kHdzChannels{{
+    {"L1", 5362e6}, {"L2", 5399e6}, {"L3", 5436e6}, {"L4", 5473e6}, {"L5", 5510e6}, {"L6", 5547e6}, {"L7", 5584e6},
+    {"L8", 5621e6}, {"R1", 5658e6}, {"R2", 5695e6}, {"E1", 5705e6}, {"R3", 5732e6}, {"F1", 5740e6}, {"F2", 5760e6},
+    {"R4", 5769e6}, {"F4", 5800e6}, {"R5", 5806e6}, {"R6", 5843e6}, {"R7", 5880e6}, {"R8", 5917e6},
 }};
 
 // Merge sightings into `list`. The same pilot (same kind, within 4 MHz) is replaced by the newer sighting unless

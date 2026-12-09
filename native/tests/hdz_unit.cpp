@@ -8,9 +8,11 @@
 #include <cstring>
 #include <new>
 #include <random>
+#include <string>
 #include <type_traits>
 #include <vector>
 
+#include "band.h"
 #include "blocks.h"
 #include "datalink.h"
 #include "fft.h"
@@ -302,6 +304,41 @@ void strips(const char *rec) {
   }
 }
 
+// The watch's band check (band.h BandProbe, run while the front end has no lock) on a wide-band signal that noise
+// has buried, and on noise alone: stretch after stretch it never says the narrow band. (A watch moved to the narrow
+// band by a fade would lose a wide-band VTX until the next two stretches moved it back.)
+void band_stays_wide(const char *rec) {
+  constexpr size_t K = hdz::BandProbe::kPairs, STRETCHES = 150;  // 0.5 s
+  FILE *f = std::fopen(rec, "rb");
+  assert(f);
+  std::vector<int16_t> iq(2 * K * STRETCHES);
+  assert(std::fread(iq.data(), 4, K * STRETCHES, f) == K * STRETCHES);
+  std::fclose(f);
+  double p = 0;
+  for (size_t i = 0; i < 2 * K; i++) p += double(iq[i]) * iq[i];
+  p /= K;  // the signal's power (its own noise in it: r1-g12 is 25 dB over it)
+  std::mt19937 rng(11);
+  // signal over noise inside the signal's 23 MHz: 6 dB (the decoder's lock ends about there), 0, -6; then noise alone
+  for (const double snr : {6.0, 0.0, -6.0, -99.0}) {
+    const float sd = float(std::sqrt(p / std::pow(10, std::max(snr, -6.0) / 10) * 40e6 / 23e6 / 2));
+    std::normal_distribution<float> nd(0, sd);
+    std::vector<int16_t> x(2 * K);
+    hdz::BandProbe probe;
+    int moved = 0;
+    double narrow_most = 0;
+    const auto at = [&](size_t i) { return std::complex<float>(x[2 * i], x[2 * i + 1]); };
+    for (size_t k = 0; k < STRETCHES; k++) {
+      for (size_t i = 0; i < 2 * K; i++)
+        x[i] = int16_t(std::clamp((snr > -99 ? float(iq[2 * K * k + i]) : 0.f) + nd(rng), -32767.f, 32767.f));
+      moved += probe.check(hdz::Band::Wide, x.data()) != hdz::Band::Wide;
+      narrow_most = std::max(narrow_most, hdz::prefix_score(K, hdz::Band::Narrow, at));
+    }
+    std::printf("band check, %s: said narrow %d times of %zu, the narrow band's score at most %.3f\n",
+                snr > -99 ? (std::to_string(int(snr)) + " dB").c_str() : "noise alone", moved, STRETCHES, narrow_most);
+    assert(moved == 0);
+  }
+}
+
 // on_cells_ captures `this`: a copied or moved Decoder would call into the old one (use after free)
 static_assert(!std::is_copy_constructible_v<hdz::Decoder> && !std::is_move_constructible_v<hdz::Decoder> &&
               !std::is_copy_assignable_v<hdz::Decoder> && !std::is_move_assignable_v<hdz::Decoder>);
@@ -482,6 +519,7 @@ int main(int argc, char **argv) {
   if (argc > 1) decoder_no_alloc(argv[1]);
   if (argc > 1) push_resampled(argv[1]);
   if (argc > 1) strips(argv[1]);
+  if (argc > 1) band_stays_wide(argv[1]);
   std::puts("unit ok");
   return 0;
 }

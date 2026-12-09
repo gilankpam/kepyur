@@ -162,10 +162,17 @@ static void test_evm_bars() {
   assert(evm_bars(-5) == 1);
 }
 
-static void test_raceband() {
-  assert(kRaceband.size() == 8);
-  assert(std::string(kRaceband[0].first) == "R1" && kRaceband[0].second == 5658e6);
-  assert(std::string(kRaceband[7].first) == "R8" && kRaceband[7].second == 5917e6);
+static void test_hdz_channels() {  // what an HDZero scan visits: Raceband, the Lowband, E1, F1, F2, F4, by frequency
+  assert(kHdzChannels.size() == 20);
+  assert(std::string(kHdzChannels[0].first) == "L1" && kHdzChannels[0].second == 5362e6);
+  assert(std::string(kHdzChannels[19].first) == "R8" && kHdzChannels[19].second == 5917e6);
+  for (size_t i = 1; i < kHdzChannels.size(); i++) assert(kHdzChannels[i - 1].second < kHdzChannels[i].second);
+  const auto has = [](const char *name, double hz) {
+    for (const auto &c : kHdzChannels)
+      if (std::string(c.first) == name) return c.second == hz;
+    return false;
+  };
+  assert(has("R1", 5658e6) && has("L8", 5621e6) && has("E1", 5705e6) && has("F1", 5740e6) && has("F2", 5760e6) && has("F4", 5800e6));
 }
 
 // Android resets a thread's affinity when it moves the app between cpusets: keep_on_core puts it back.
@@ -260,7 +267,7 @@ int main() {
   test_snr_bars();
   test_fault_window();
   test_evm_bars();
-  test_raceband();
+  test_hdz_channels();
   test_keep_on_core();
   std::puts("radio_unit: ok");
   return 0;

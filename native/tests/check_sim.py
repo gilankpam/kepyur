@@ -57,7 +57,10 @@ def hdzero(sim):
     check([(c['kind'], c['name']) for c in st['pilots']] == [('hdzero', 'R1')], 'r1-g12 HDZero scan lists R1 only', st)
     check(st['mode'] == 'watch' and st['watch_hz'] == 5658e6 and st['watch_kind'] == 'hdzero', 'and watches it', st)
     check(st.get('hdz_auto') is True and st.get('hdz_format') == '720p60' and st['link']['format_code'] == 0x99,
-          'Auto by default: VTX code 0x99, stays on 720p60', st)
+          'VTX code 0x99: 720p60', st)
+    check(st.get('hdz_decoded') is True and st.get('hdz_band') == 27 and st.get('aspect') == '4:3',
+          'a mode the decoder takes, the wide band, shown at 4:3 (the status packet\'s byte): %s %s %s'
+          % (st.get('hdz_decoded'), st.get('hdz_band'), st.get('aspect')), st)
     v = st['video']
     check(v['locked'] and v['fps'] >= 50, 'locked, %.0f fps' % v['fps'], st)
     check(st.get('fe_dropped') == 0 and st.get('eq_dropped') == 0 and st['decode_dropped'] == 0 and st['dropped'] == 0,
@@ -76,9 +79,10 @@ def hdzero(sim):
           'latency %.1f ms = %s' % (lat['total'], ' + '.join('%s %.1f' % kv for kv in lat.items() if kv[0] != 'total')), st)
     check(len(st.get('ant_snr_db', [])) == 1 and 5 < st['ant_snr_db'][0] < 60, 'one antenna: signal %s dB' % st.get('ant_snr_db'), st)
 
-    st, _, _ = run(sim, 'r1-g12.cs16', ['--scan', 'both', '--stop-after', '1.5'], 6)
+    # (HDZero's 20 steps take 3.6 s here: the simulated adapter retunes slower than a real one)
+    st, _, _ = run(sim, 'r1-g12.cs16', ['--scan', 'both', '--stop-after', '4.5'], 9)
     check(st['mode'] == 'watch' and st['watch_kind'] == 'hdzero' and st['watch_hz'] == 5658e6 and 'scan_step' not in st,
-          'scan stopped after 1.5 s (HDZero steps done): watches R1', st)
+          'scan stopped after 4.5 s (HDZero steps done): watches R1', st)
     st, _, _ = run(sim, 'off-r1.cs16', ['--scan', 'hdz', '--stop-after', '0.2'], 4)
     check(st['mode'] == 'idle' and not st['pilots'], 'scan stopped with nothing found: idle', st)
     st, _, _ = run(sim, 'off-r1.cs16', ['--scan', 'hdz'], 6)
@@ -226,9 +230,35 @@ def analog(sim):
           'retune from R4 to 5880 MHz: locked before, first status after not locked', after[0] if after else st)
 
 
+def modes(sim):
+    """A VTX that changes mode during a watch (kp_hdz_tests --write: 1 s of 720p60 then 2 s of 1080p30, which kp_sim
+    plays over and over): the picture changes size with it, both ways, and every picture written is one of its
+    mode's size."""
+    rec = os.path.join(os.path.dirname(os.path.abspath(sim)), 'mode-change.cs16')
+    if not os.path.exists(rec):
+        subprocess.run([os.path.join(os.path.dirname(sim), 'kp_hdz_tests'), '--write', rec + '.part'], check=True)
+        os.replace(rec + '.part', rec)
+    for extra in ([], ['--strips']):
+        st, out, _ = run(sim, rec, ['--watch', '5658', '--kind', 'hdz', '--frames'] + extra, 6.6)
+        seen = [(l.get('hdz_format'), l.get('aspect')) for l in LINES if l.get('video', {}).get('fps', 0) > 0]
+        # n720 pictures of 960 x 720 and n1080 of 1440 x 1080 make the bytes written, and together they are the
+        # frames the front end gave (but the few between the last status line and the end)
+        unit = 960 * 720  # bytes: a 960 x 720 picture is 4 of it, a 1440 x 1080 one 9
+        frames = st['video']['frames']
+        fit = [(9 * n - len(out) // unit, len(out) // unit - 4 * n) for n in range(frames, frames + 8)
+               if len(out) % unit == 0 and (9 * n - len(out) // unit) % 5 == 0]
+        n720, n1080 = (fit[0][0] // 5, fit[0][1] // 5) if fit else (None, None)
+        check(('720p60', '4:3') in seen and ('1080p30', '16:9') in seen and fit and n720 >= 60 and n1080 >= 60
+              and st.get('hdz_decoded') is True and st['restarts'] == 0 and st['decode_dropped'] == 0,
+              'a VTX that changes mode%s: %s pictures of 960 x 720 and %s of 1440 x 1080 (%d frames), status %s'
+              % (' (strips)' if extra else '', n720, n1080, frames, sorted(set(seen))), st)
+
+
 def main():
     sim = sys.argv[1]
-    only = sys.argv[2] if len(sys.argv) > 2 else ''  # "hdzero" or "analog": that part alone
+    only = sys.argv[2] if len(sys.argv) > 2 else ''  # "hdzero" or "analog": that part alone; "modes": modes() instead
+    if only == 'modes':
+        return modes(sim)
     if only == 'analog':
         pass
     elif os.path.exists(os.path.join(REC, 'r1-g12.cs16')):
