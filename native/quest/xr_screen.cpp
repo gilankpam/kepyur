@@ -64,6 +64,7 @@ struct XrScreen::Impl {
     std::atomic<bool> view_passthrough{false}, menu_request{false};
     std::atomic<float> view_size{40}, view_distance{1};
     std::atomic<int> video_fps{0};
+    std::atomic<bool> video_wide{false};
     std::atomic<float> screen_ms{0};
     float lead_ms = 0;   // the XR thread's: wait frame to lit, smoothed
     // The left hand (XR_EXT_hand_tracking), for the gesture that opens the menu window.
@@ -318,7 +319,7 @@ void XrScreen::Impl::make_passthrough() {
 jobject XrScreen::picture_surface() const { return d_->picture_surface; }
 jobject XrScreen::overlay_surface() const { return d_->overlay_surface; }
 
-void XrScreen::follow_video(int fps) { d_->video_fps = fps; }
+void XrScreen::follow_video(int fps, bool wide) { d_->video_fps = fps, d_->video_wide = wide; }
 float XrScreen::screen_ms() const { return d_->screen_ms; }
 
 void XrScreen::set_view(bool passthrough, float size_deg, float distance_m) {
@@ -444,7 +445,7 @@ bool XrScreen::frame() {
     }
 
     const float distance = d.view_distance;
-    const Quads q = quads(d.view_size, distance);
+    const Quads q = quads(d.view_size, distance, d.video_wide);
     XrPosef pose{};
     pose.orientation.w = 1;
     pose.position.z = -distance;

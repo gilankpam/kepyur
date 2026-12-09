@@ -97,6 +97,8 @@ class SignalTracker {
             s.mode == "scan" -> Pill("Scanning…", "step ${s.scanStep} of ${s.scanSteps}", Tone.TEXT)
             usbBad -> Pill("USB link unstable", "", Tone.CRITICAL)
             tuning -> Pill("Tuning", ch, Tone.TEXT)
+            // HDZero in a mode the decoder does not take: no picture will come until the pilot changes it
+            s.undecoded != null && !locked -> Pill("Can't show ${s.undecoded}", "set the VTX to 720p60, 540p90 or 1080p30", Tone.CAUTION)
             searching -> Pill("Searching", ch, Tone.CAUTION)
             lost -> Pill("Signal lost", "picture returns by itself", Tone.CRITICAL)
             s.mode == "idle" && s.pilots.isEmpty() -> Pill("No signal", "", Tone.TEXT)

@@ -1,6 +1,6 @@
 // ported from android/app/src/test/java/com/kepyur/app/StatusTest.kt, case for case
 import { test, expect } from 'vitest';
-import { parseStatus } from './status.js';
+import { parseStatus, pictureAspect } from './status.js';
 import { ANALOG, HDZERO } from './kinds.js';
 
 test('parse_watching_analog_two_antennas', () => {
@@ -45,4 +45,23 @@ test('parse_idle_without_optional_keys', () => {
 test('parse_accepts_an_object', () => {
   // the page gets status already parsed from the worker's event
   expect(parseStatus({ mode: 'scan', scan_step: 3, scan_steps: 9 }).scanStep).toBe(3);
+});
+
+// HDZero: the picture's shape as the VTX says it, and a mode the decoder does not take
+test('parse_hdzero_mode_and_shape', () => {
+  const s = parseStatus('{"mode":"watch","hdz_format":"1080p30","hdz_decoded":true,"aspect":"16:9"}');
+  expect(s.aspect).toBe('16:9'); expect(s.undecoded).toBeNull();
+  const u = parseStatus('{"mode":"watch","hdz_format":"720p50","hdz_decoded":false,"aspect":null}');
+  expect(u.aspect).toBeNull(); expect(u.undecoded).toBe('720p50');
+  const a = parseStatus('{"mode":"watch"}');
+  expect(a.aspect).toBeNull(); expect(a.undecoded).toBeNull();
+});
+
+test('picture_shape_follows_the_vtx', () => {
+  const hd = (aspect) => ({ watch: { kind: HDZERO }, aspect });
+  expect(pictureAspect(hd('16:9'), 4 / 3)).toBe(16 / 9);
+  expect(pictureAspect(hd(null), 16 / 9)).toBe(16 / 9); // not known (yet): as it was
+  expect(pictureAspect(hd('4:3'), 16 / 9)).toBe(4 / 3);
+  expect(pictureAspect({ watch: { kind: ANALOG }, aspect: '16:9' }, 16 / 9)).toBe(4 / 3); // analog is 4:3 whatever was there
+  expect(pictureAspect({ watch: null, aspect: '16:9' }, 16 / 9)).toBe(4 / 3);
 });

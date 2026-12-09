@@ -11,7 +11,18 @@ data class RadioStatus(val mode: String, val freqHz: Double, val scanStep: Int, 
                        val dspLoad: Double, val dropped: Long, val decodeDropped: Long, val gainDb: Double,
                        val latency: Map<String, Double>, val chip: String, val usb3: Boolean,
                        val vtxTemp: Int? = null, val vtxHot: Boolean = false,  // HDZero VTX: level 0..8, heat protect on
-                       val antActive: Int? = null)  // Diversity "Best": the antenna receiving now (0 = A); null otherwise
+                       val antActive: Int? = null,  // Diversity "Best": the antenna receiving now (0 = A); null otherwise
+                       // HDZero: the shape the VTX says its picture has ("4:3", "16:9"; null: not known), and the mode it
+                       // says it is in when that is one the decoder does not take (then no picture comes)
+                       val aspect: String? = null, val undecoded: String? = null)
+
+// The shape the picture is shown at: HDZero's as the VTX says it (kept while it is not known), analog 4:3.
+fun pictureAspect(s: RadioStatus, last: Float): Float = when {
+    s.watch?.kind != Native.HDZERO -> 4f / 3f
+    s.aspect == "16:9" -> 16f / 9f
+    s.aspect == "4:3" -> 4f / 3f
+    else -> last
+}
 
 private fun kindOf(s: String) = if (s == "hdzero") Native.HDZERO else Native.ANALOG
 
@@ -38,5 +49,7 @@ fun parseStatus(json: String): RadioStatus {
         w, ant, if (o.has("snr_db")) o.optDouble("snr_db") else null, age, pilots, o.optDouble("dsp_load", 0.0),
         o.optLong("dropped"), o.optLong("decode_dropped"), o.optDouble("gain_db", 0.0), lat, o.optString("chip"),
         o.optBoolean("usb3"), if (t and 0x80 != 0) min(t and 0xF, 8) else null, t and 0xC0 == 0xC0,
-        if (o.has("ant_active")) o.optInt("ant_active") else null)
+        if (o.has("ant_active")) o.optInt("ant_active") else null,
+        o.optString("aspect").takeIf { it == "4:3" || it == "16:9" },
+        if (!o.optBoolean("hdz_decoded", true)) o.optString("hdz_format") else null)
 }

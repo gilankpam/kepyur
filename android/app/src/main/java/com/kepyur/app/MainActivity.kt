@@ -68,6 +68,8 @@ open class MainActivity : Activity() {
     // views
     internal lateinit var root: FrameLayout
     private lateinit var videoFrame: AspectFrame
+    private lateinit var overlay: AspectFrame  // static and the pill, over the picture: the same shape
+    internal val pictureAspect get() = videoFrame.aspect  // 4:3, or 16:9 when an HDZero VTX says so
     private lateinit var pictureLayer: FrameLayout   // one layer so the channel panel can slide the picture and its overlays together
     private lateinit var readout: Readout
     private lateinit var stats: TextView
@@ -437,6 +439,7 @@ open class MainActivity : Activity() {
         watchingHz = if (m == "watch") s.optDouble("watch_hz") else watchingHz
         if (m == "watch") watchingKind = if (s.optString("watch_kind") == "hdzero") Native.HDZERO else Native.ANALOG
         pace(rs)
+        pictureAspect(rs, videoFrame.aspect).let { videoFrame.aspect = it; overlay.aspect = it }
         // HDZero's OSD (the screen is kept through a lost lock, so it is hidden then)
         osd.visibility = if (m == "watch" && watchingKind == Native.HDZERO && locked && !unplugged) View.VISIBLE else View.INVISIBLE
         // a changed channel (scan end, Stop, a pick) is a new tune: no "Signal lost" for it
@@ -530,8 +533,8 @@ open class MainActivity : Activity() {
         osd = OsdView(this, videoFrame)
         osd.visibility = View.INVISIBLE
         pictureLayer.addView(osd, FrameLayout.LayoutParams(-1, -1))
-        // static and the pill live over the 4:3 picture only
-        val overlay = AspectFrame(this, 4f / 3f)
+        // static and the pill live over the picture only
+        overlay = AspectFrame(this, 4f / 3f)
         staticView = StaticView(this)
         chrome = VideoChrome(this)
         overlay.addView(staticView, FrameLayout.LayoutParams(-1, -1))
@@ -741,7 +744,9 @@ data class CardSpec(val icon: Int, val tone: Tone, val ring: Boolean, val title:
                     val buttons: List<(Context) -> android.widget.Button>)
 
 /** Keeps its child at a fixed aspect ratio, as large as fits. */
-class AspectFrame(ctx: Context, private val aspect: Float) : FrameLayout(ctx) {
+class AspectFrame(ctx: Context, aspect: Float) : FrameLayout(ctx) {
+    var aspect = aspect
+        set(v) { if (v != field) { field = v; requestLayout() } }
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)

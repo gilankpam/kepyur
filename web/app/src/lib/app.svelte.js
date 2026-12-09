@@ -1,5 +1,5 @@
 // The app's state and actions: MainActivity.kt's connect / render / pick / scan / settings, mapped to WebUSB.
-import { parseStatus } from './status.js';
+import { parseStatus, pictureAspect } from './status.js';
 import { parseChannels } from './channels.js';
 import { scanSystems } from './panel.js';
 import { SignalTracker, AppState, Sheet, sheetFor } from './signal.js';
@@ -39,6 +39,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     settings: { comb: prefs.comb, diversity: prefs.diversity, readout: prefs.readout, readoutPos: prefs.readoutPos },
     recent: prefs.recent, last: prefs.last,
     letterbox: 0, placement: null, // set by the video stage
+    aspect: 4 / 3, // the picture's shape: 16:9 when an HDZero VTX says so (status.js pictureAspect)
     painted: null, // {n, ms}: frames the worker drew in the last second, and their mean age when drawn (?debug)
     // the video's canvas, handed to the worker once: frames are drawn there, never copied to the page
     attachCanvas: (c) => { const off = c.transferControlToOffscreen(); radio.post({ t: 'canvas', canvas: off }, [off]); },
@@ -211,6 +212,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     if (key !== lastWatchKey && watching) { tracker.tuned(now()); remember(watching); }
     lastWatchKey = key;
     app.video = tracker.update(rs, now(), app.unplugged);
+    app.aspect = pictureAspect(rs, app.aspect);
     app.osdVisible = m === 'watch' && watchingKind === HDZERO && rs.watch?.locked === true && !app.unplugged;
     const sheet = testRunning ? Sheet.NONE : sheetFor(app.state, m, app.flying);
     app.sheet = sheet;

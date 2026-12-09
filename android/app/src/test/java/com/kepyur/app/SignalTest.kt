@@ -249,4 +249,18 @@ class SignalTest {
         assertEquals(Sheet.STATUS_CARD, sheetFor(AppState.NO_ADAPTER, "idle", false))
         assertEquals(Sheet.STATUS_CARD, sheetFor(AppState.SWITCHING, "watch", true))
     }
+
+    // the VTX is in a mode the decoder does not take: no picture comes, and the pill says which mode instead of searching
+    @Test fun a_mode_not_decoded_is_named() {
+        val t = SignalTracker()
+        t.tuned(0)
+        val s = st(kind = Native.HDZERO, locked = false).copy(undecoded = "720p50")
+        assertEquals(Pill("Can't show 720p50", "set the VTX to 720p60, 540p90 or 1080p30", Tone.CAUTION), t.update(s, 2500, false).pill)
+        // also after a picture was there (the pilot changed the mode in flight): not "Signal lost"
+        val u = SignalTracker()
+        u.tuned(0); u.update(st(kind = Native.HDZERO), 500, false)
+        assertEquals("Can't show 720p50", u.update(s, 9000, false).pill?.title)
+        // a picture is a picture
+        assertNull(SignalTracker().update(st(kind = Native.HDZERO).copy(undecoded = "720p50"), 0, false).pill)
+    }
 }

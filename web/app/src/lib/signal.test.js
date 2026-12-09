@@ -245,3 +245,17 @@ test('unplugged_while_flying_keeps_video_view', () => {
   expect(sheetFor(AppState.NO_ADAPTER, 'idle', false)).toBe(Sheet.STATUS_CARD);
   expect(sheetFor(AppState.SWITCHING, 'watch', true)).toBe(Sheet.STATUS_CARD);
 });
+
+// the VTX is in a mode the decoder does not take: no picture comes, and the pill says which mode instead of searching
+test('a_mode_not_decoded_is_named', () => {
+  const t = new SignalTracker();
+  t.tuned(0);
+  const s = { ...st({ kind: HDZERO, locked: false }), undecoded: '720p50' };
+  expect(t.update(s, 2500, false).pill).toEqual(pill("Can't show 720p50", 'set the VTX to 720p60, 540p90 or 1080p30', Tone.CAUTION));
+  // also after a picture was there (the pilot changed the mode in flight): not "Signal lost"
+  const u = new SignalTracker();
+  u.tuned(0); u.update(st({ kind: HDZERO }), 500, false);
+  expect(u.update(s, 9000, false).pill?.title).toBe("Can't show 720p50");
+  // a picture is a picture
+  expect(new SignalTracker().update({ ...st({ kind: HDZERO }), undecoded: '720p50' }, 0, false).pill).toBeNull();
+});
