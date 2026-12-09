@@ -131,7 +131,7 @@ void Radio::watch_analog(Bank &b) {
       best = two && _div_req == Diversity::Best;
     }
     if (asked && !two) KP_LOGW("radio: one antenna (the adapter has one path)");
-    _combiner = two ? std::make_unique<Combiner>(Combiner::skew_for(b.fs), best) : nullptr;
+    _combiner = two ? std::make_unique<Combiner>(Combiner::skew_for(b.fs), best, b.fs) : nullptr;
     _ants = two ? 2 : 1;
     _ant_active = best ? 0 : -1;
     if (two) KP_LOGI("radio: two antennas, %s", best ? "the cleaner one at a time" : "combined");
