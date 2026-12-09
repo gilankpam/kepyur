@@ -244,8 +244,12 @@ void Radio::tune(double hz, int rate_sel, Kind kind) {
   s.wide = true;
   {
     std::lock_guard<std::mutex> l(_m);
-    s.agc = _gain_db < 0 || (_gain_db >= kGainAuto && kind == Kind::Analog);
-    if (!s.agc) s.gain_db = _gain_db >= kGainAuto ? _agc.gain() : _gain_db;
+    // Auto: HDZero's follower; an analog watch's pick; a scan, a sweep and the stream test at what the chip idles at
+    s.agc = _gain_db < 0;
+    if (!s.agc)
+      s.gain_db = _gain_db < kGainAuto ? _gain_db
+                  : kind == Kind::Hdz ? _agc.gain()
+                  : _mode == Mode::Watch ? _again.gain() : AnalogGain::kHigh;
     _gain_now = s.agc ? -1 : s.gain_db;
   }
   _rx->set(s);

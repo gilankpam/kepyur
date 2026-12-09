@@ -28,7 +28,8 @@ target_include_directories(hdz_dsp PUBLIC dsp/hdz)
 target_compile_options(hdz_dsp PRIVATE -Wall -Wextra)
 
 # ---- radio ----
-set(KEPYUR_RADIO_SOURCES radio/radio.cpp radio/watch_analog.cpp radio/watch_hdz.cpp radio/rules.cpp radio/cores.cpp)
+set(KEPYUR_RADIO_SOURCES radio/radio.cpp radio/watch_analog.cpp radio/watch_hdz.cpp radio/rules.cpp radio/cores.cpp
+    radio/blind_spot_repair.cpp)
 if(KEPYUR_RADIO)
   if(ANDROID)
     include(cmake/libusb_android.cmake)  # libusb from source + a pkg-config file devourer can find
@@ -85,6 +86,12 @@ if(NOT ANDROID)
     add_test(NAME ${t} COMMAND kp_${t}_tests)
     set_tests_properties(${t} PROPERTIES LABELS kp)
   endforeach()
+  # the adapter's DC filter undone, on a carrier put through a model of the chip (fpvDROID's tests)
+  add_executable(kp_dc_tests tests/dc_restore_tests.cpp)
+  target_link_libraries(kp_dc_tests PRIVATE kepyur_dsp)
+  target_compile_options(kp_dc_tests PRIVATE -O2 -Wall -Wextra)
+  add_test(NAME dc COMMAND kp_dc_tests)
+  set_tests_properties(dc PROPERTIES LABELS kp)
   # the radio's rules (no hardware): the list of pilots, what is watched after a scan, USB faults, gain
   add_executable(kp_radio_unit tests/radio_unit.cpp radio/rules.cpp radio/cores.cpp)
   target_include_directories(kp_radio_unit PRIVATE radio)

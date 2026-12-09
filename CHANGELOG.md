@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+Not yet run on a phone, a Quest or an adapter:
+
+- **Analog: about 2 dB more reach at the default rate.** The adapter's receive filter was 40 MHz wide where it
+  was meant to be 20, so noise and neighbours from beside the channel folded into the picture. Found and
+  measured by [fpvDROID](https://github.com/Auburn/fpvDROID); fixed in wifi-sdr. It needs a fixed gain, so:
+- **Analog: Auto gain no longer uses the chip's own gain control**, which stepped the gain thousands of times a
+  second on FM video (black streaks on a middling signal). Auto is now a fixed gain that drops only while a
+  transmitter is close enough to overload the adapter. fpvDROID's.
+- **Analog: fainter stripes after each sync and trails after OSD letters are gone** (the adapter's own DC
+  filter is undone: fpvDROID's Blind spot repair).
+- **Analog: no more grey flicker after a VTX power cycle** that only a channel change cleared (a signal locked
+  upside down is found again). fpvDROID's.
+- **Two antennas on Combine: a weak picture that only antenna B has is no longer lost** to antenna A's noise.
+  fpvDROID's.
+- **Late blocks of samples are dropped by the adapter's driver** instead of being used as they are (wifi-sdr's
+  own way now; the gap is filled so the picture stays in step).
+
 ## v0.0.2 — 2026-12-05
 
 - **Analog keeps its picture on a weak signal.** Where the picture used to tear, drop fields and go to

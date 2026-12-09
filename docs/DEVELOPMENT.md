@@ -193,8 +193,28 @@ and decode 92 → 170 → 130 ms; a phone's mid core (vivo V2413 cpu4, the NDK's
 `bench.cs16`) demod 141 → 194 → 143 and decode 264 → 318 → 263-270. The channel filter, while in, adds 43 ms
 (PC) and 82 ms (that core) to the demod at 40 MS/s. The Quest has not been measured.
 
-Left in fpvDROID: the adapter's DC filter undone (Blind spot repair), tuning beside the channel, the gain picked
-by the app with the chip's frame detector off, its spectrum tab.
+Taken from fpvDROID on 2026-12-09 (branch `fpvdroid-backports`), none of it run on hardware here:
+
+- **A signal acquired upside down is acquired again** (a0efd2d): the grey flicker after a VTX power cycle.
+  `acquire.h` `UpsideDown`; test `acquired_upside_down_then_upright`.
+- **Combine on a weak signal** (f565441): where neither antenna's estimate reads a carrier, the antenna whose weak
+  reading is higher, not A alone. `dsp/m2m4.h`; `kp_combine_test`.
+- **Auto gain is the app's** (dcb5b75): a fixed 15 dB with the chip's frame detector off, 0 dB while the stream is
+  clipped. `radio/rules.h` `AnalogGain`; `kp_radio_unit`. With a fixed gain wifi-sdr gives a 20 MS/s stream the
+  chip's 20 MHz receive filter (wifi-sdr #39): until then every 20 MS/s watch had the 40 MHz one and 10 to 20 MHz
+  from the centre folded in (fpvDROID measured 2 dB on a weak signal). `set_gain(< 0)` has the chip's control, and
+  the folding, back.
+- **The adapter's DC filter undone** (Blind spot repair, 3f57a59 as of fpvDROID 565a8b6): `dsp/dc_restore.*` and
+  `radio/blind_spot_repair.*` as they are, ahead of the combiner; on by default, off with `--ez undc false`
+  (phone), `kp_live --no-undc`; `kp_replay --undc` does it on a recording. ctest `dc`.
+  On our own recordings (PC, 2026-12-09): `rec/ab-still` (40 MS/s, both antennas, strong) reads 12.6 dB on each
+  antenna's constant-envelope estimate as recorded and 25 dB with `--undc`, the same 176 frames and 96.6 % of
+  lines either way; it costs about 77 ms a second of IQ there (two antennas at 40 MS/s; a 20 MS/s watch of one
+  antenna has a quarter of the samples). `rec/rec-164411` (20 MS/s) comes out the same with and without. Both
+  were recorded with the chip's gain control on, which the repair stands aside for while it steps.
+
+Left in fpvDROID: tuning beside the channel, its spectrum tab, its HDZero work (the last row, 540p90 crop and
+1080p30, a mode not decoded named, the Lowband, the VTX's aspect ratio).
 
 ## Speed
 

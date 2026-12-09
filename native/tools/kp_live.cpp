@@ -46,7 +46,7 @@ int main(int argc, char **argv) {
   hdz::Format format = hdz::Format::Auto;
 #endif
   Diversity diversity = Diversity::One;
-  bool frames = false, strips = false;
+  bool frames = false, strips = false, undc = true;
   int strip_rows = 0;
   for (int i = 1; i < argc; i++) {
     const std::string k = argv[i];
@@ -70,6 +70,7 @@ int main(int argc, char **argv) {
     else if (k == "--stop-after" && i + 1 < argc) stop_after = std::atof(argv[++i]);
     else if (k == "--retune" && i + 2 < argc) { retune_s = std::atof(argv[++i]); retune_mhz = std::atof(argv[++i]); }
     else if (k == "--frames") frames = true;
+    else if (k == "--no-undc") undc = false;
     else if (k == "--strips") {
       strips = true;
       if (i + 1 < argc && std::atoi(argv[i + 1]) > 0) strip_rows = std::atoi(argv[++i]);
@@ -111,6 +112,7 @@ int main(int argc, char **argv) {
   radio.set_diversity(diversity);
   radio.set_gain(gain);
   radio.set_strips(strips);
+  radio.set_blind_spot_repair(undc);
   if (strip_rows) radio.set_hdz_strip_rows(strip_rows);
   if (rec_secs > 0) radio.record(rec_secs, rec_prefix);
   if (mode == "scan") radio.scan(systems);

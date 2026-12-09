@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "combine.h"
+#include "blind_spot_repair.h"
 #include "rules.h"
 #include "spectrum.h"
 #include "video.h"
@@ -78,9 +79,10 @@ public:
 #if KP_HDZ
   void set_hdz_format(hdz::Format format);
 #endif
-  // Gain from the next tune on. >= kGainAuto (the default): each system's own way, analog the chip's AGC,
-  // HDZero following the signal level from kGainStart (rules.h GainControl; the chip's AGC steps upset its
-  // equaliser). 0 .. 49: fixed, dB, both systems. < 0: the chip's AGC for both (debug).
+  // Gain from the next tune on. >= kGainAuto (the default): each system's own way, analog a fixed gain that
+  // goes down while the stream is clipped (rules.h AnalogGain), HDZero following the signal level from
+  // kGainStart (rules.h GainControl); the chip's AGC steps upset both. 0 .. 49: fixed, dB, both systems.
+  // < 0: the chip's AGC for both (debug).
   static constexpr double kGainAuto = 999, kGainStart = 12;
   void set_gain(double db);
   // Analog: the comb filter (PictureOpts::comb: one 3-line comb over whole lines, NTSC and PAL), taken at the next
@@ -90,6 +92,9 @@ public:
   // lines at a time, PictureOpts::strips; HDZero kHdzStripRows picture rows), from the next field or frame on.
   // For a sink that puts a strip on the screen at once: through a queue that shows every picture in turn it only costs.
   void set_strips(bool on) { _strips = on; }
+  // Analog: the adapter's DC filter undone on the watched stream (Blind spot repair: blind_spot_repair.h), on by
+  // default. Debug: off to see the picture without it. Takes effect with the next samples.
+  void set_blind_spot_repair(bool on) { _repair.set_wanted(on); }
   // HDZero: how many picture rows a strip has, from the next frame on. kHdzStripRows unless said: 80 lines, 1.9 ms
   // of picture, 9 strips a frame.
   static constexpr int kHdzStripRows = 10;
@@ -244,6 +249,8 @@ private:
   uint64_t _epoch_seen = ~0ull;
   uint32_t _gen_seen = ~0u;  // the stream the watch last had a bank of (~0: none, a reopen sets it so)
   GainControl _agc;          // HDZero's gain follower (here: tune() reads it)
+  AnalogGain _again;         // an analog watch's gain on Auto (tune() reads it too)
+  BlindSpotRepair _repair;   // analog: the adapter's DC filter undone, ahead of the combiner (DSP thread)
   // scan
   std::vector<ScanStep> _plan;
   size_t _step = 0;
@@ -277,6 +284,7 @@ private:
   void on_frame(const Frame &f);
   bool watch_fault(double hz);
   void measure_snr(const std::vector<cf> &iq, double fs);
+  void watch_gain_analog();  // DSP thread: Auto gain, from the bank just unpacked
   void scan_analog(Bank &b);
   void scan_analog_done();
   void unpack(const Bank &b, std::vector<cf> &out, std::vector<cf> *out_b = nullptr);

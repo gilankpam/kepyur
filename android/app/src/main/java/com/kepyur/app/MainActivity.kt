@@ -138,6 +138,7 @@ open class MainActivity : Activity() {
      *  --ez front false|true              the picture through the compositor's queue, or the front buffer (default)
      *  --ez strips false|true             on the front buffer or a Quest layer: each field or frame whole, or in strips (until the
      *                                     setting, Video > Low latency, is next changed or the app restarted)
+     *  --ez undc false|true               analog: the adapter's DC filter undone (Blind spot repair), on by default
      *  (gain 999: each system's own way again, the default; < 0: the chip's AGC) */
     private fun debugExtras(i: Intent) {
         if (i.hasExtra("front")) {
@@ -148,6 +149,10 @@ open class MainActivity : Activity() {
         if (i.hasExtra("strips")) {
             Native.setStrips(i.getBooleanExtra("strips", true))
             Native.log("debug: strips ${i.getBooleanExtra("strips", true)}")
+        }
+        if (i.hasExtra("undc")) {
+            Native.setBlindSpotRepair(i.getBooleanExtra("undc", true))
+            Native.log("debug: blind spot repair ${i.getBooleanExtra("undc", true)}")
         }
         if (i.hasExtra("pin")) {
             Native.setPin(i.getIntExtra("pin", -1))

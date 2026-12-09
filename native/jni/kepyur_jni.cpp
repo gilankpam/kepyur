@@ -328,6 +328,10 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setSurface(JNIEnv *env, jclass
 
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setStrips(JNIEnv *, jclass, jboolean on) { g_strips = on; }
 
+JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setBlindSpotRepair(JNIEnv *, jclass, jboolean on) {
+  if (g_radio) g_radio->set_blind_spot_repair(on);
+}
+
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setLayerStrips(JNIEnv *, jclass, jboolean on) {
   if (g_render) g_render->set_layer_strips(on);
   if (g_radio) g_radio->set_hdz_strip_rows(on ? kLayerHdzRows : Radio::kHdzStripRows);
