@@ -18,6 +18,10 @@ Not yet run on a phone, a Quest or an adapter:
   fpvDROID's.
 - **Late blocks of samples are dropped by the adapter's driver** instead of being used as they are (wifi-sdr's
   own way now; the gap is filled so the picture stays in step).
+- **Blocks of samples the adapter sent half-written are blanked** instead of decoded (wifi-sdr now flags them),
+  as dropped ones are.
+- **Web: the USB reader is wifi-sdr's own now** (it took kepyur's and improved it): a reader that falls behind no
+  longer has its blocks overwritten, and 512 reads are kept queued at every rate.
 - **HDZero: the decoder is now fpvDROID's**, their fork of kepyur's with what kepyur lacked. Checked on the PC with
   their synthetic transmitter and kepyur's recordings (all of which are 720p60); no mode has been run on a VTX
   with this build:

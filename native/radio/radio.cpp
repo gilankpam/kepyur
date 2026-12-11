@@ -135,12 +135,12 @@ void Radio::start_stream() {
     // so the decoders stay in step with the signal. More than kGapFill in a row (51 ms at 40 MS/s) are left out, as
     // banks the queue drops are: the decoders find the signal again.
     constexpr uint32_t kGapFill = 250;
-    if (m.gap && m.gap <= kGapFill) {
-      static const std::vector<uint8_t> zeros(wsdr::Stream8822b::kBankSamples * 8);
+    static const std::vector<uint8_t> zeros(wsdr::Stream8822b::kBankSamples * 8);
+    if (m.gap && m.gap <= kGapFill)
       for (uint32_t g = m.gap; g && n <= zeros.size(); g--)
         on_bank(zeros.data(), n, m.seq - g, m.gen, m.fs, m.centre_hz, m.shift_hz);
-    }
-    on_bank(b, n, m.seq, m.gen, m.fs, m.centre_hz, m.shift_hz);
+    // a stale bank (BankMeta::stale) partly holds an older bank and the chip's own words: zeros too, as for a gap
+    on_bank(m.stale && n <= zeros.size() ? zeros.data() : b, n, m.seq, m.gen, m.fs, m.centre_hz, m.shift_hz);
   });
 }
 
