@@ -12,6 +12,8 @@ test('only_same_origin_get_cached', () => {
   expect(shouldCache({ url: 'https://example.github.io/kepyur/assets/index.js', method: 'GET' }, origin)).toBe(true);
   expect(shouldCache({ url: 'https://zadig.akeo.ie/', method: 'GET' }, origin)).toBe(false);
   expect(shouldCache({ url: 'https://example.github.io/kepyur/x', method: 'POST' }, origin)).toBe(false);
+  expect(shouldCache({ url: 'http://127.0.0.1:8080/api/adapters', method: 'GET' }, 'http://127.0.0.1:8080')).toBe(false);
+  expect(shouldCache({ url: 'http://127.0.0.1:8080/api/info', method: 'GET' }, 'http://127.0.0.1:8080')).toBe(false);
 });
 
 test('old_caches_are_ours_to_delete_others_are_not', () => {

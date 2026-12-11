@@ -14,7 +14,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
 
 createServer(async (req, res) => {
   const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
-  const file = join(root, path.endsWith('/') ? path + 'index.html' : path);
+  const file = join(root, /[\\/]$/.test(path) ? path + 'index.html' : path); // normalize gives '\' on Windows
   if (!file.startsWith(root)) return res.writeHead(403).end();
   try {
     const body = await readFile(file);

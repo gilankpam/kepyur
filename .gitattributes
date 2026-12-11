@@ -1,0 +1,5 @@
+# Line endings that must not follow the checkout's setting (core.autocrlf): shell scripts run in bash (Git Bash,
+# Docker), batch files in cmd, whose goto and labels misbehave with LF.
+*.sh text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf

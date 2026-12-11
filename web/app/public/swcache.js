@@ -1,8 +1,12 @@
 // The service worker's rules (sw.js imports this as served; src/lib/swcache.test.js checks it)
 export const cacheName = (build) => `kepyur-${build}`;
 export const isOurs = (name) => name.startsWith('kepyur-');
-/** Same-origin GETs only: the site's own files. */
-export const shouldCache = (req, origin) => req.method === 'GET' && new URL(req.url).origin === origin;
+/** Same-origin GETs only: the site's own files, never live kepyur-host /api/ endpoints. */
+export const shouldCache = (req, origin) => {
+  if (req.method !== 'GET') return false;
+  const u = new URL(req.url);
+  return u.origin === origin && !u.pathname.startsWith('/api/');
+};
 /** Old builds' caches to drop now: none while another window may still run an old build (it loads its fonts and
  *  OSD font lazily, under names only its own cache has); they go at a later activation with one window or none. */
 export const cachesToDelete = (keys, current, windows) =>

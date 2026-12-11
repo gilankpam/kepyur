@@ -56,9 +56,10 @@ public:
   Radio(const Radio &) = delete;
   Radio &operator=(const Radio &) = delete;
 
-  // fd >= 0: the adapter behind this usbfs fd (Android); fd < 0: the first 8812BU on the bus (desktop).
+  // fd >= 0: the adapter behind this usbfs fd (Android); fd < 0: bus scan (desktop; bus >= 0 and/or non-empty
+  // port pick one of several adapters, port path as "4" or "1.4").
   // Blocking (~5 s chip bring-up). Throws std::exception with a user-presentable message.
-  void open(int fd);
+  void open(int fd, int bus = -1, std::string port = {});
   void close();
   bool is_open() const;
   bool superspeed() const;
@@ -197,6 +198,9 @@ private:
   FrameSink _frames;
   std::unique_ptr<wsdr::Receiver> _rx;
   int _fd = -1;                        // what open() was given, for reopen()
+  int _bus = -1;                       // bus/port of the adapter, for reopen() and status
+  std::string _port;
+  std::string _mac;
   std::mutex _rxm;                     // reopen() against close(): the receiver is not theirs at once
   std::atomic<uint64_t> _reopens{0};
   mutable std::mutex _m;  // mode, pilots, status fields below
