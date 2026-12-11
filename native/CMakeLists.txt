@@ -126,6 +126,13 @@ if(NOT ANDROID)
   target_compile_options(kp_hdz_tests PRIVATE -O2 -Wall -Wextra)
   add_test(NAME hdz COMMAND kp_hdz_tests)
   set_tests_properties(hdz PROPERTIES LABELS kp)
+  # ... and the rules its front end goes by, each by itself on numbers: a symbol's kind, the mode (fpvDROID's)
+  add_executable(kp_hdz_rules_tests tests/hdz_rules_tests.cpp)
+  target_include_directories(kp_hdz_rules_tests PRIVATE tools)
+  target_link_libraries(kp_hdz_rules_tests PRIVATE hdz_dsp)
+  target_compile_options(kp_hdz_rules_tests PRIVATE -O2 -Wall -Wextra)
+  add_test(NAME hdz_rules COMMAND kp_hdz_rules_tests)
+  set_tests_properties(hdz_rules PROPERTIES LABELS kp)
 
   # The other HDZero checks read kepyur-hd's recordings and Python reference (89 GB, not in any repository): they are
   # only there where that directory is
