@@ -361,10 +361,13 @@ void Radio::gain_bank() {
 void Radio::frontend_loop() {
   boost_thread("front end");
   // One core faster than the rest (a phone's X925, the only one with margin for the front end: dsp/hdz/README.md):
-  // the front end stays on it. Cores alike (a Quest 3S): the scheduler's choice. Pinned to one of four there, the
-  // thread stood still for milliseconds whenever that core was given to something else.
+  // the front end stays on it while the phone lets that core run at its full clock (PinRule, cores.h). Cores alike (a
+  // Quest 3S): the scheduler's choice. Pinned to one of four there, the thread stood still for milliseconds whenever
+  // that core was given to something else.
   bool alone = false;
-  const int fastest = fastest_core(&alone);
+  long top_khz = -1;
+  const int fastest = fastest_core(&alone, &top_khz);
+  PinRule rule;
   int core = -2;  // where it is kept: -1 nowhere, -2 not decided yet
   std::shared_ptr<hdz::FrontEnd> fe;  // shared with the batches the equalizer thread still holds
   uint64_t watch = 0;
@@ -449,8 +452,15 @@ void Radio::frontend_loop() {
     const int64_t t = now_ms();
     if (t - t_pin >= 100) {  // Android resets the affinity as often as every second (vivo X200 Pro): check often
       t_pin = t;
-      const int mode = _pin, want = mode > 0 || (mode < 0 && alone) ? fastest : -1;
+      const int mode = _pin;
+      // the clock the core may run at now, read only where the rule goes by it (a file read, ten times a second)
+      const long allowed = mode < 0 && alone && top_khz > 0 ? allowed_khz(fastest) : -1;
+      rule = rule.after(mode, alone, allowed > 0 ? double(allowed) / top_khz : 1);
+      const int want = rule.pinned ? fastest : -1;
       if (want != core) {
+        if (allowed > 0 && (core != -2 || !rule.pinned))
+          KP_LOGI("radio: front end thread %s cpu%d: the core may run at %.2f of its %.2f GHz",
+                  rule.pinned ? "back on" : core == -2 ? "kept off" : "let off", fastest, allowed / 1e6, top_khz / 1e6);
         core = want;
         if (core < 0) any_core(), KP_LOGI("radio: front end thread not pinned");
         else KP_LOGI("radio: front end thread pinned to cpu%d: %s", core, keep_on_core(core) ? "ok" : "not pinned");

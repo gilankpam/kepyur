@@ -213,6 +213,61 @@ static void test_keep_on_core() {
   assert(sched_setaffinity(0, sizeof all, &all) == 0);
 }
 
+// HDZero's front-end thread's pin (PinRule), a look every 0.1 s: on the fastest core while that core may run at its
+// full clock, off it at the first look that finds the clock held back, back on once the clock has been whole for
+// kBackLooks looks in a row; the debug switch forces it either way, and where no core is faster than the others there
+// is no pin. The clocks are a Pixel 8 Pro's cpu8: 2914 MHz at the top, 2850, 2687 and 1885 as heat takes it down.
+static void test_front_end_pin() {
+  const auto share = [](double mhz) { return mhz / 2914; };
+  const auto looks = [](PinRule r, int n, int mode, bool alone, double allowed) {
+    for (int i = 0; i < n; i++) r = r.after(mode, alone, allowed);
+    return r;
+  };
+  const int kBack = PinRule::kBackLooks;
+  // a watch begun on a cool phone: pinned with its first look, and for as long as the clock is whole
+  PinRule r = PinRule().after(-1, true, share(2914));
+  assert(r.pinned);
+  assert(looks(r, 1000, -1, true, share(2914)).pinned);
+  assert(looks(r, 1000, -1, true, share(2850)).pinned);  // a step down the core's table, 2 %: still whole
+  assert(PinRule::kFull > share(2687) && PinRule::kFull <= share(2850));
+  // the clock held back (the runs that lost the picture were at 1885 to 2363): off at that look
+  r = r.after(-1, true, share(1885));
+  assert(!r.pinned);
+  assert(!looks(PinRule().after(-1, true, 1), 1, -1, true, share(2687)).pinned);  // 8 % down is enough
+  // whole again: not before kBackLooks looks in a row
+  assert(!looks(r, kBack - 1, -1, true, share(2914)).pinned);
+  assert(looks(r, kBack, -1, true, share(2914)).pinned);
+  // a clock that comes and goes (a second whole, a look held back) never brings the pin back; nor does it flap
+  PinRule edge = r;
+  int changes = 0;
+  for (int i = 0; i < 3000; i++) {
+    const PinRule next = edge.after(-1, true, i % 11 == 10 ? share(2687) : share(2914));
+    changes += next.pinned != edge.pinned;
+    edge = next;
+  }
+  assert(!edge.pinned && changes == 0);
+  // ... and one that is whole five seconds in six changes the pin once each way in those six
+  edge = r, changes = 0;
+  for (int i = 0; i < 3000; i++) {
+    const PinRule next = edge.after(-1, true, i % 60 >= 50 ? share(2687) : share(2914));
+    changes += next.pinned != edge.pinned;
+    edge = next;
+  }
+  assert(changes >= 98 && changes <= 100);
+  // a watch begun on a warm phone: not pinned until the clock has been whole that long
+  r = PinRule().after(-1, true, share(1885));
+  assert(!r.pinned && !looks(r, kBack - 1, -1, true, 1).pinned && looks(r, kBack, -1, true, 1).pinned);
+  // a clock that cannot be read counts as whole (the caller gives 1), as before there was this rule
+  assert(PinRule().after(-1, true, 1).pinned);
+  // no core faster than the others: never by itself
+  assert(!looks(PinRule(), 100, -1, false, 1).pinned);
+  // forced: always, whatever the clock or the cores; never, likewise; and back to the rule, the first look decides
+  assert(looks(PinRule(), 3, 1, true, share(1885)).pinned && looks(PinRule(), 3, 1, false, share(1885)).pinned);
+  assert(!looks(PinRule(), 3, 0, true, 1).pinned && !looks(looks(PinRule(), 3, 1, true, 1), 1, 0, true, 1).pinned);
+  assert(looks(looks(PinRule(), 3, 0, true, 1), 1, -1, true, 1).pinned);
+  assert(!looks(looks(PinRule(), 3, 1, true, 1), 1, -1, true, share(1885)).pinned);
+}
+
 static void test_gain_control() {
   GainControl g(12, 49.4);
   assert(g.update(150) == 12 && g.update(86) == 12 && g.update(259) == 12);  // in range: nothing
@@ -290,6 +345,7 @@ int main() {
   test_evm_bars();
   test_hdz_channels();
   test_keep_on_core();
+  test_front_end_pin();
   std::puts("radio_unit: ok");
   return 0;
 }
