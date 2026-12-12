@@ -623,7 +623,7 @@ void Radio::decode_hdz_loop() {
       // Renderers may copy the whole buffer on a resize, even for the first strip.
       // (and a VTX that changed mode: the picture before is of another size)
       const bool first = watch != rendered_watch || mode != rendered_mode;
-      if (first) std::fill(rgbx.begin(), rgbx.end(), 0), hidden = hdz::HideState();  // (nothing before to keep)
+      if (first) std::fill(rgbx.begin(), rgbx.end(), 0), hidden.clear();  // (nothing before to keep)
       out = rgbx.data() + size_t(row0) * 8 * mode->w * 4;
       hide = hidden.from(*mode, row0);
       next_row = 0, end_row = row1 - row0;
