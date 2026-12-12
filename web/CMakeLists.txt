@@ -26,7 +26,7 @@ target_compile_options(kepyur_dsp PRIVATE -O3 -ffast-math)
 add_library(kepyur_hdz STATIC ${ROOT}/native/dsp/hdz/tables.cpp ${ROOT}/native/dsp/hdz/blocks.cpp
   ${ROOT}/native/dsp/hdz/resample.cpp ${ROOT}/native/dsp/hdz/fft.cpp ${ROOT}/native/dsp/hdz/frontend.cpp
   ${ROOT}/native/dsp/hdz/datalink.cpp ${ROOT}/native/dsp/hdz/hdz.cpp ${ROOT}/native/dsp/hdz/select.cpp
-  ${ROOT}/native/dsp/hdz/channel.cpp ${ROOT}/native/dsp/hdz/prefix.cpp)
+  ${ROOT}/native/dsp/hdz/channel.cpp ${ROOT}/native/dsp/hdz/prefix.cpp ${ROOT}/native/dsp/hdz/doubt.cpp)
 target_include_directories(kepyur_hdz PUBLIC ${ROOT}/native/dsp/hdz)
 target_link_libraries(kepyur_hdz PUBLIC kepyur_dsp)
 target_compile_options(kepyur_hdz PRIVATE -O3 -ffast-math)

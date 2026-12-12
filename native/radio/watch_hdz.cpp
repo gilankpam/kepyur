@@ -413,6 +413,7 @@ void Radio::frontend_loop() {
       cpu_prev = cpu;
       if (!fe || blk.watch != watch) {
         fe = std::make_shared<hdz::FrontEnd>(blk.shift, kAvgCycles, blk.y_b.empty() ? 1 : 2, blk.band);
+        fe->set_doubt(true);  // the cells' doubts, for hiding blocks received badly (the decode thread's HideState)
         watch = blk.watch;
       }
       std::vector<hdz::EqIn> syms;
@@ -571,8 +572,14 @@ void Radio::decode_hdz_loop() {
   const hdz::Mode *mode = nullptr, *rendered_mode = nullptr;
   uint8_t *out = nullptr;  // where the rows in hand go: their first line in rgbx (set with `mode` before the helper is told)
   uint64_t rendered_watch = 0;
+  // Blocks received badly keep the picture before for a frame or two instead of flashing (dsp/hdz/blocks.h Hide; on
+  // as in fpvDROID, where it costs 3 to 7 % of the decode). shortcut: always on, no setting; add one if a device is
+  // short of that.
+  hdz::HideState hidden;
+  hdz::Hide hide{};  // the rows in hand's (set with `mode`)
   const auto rows = [&](const std::vector<uint8_t> &cells) {
-    for (int r; (r = next_row.fetch_add(1)) < end_row;) hdz::decode_rows(*mode, cells.data(), cells.size(), out, r, r + 1);
+    for (int r; (r = next_row.fetch_add(1)) < end_row;)
+      hdz::decode_rows(*mode, cells.data(), cells.size(), out, r, r + 1, nullptr, &hide);
   };
   std::thread helper([&] {
     boost_thread("decode helper");
@@ -616,8 +623,9 @@ void Radio::decode_hdz_loop() {
       // Renderers may copy the whole buffer on a resize, even for the first strip.
       // (and a VTX that changed mode: the picture before is of another size)
       const bool first = watch != rendered_watch || mode != rendered_mode;
-      if (first) std::fill(rgbx.begin(), rgbx.end(), 0);
+      if (first) std::fill(rgbx.begin(), rgbx.end(), 0), hidden = hdz::HideState();  // (nothing before to keep)
       out = rgbx.data() + size_t(row0) * 8 * mode->w * 4;
+      hide = hidden.from(*mode, row0);
       next_row = 0, end_row = row1 - row0;
       if (row1 - row0 > kHdzStripRows) {  // (a strip of that size is a ninth of the work: not worth waking the helper for)
         {

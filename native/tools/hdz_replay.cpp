@@ -3,8 +3,9 @@
 // kepyur: without the OSD drawn into the frames (--osd-font: fpvDROID's radio), with --bits back (the Python checks).
 //
 //   hdz_replay REC.cs16 [--offset HZ] [--start S] [--seconds S] [--snr DB] [--avg N] [--chunk PAIRS] [--osd] [--frames]
-//                       [--bits OUT] [--b REC_b.cs16 [--select]] [--band 27|17]
+//                       [--bits OUT] [--b REC_b.cs16 [--select]] [--band 27|17] [--hide LEVELS]
 //   hdz_replay REC.cs16 --bench [--offset HZ] [--start S] [--seconds S] [--avg N] [--chunk PAIRS] [--b REC_b.cs16]
+//                       [--hide LEVELS]
 //
 // --offset HZ: where the channel is from the recording's centre (an app recording's .json has it as shift_hz).
 // --band: the VTX's band, 27 (MS/s: every mode but one) or 17 (the narrow band's 540p60); by default the one the
@@ -25,6 +26,8 @@
 // --b: the second antenna, both decoded together (Diversity Combine); --select: one at a time instead (Best:
 // AntennaSelect in front of the one-antenna decoder, as the radio runs it, a decision per chunk of 4096 pairs).
 // --bench: the recording loaded into memory and decoded three times; the best speed and the time per stage.
+// --hide LEVELS: blocks received badly keep the frame before's pixels, as the app has them (dsp/hdz/blocks.h Hide): those
+// whose wrong bits are expected to change them by more than LEVELS (RMS; default 64, the app's); 0: every block shown.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -56,6 +59,7 @@ struct Args {
   std::optional<hdz::Band> band;  // --band; none: as the recording shows
   size_t chunk = 65536;
   bool frames = false, bench = false, osd = false, select = false;
+  float hide = hdz::kHideLimit;  // --hide, levels (blocks.h Hide::limit); 0: none hidden
 };
 
 void print_status(const hdz::Status &s, double speed, FILE *to) {
@@ -102,7 +106,7 @@ int replay(const Args &a) {
   hdz::AntennaSelect sel;
   uint64_t on_b = 0, chunks = 0;
   const hdz::Band band = band_of_recording(a);
-  hdz::Decoder dec({a.offset, a.avg, ants, band});
+  hdz::Decoder dec({a.offset, a.avg, ants, band, a.hide});
   hdz::AntennaPrep prep;
   // kepyur: --bits OUT, the front end alone: every frame's picture cells (its mode's stream(), the rest 0) to OUT
   hdz::FrontEnd fe(a.offset, a.avg, ants, band);
@@ -213,7 +217,7 @@ int bench(const Args &a) {
   hdz::Profile prof;
   hdz::Status st{};
   for (int run = 0; run < 3; run++) {
-    hdz::Decoder dec({a.offset, a.avg, a.b ? 2 : 1, band_of_recording(a)});
+    hdz::Decoder dec({a.offset, a.avg, a.b ? 2 : 1, band_of_recording(a), a.hide});
     uint64_t sink = 0;
     const hdz::Decoder::FrameFn on_frame = [&](const uint8_t *rgbx, const hdz::Mode &) { sink += rgbx[0]; };
     const auto t0 = std::chrono::steady_clock::now();
@@ -252,6 +256,7 @@ int main(int argc, char **argv) {
         else if (msps == hdz::msps(hdz::Band::Narrow)) a.band = hdz::Band::Narrow;
         else die("--band: 27 or 17, not ", argv[i]);
       }
+      else if (more && !std::strcmp(argv[i], "--hide")) a.hide = float(std::max(0.0, std::atof(argv[++i])));
       else if (more && !std::strcmp(argv[i], "--chunk")) a.chunk = size_t(std::max(1L, std::atol(argv[++i])));
       else if (more && !std::strcmp(argv[i], "--bits")) a.bits = argv[++i];
       else if (!std::strcmp(argv[i], "--frames")) a.frames = true;
@@ -263,5 +268,5 @@ int main(int argc, char **argv) {
     return a.bench ? bench(a) : replay(a);
   }
   die("usage: hdz_replay REC.cs16 [--b REC_b.cs16 [--select]] [--offset HZ] [--start S] [--seconds S] [--snr DB] [--avg N] "
-      "[--chunk PAIRS] [--osd] [--frames | --bits OUT] [--bench] [--band 27|17]");
+      "[--chunk PAIRS] [--osd] [--frames | --bits OUT] [--bench] [--band 27|17] [--hide LEVELS]");
 }
