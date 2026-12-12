@@ -1,8 +1,9 @@
 // kp_hdz_tests: HDZero, kepyur's decoder (dsp/hdz), on the synthetic transmitter (tools/hdz_tx.h) (ctest: "hdz.*").
 // kepyur checks its decoder on recordings of a real VTX that are not public; these check what fpvDROID adds around
 // it: that the transmitter the other tests, kp_gen --hdz and kp_sim rely on is one the decoder takes (its carriers,
-// its picture), and the decoder on it as the radio runs it: one antenna, two combined, the better of two; in each
-// of the VTX modes it takes (mode.h), and a VTX that changes mode; and the VTX's status byte for its mode.
+// its picture), and the decoder on it as the radio runs it: one antenna, two combined, the better of two, each with
+// the adapter's own offset on the samples; in each of the VTX modes it takes (mode.h), and a VTX that changes mode;
+// and the VTX's status byte for its mode.
 //
 //   kp_hdz_tests              every case; exits 1 if any fails
 //   kp_hdz_tests -v           ... with each run's numbers
@@ -564,6 +565,36 @@ static void the_better_antenna() {
   CHECK(keep.worst >= 0.999);
 }
 
+// The adapter's own offset (its LO leak: about 10 LSB on path A and 6 on B in the phone's recordings; here twice that
+// or more, (21, -13) and (-17, 12)) sits at the samples' centre, which the radio tunes to the 5 MHz grid: 1 MHz from
+// R4's carrier it falls on data carriers, on R2 in the signal's empty centre, where the front end reads the noise (a
+// VTX is a little off its channel, 70 to 90 kHz in the phone's recordings: there the offset is 3 carriers from the
+// centre). The resampler takes it out of whatever it is given (resample.h; Best's selector each antenna's own before
+// it, select.h), so on every use of the antennas the frames, their error and the antennas' signal over noise are those
+// of the signal without it.
+static void the_adapters_offset() {
+  for (const double channel_hz : {1e6, 0.0}) {
+    for (const Ants ants : {Ants::A, Ants::Combine, Ants::Best}) {
+      hdztx::Options o;
+      o.offset_hz = channel_hz + 70e3;
+      o.snr_db = 30;
+      o.b_gain = 0.8;
+      const Run clean = decode(o, 0.3, ants, channel_hz);
+      o.leak_a = {21, -13}, o.leak_b = {-17, 12};
+      const Run leak = decode(o, 0.3, ants, channel_hz);
+      const std::string what = std::string(channel_hz ? "R4" : "R2") +
+                               (ants == Ants::A ? ", one antenna" : ants == Ants::Combine ? ", combined" : ", best");
+      show((what + ", no offset").c_str(), clean);
+      show((what + ", the adapter's offset").c_str(), leak);
+      CHECK(leak.frames >= clean.frames - 1);
+      CHECK(leak.worst >= 0.999);
+      CHECK(std::fabs(leak.st.evm_db - clean.st.evm_db) < 0.5);
+      CHECK(std::fabs(leak.st.ant_snr_db[0] - clean.st.ant_snr_db[0]) < 1);
+      CHECK(ants != Ants::Combine || std::fabs(leak.st.ant_snr_db[1] - clean.st.ant_snr_db[1]) < 1);
+    }
+  }
+}
+
 // A clean signal in 540p90 crop: after the lock and the frames that settle the mode, every frame comes, 90 a second,
 // cell for cell as sent, its last units from the next frame's first symbols.
 static void a_clean_540p90_signal() {
@@ -896,6 +927,7 @@ static const TestCase kCases[] = {
     KP_CASE(two_antennas_combined_through_fades),
     KP_CASE(the_adapters_dc_notch),
     KP_CASE(the_better_antenna),
+    KP_CASE(the_adapters_offset),
 };
 
 // kepyur: --write FILE WHAT, a made-up VTX for the radio's checks (check_sim.py modes), 2 MHz under the samples'

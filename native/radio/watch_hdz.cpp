@@ -195,8 +195,7 @@ void Radio::watch_hdz(Bank &b) {
       best = _div_req == Diversity::Best && _paths >= 2;
     }
     if (asked && !two && !best) KP_LOGW("radio: one antenna (the adapter has one path)");
-    if (two) _rs->remove_dc();  // the offset of both antennas is taken out (resample.h); B's side: resample_b_loop
-    // (Best: the selector takes each antenna's own offset out before the one resampler)
+    // (the resampler takes the adapter's offset out, each antenna's; Best's selector also takes each one's own out)
     _two = two;
     _best = best;
     _sel = hdz::AntennaSelect();
@@ -299,7 +298,6 @@ void Radio::resample_b_loop() {
     const auto t0 = Clock::now();
     if (!rs || blk.watch != watch) {
       rs = std::make_unique<hdz::Resampler>(blk.shift, blk.band);
-      rs->remove_dc();
       prep = hdz::AntennaPrep();
       watch = blk.watch;
     }

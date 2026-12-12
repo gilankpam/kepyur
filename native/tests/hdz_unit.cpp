@@ -86,9 +86,8 @@ std::vector<int16_t> tone(double hz, size_t pairs) {
   return iq;
 }
 
-std::vector<cf> resample(const std::vector<int16_t> &iq, size_t chunk, bool dc = false) {
+std::vector<cf> resample(const std::vector<int16_t> &iq, size_t chunk) {
   hdz::Resampler r(OFFSET);
-  if (dc) r.remove_dc();
   const size_t pairs = iq.size() / 2;
   std::vector<cf> out(pairs * 27 / 40 + 2 + pairs / chunk * 2);
   size_t n = 0;
@@ -141,19 +140,18 @@ void resampler() {
     assert(part.size() == whole.size());
     for (size_t n = 0; n < whole.size(); n++) assert(std::abs(part[n] - whole[n]) <= 1e-6f);
   }
-  // remove_dc: antenna B's offset (file units, 2026-11-24) under the tone is gone once blocks have been seen, the
-  // tone is left as it was, and chunking changes nothing
+  // the adapter's offset: antenna B's (file units, 2026-11-24) under the tone is gone once blocks have been seen (the
+  // resampler always takes it out), the tone is left as it was, and chunking changes nothing
   auto off = iq;
   for (size_t i = 0; i < off.size(); i += 2) off[i] = int16_t(off[i] - 269), off[i + 1] = int16_t(off[i + 1] - 204);
-  const auto clean = resample(off, off.size(), true);
+  const auto clean = resample(off, off.size());
   assert(clean.size() == whole.size());
-  float worst = 0, left = 0;
-  const auto with = resample(off, off.size());
-  for (size_t n = 65536; n < whole.size(); n++) worst = std::max(worst, std::abs(clean[n] - whole[n])), left = std::max(left, std::abs(with[n] - whole[n]));
-  std::printf("resampler: offset of %.4f left in the output, with remove_dc %.5f\n", left, worst);
-  assert(left > 0.009f && worst < 0.0005f);
+  float worst = 0;
+  for (size_t n = 65536; n < whole.size(); n++) worst = std::max(worst, std::abs(clean[n] - whole[n]));
+  std::printf("resampler: offset of 269/204 left in the output as %.5f\n", worst);
+  assert(worst < 0.0005f);
   for (size_t chunk : {size_t(1), size_t(1000), size_t(65536)}) {
-    const auto part = resample(off, chunk, true);
+    const auto part = resample(off, chunk);
     assert(part.size() == clean.size());
     for (size_t n = 0; n < clean.size(); n++) assert(std::abs(part[n] - clean[n]) <= 1e-6f);
   }

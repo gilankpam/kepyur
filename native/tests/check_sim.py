@@ -185,7 +185,9 @@ def hdzero(sim):
         check(len(st.get('ant_snr_db', [])) == 2 and st['ant_snr_db'][1] > st['ant_snr_db'][0] and st.get('resample_b') == 0,
               'best: signal %s dB, B the stronger, B\'s resampler idle' % st.get('ant_snr_db'), st)
         st, _, _ = run(sim, two + '.cs16', ['--watch', '5695', '--kind', 'hdz', '--antennas', '1'], 8, KP_SIM_CENTRE='5695e6')
-        check(st.get('antennas') == 1 and st['video']['frames'] < 60,
+        # (antenna A alone: since fpvDROID d3dee77 the adapter's offset, which sat in R2's empty centre, is taken out
+        # with one antenna too, and A alone decodes this take; it got under 60 frames before)
+        check(st.get('antennas') == 1 and st['video']['frames'] >= 300,
               'the same with one antenna: %d frames' % st['video']['frames'], st)
         check(len(st.get('ant_snr_db', [])) == 1, 'one antenna: signal %s dB' % st.get('ant_snr_db'), st)
     else:
