@@ -4,8 +4,9 @@
 //
 //   hdz_replay REC.cs16 [--offset HZ] [--start S] [--seconds S] [--snr DB] [--avg N] [--chunk PAIRS] [--osd] [--frames]
 //                       [--bits OUT] [--b REC_b.cs16 [--select]] [--band 27|17] [--hide LEVELS]
+//                       [--resampler float|half]
 //   hdz_replay REC.cs16 --bench [--offset HZ] [--start S] [--seconds S] [--avg N] [--chunk PAIRS] [--b REC_b.cs16]
-//                       [--hide LEVELS] [--hide-colour LEVELS]
+//                       [--hide LEVELS] [--hide-colour LEVELS] [--resampler float|half]
 //
 // --offset HZ: where the channel is from the recording's centre (an app recording's .json has it as shift_hz).
 // --band: the VTX's band, 27 (MS/s: every mode but one) or 17 (the narrow band's 540p60); by default the one the
@@ -29,6 +30,8 @@
 // --hide LEVELS: blocks received badly are shown as they were before, as the app has them (dsp/hdz/blocks.h Hide): those
 // whose wrong bits are expected to change them by more than LEVELS (RMS; default 64, the app's); 0: every block shown.
 // --hide-colour LEVELS: the same limit for a colour block by itself (default 20, the app's).
+// --resampler: the resampler's arithmetic (dsp/hdz/resample.h); by default the machine's: half (16-bit floats) on a
+// phone, float elsewhere. half gives the same numbers on every machine, so a PC shows a phone's.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -260,6 +263,11 @@ int main(int argc, char **argv) {
       }
       else if (more && !std::strcmp(argv[i], "--hide")) a.hide = float(std::max(0.0, std::atof(argv[++i])));
       else if (more && !std::strcmp(argv[i], "--hide-colour")) a.hide_colour = float(std::max(0.0, std::atof(argv[++i])));
+      else if (more && !std::strcmp(argv[i], "--resampler")) {
+        const bool half = !std::strcmp(argv[++i], "half");
+        if (!half && std::strcmp(argv[i], "float")) die("--resampler: float or half, not ", argv[i]);
+        hdz::Resampler::set_default(half ? hdz::Resampler::Arithmetic::Half : hdz::Resampler::Arithmetic::Float);
+      }
       else if (more && !std::strcmp(argv[i], "--chunk")) a.chunk = size_t(std::max(1L, std::atol(argv[++i])));
       else if (more && !std::strcmp(argv[i], "--bits")) a.bits = argv[++i];
       else if (!std::strcmp(argv[i], "--frames")) a.frames = true;
@@ -271,5 +279,6 @@ int main(int argc, char **argv) {
     return a.bench ? bench(a) : replay(a);
   }
   die("usage: hdz_replay REC.cs16 [--b REC_b.cs16 [--select]] [--offset HZ] [--start S] [--seconds S] [--snr DB] [--avg N] "
-      "[--chunk PAIRS] [--osd] [--frames | --bits OUT] [--bench] [--band 27|17] [--hide LEVELS] [--hide-colour LEVELS]");
+      "[--chunk PAIRS] [--osd] [--frames | --bits OUT] [--bench] [--band 27|17] [--hide LEVELS] "
+      "[--hide-colour LEVELS] [--resampler float|half]");
 }
