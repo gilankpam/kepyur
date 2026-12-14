@@ -23,6 +23,7 @@
 
 #include "combine.h"
 #include "blind_spot_repair.h"
+#include "analog_gain.h"
 #include "rules.h"
 #include "spectrum.h"
 #include "video.h"
@@ -80,11 +81,12 @@ public:
   void set_watch_rate(int rate_sel);
 #if KP_HDZ
 #endif
-  // Gain from the next tune on. >= kGainAuto (the default): each system's own way, analog a fixed gain that
-  // goes down while the stream is clipped (rules.h AnalogGain), HDZero following the signal level from
-  // kGainStart (rules.h GainControl); the chip's AGC steps upset both. 0 .. 49: fixed, dB, both systems.
-  // < 0: the chip's AGC for both (debug).
-  static constexpr double kGainAuto = 999, kGainStart = 12;
+  // Gain from the next tune on. >= kGainAuto (the default): each system's own way, analog one of three rungs, 30 dB
+  // for a weak signal, 15 or 0 for one that would reach the receiver's ceiling (analog_gain.h AnalogGain, fpvDROID's;
+  // a scan and the stream test at kGainScan), HDZero following the signal level from kGainStart (rules.h
+  // GainControl); the chip's AGC steps upset both. 0 .. 49: fixed, dB, both systems. < 0: the chip's AGC for both
+  // (debug).
+  static constexpr double kGainAuto = 999, kGainStart = 12, kGainScan = 15;
   void set_gain(double db);
   // Analog: the comb filter (PictureOpts::comb: one 3-line comb over whole lines, NTSC and PAL), taken at the next
   // watch(): fine detail kept, no rainbow fringes on it or on OSD text, for more decode CPU. Off by default.
@@ -162,6 +164,7 @@ private:
     uint64_t seq;
     uint32_t gen;
     double fs, centre_hz, shift_hz;
+    double gain_db;       // the gain the chip took it at (wifi-sdr's stamp, BankMeta::gain_db; < 0: not known)
     Clock::time_point t;  // when it arrived
   };
   struct ScanStep {
@@ -172,7 +175,8 @@ private:
 
   // ---- shared (radio.cpp) ----
   void dsp_loop();
-  void on_bank(const uint8_t *b, size_t n, uint64_t seq, uint32_t gen, double fs, double centre, double shift);
+  void on_bank(const uint8_t *b, size_t n, uint64_t seq, uint32_t gen, double fs, double centre, double shift,
+               double gain_db);
   void tune(double hz, int rate_sel, Kind kind);
   void handle_scan(Bank &b);
   ScanStep scan_next();  // the step in hand, done capturing; starts the retune to the one after it
@@ -250,7 +254,10 @@ private:
   uint64_t _epoch_seen = ~0ull;
   uint32_t _gen_seen = ~0u;  // the stream the watch last had a bank of (~0: none, a reopen sets it so)
   GainControl _agc;          // HDZero's gain follower (here: tune() reads it)
-  AnalogGain _again;         // an analog watch's gain on Auto (tune() reads it too)
+  AnalogGain _again;         // an analog watch's gain on Auto (tune() reads its pick too) ...
+  LevelReading _level;       // ... the watched stream's size, as its banks give it
+  double _again_hz = 0;      // the carrier those are of
+  bool _again_held = false;  // held at the top rung: 40 MS/s with the carrier off the stream's centre
   BlindSpotRepair _repair;   // analog: the adapter's DC filter undone, ahead of the combiner (DSP thread)
   // scan
   std::vector<ScanStep> _plan;
@@ -285,7 +292,7 @@ private:
   void on_frame(const Frame &f);
   bool watch_fault(double hz);
   void measure_snr(const std::vector<cf> &iq, double fs);
-  void watch_gain_analog();  // DSP thread: Auto gain, from the bank just unpacked
+  void watch_gain_analog(const Bank &b);  // DSP thread: Auto gain, from the bank just unpacked
   void scan_analog(Bank &b);
   void scan_analog_done();
   void unpack(const Bank &b, std::vector<cf> &out, std::vector<cf> *out_b = nullptr);

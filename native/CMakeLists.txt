@@ -29,7 +29,7 @@ target_compile_options(hdz_dsp PRIVATE -Wall -Wextra)
 
 # ---- radio ----
 set(KEPYUR_RADIO_SOURCES radio/radio.cpp radio/watch_analog.cpp radio/watch_hdz.cpp radio/rules.cpp radio/cores.cpp
-    radio/blind_spot_repair.cpp)
+    radio/analog_gain.cpp radio/blind_spot_repair.cpp)
 if(KEPYUR_RADIO)
   if(ANDROID)
     include(cmake/libusb_android.cmake)  # libusb from source + a pkg-config file devourer can find
@@ -103,7 +103,7 @@ if(NOT ANDROID)
   add_test(NAME dc COMMAND kp_dc_tests)
   set_tests_properties(dc PROPERTIES LABELS kp)
   # the radio's rules (no hardware): the list of pilots, what is watched after a scan, USB faults, gain
-  add_executable(kp_radio_unit tests/radio_unit.cpp radio/rules.cpp radio/cores.cpp)
+  add_executable(kp_radio_unit tests/radio_unit.cpp radio/rules.cpp radio/cores.cpp radio/analog_gain.cpp)
   target_include_directories(kp_radio_unit PRIVATE radio)
   target_compile_options(kp_radio_unit PRIVATE -O1 -g -Wall -Wextra)
   add_test(NAME radio_unit COMMAND kp_radio_unit)

@@ -28,7 +28,7 @@ void Radio::reset_analog() {
 // has missed (at 40 a phone drawing by GPU was late 50 times a minute, 2026-12-03). 40 MS/s is the debug rate
 // (set_watch_rate), with its fallback to 20 (watch_fault). Both on a 40 MHz channel: at 20 MHz width the OFDM
 // CCA/AGC froze the LA in 120-sample runs (wifi-sdr RxSettings::wide). At 20 MS/s wifi-sdr gives the stream the
-// chip's 20 MHz receive filter, but only at a fixed gain (Auto is one: rules.h AnalogGain); with the chip's own
+// chip's 20 MHz receive filter, but only at a fixed gain (Auto is one: analog_gain.h AnalogGain); with the chip's own
 // gain control (set_gain < 0) it has the 40 MHz one, and what lies 10 to 20 MHz from the centre folds into the
 // stream (found by fpvDROID, 2026-12-08: 2 dB on a weak signal; wifi-sdr #39). Until 2026-12-09 every 20 MS/s
 // watch had the 40 MHz filter, whatever these comments said.
@@ -37,7 +37,11 @@ int Radio::begin_watch_analog() {
   _snr_t_ms = 0;
   std::lock_guard<std::mutex> l(_m);
   _watch_comb = _comb;  // a decoder rebuilt later in this watch (fallback, shift) keeps it
-  _again.watch_started(_watch_hz);
+  // Another carrier than the last one watched: the top rung again, nothing known of its level. The same one: the
+  // rung it had; the reading starts over with the new stream.
+  if (std::fabs(_watch_hz - _again_hz) > 1e6) _again = AnalogGain(), _again_hz = _watch_hz, _again_held = false;
+  _again.forget();
+  _level.restart();
   for (auto &v : _lat) v = 0;
   _snr_db = -1;
   _vstats = {}, _fps = 0;  // the last channel's lock until the new decoder's first second: not this one's
@@ -94,22 +98,45 @@ bool Radio::watch_fault(double hz) {
   return true;
 }
 
-// Auto gain (rules.h AnalogGain): the watched stream read for clipping, both antennas when both are in use (they
-// share the gain). A change goes to the receiver as the gain alone, which the stream applies while it runs.
-void Radio::watch_gain_analog() {
+// Auto gain (analog_gain.h AnalogGain, fpvDROID's GainControl::watch as kepyur has it): the watched stream's size,
+// both antennas when both are in use (they share the gain; the stronger decides), from the banks the chip took at
+// the pick alone (its stamp: a bank taken while a change was under way is not read). At 40 MS/s with the carrier
+// 4.5 MHz or more off the stream's centre the pick is held at the top rung, where the limiter's harm to the colour is
+// small. A change goes to the receiver as the gain alone, which the stream applies while it runs.
+void Radio::watch_gain_analog(const Bank &b) {
   {
     std::lock_guard<std::mutex> l(_m);
     if (_gain_db < kGainAuto || _gain_max <= 0) return;  // by hand, the chip's own, or no gain range (the simulator)
   }
   const int64_t t = now_ms();
-  bool changed = _again.watch(_iq.data(), _iq.size(), t);
-  if (!changed && _combiner) changed = _again.watch(_iq_b.data(), _iq_b.size(), t);
+  const bool held = b.fs >= 40e6 && std::fabs(b.shift_hz) >= 4.5e6;
+  bool changed = false;
+  float size = 0;
+  if (held != _again_held) _again_held = held, _again.forget(), _level.restart();
+  if (held) {
+    changed = _again.to_top();
+  } else if (b.gain_db >= 0 && std::fabs(b.gain_db - _again.db()) < 1) {  // (the stamp is on 0.95 dB steps)
+    LevelReading::Looked la, lb;
+    LevelReading::look(_iq.data(), _iq.size(), la);
+    if (_combiner) LevelReading::look(_iq_b.data(), _iq_b.size(), lb);
+    _level.add(la, _combiner ? &lb : nullptr, t);
+    // the glance: a collapse of the stream answered without waiting for the reading to end
+    if (const std::optional<float> g = _level.glance(t); g && _again.glanced(*g, t)) {
+      changed = true, size = *g;
+    } else if (const std::optional<LevelReading::Reading> r = _level.reading(t)) {
+      changed = _again.read(r->size, r->len, t), size = r->size;
+    }
+  }
   if (!changed) return;
+  _again.forget();
+  _level.restart();
   wsdr::RxSettings s = _rx->settings();
-  s.gain_db = _again.gain();
+  const double was = s.gain_db;
+  s.gain_db = _again.db();
   _rx->set(s);
-  KP_LOGI("radio: gain to %.0f dB: the stream %s (shape %+.3f off round, size %.0f counts)", s.gain_db,
-          s.gain_db < AnalogGain::kHigh ? "is clipped" : "has room again", _again.shape(), _again.size());
+  KP_LOGI("radio: gain %.0f -> %.0f dB: %s (size %.0f counts rms)", was, s.gain_db,
+          held ? "held at the top at 40 MS/s off centre" : s.gain_db > was ? "the stream is weak" : "at the ceiling",
+          size);
   std::lock_guard<std::mutex> l(_m);
   _gain_now = s.gain_db;
 }
@@ -169,7 +196,7 @@ void Radio::watch_analog(Bank &b) {
   }
   _gen_seen = b.gen;
   unpack(b, _iq, _combiner ? &_iq_b : nullptr);
-  watch_gain_analog();
+  watch_gain_analog(b);
   // Debug recording: the watched IQ as int16 (LA value << 4, as wsdr_probe writes .cs16), whole banks, each
   // antenna as it came (B not delayed: kp_replay --b lines it up itself).
   if (const size_t ns = record_begin(b, _iq.size(), _combiner != nullptr)) {
@@ -191,6 +218,9 @@ void Radio::watch_analog(Bank &b) {
       std::lock_guard<std::mutex> l(_m);
       gain = _gain_now;
     }
+    // the gain this bank was taken at where the chip's stamp says another (a change in flight; within 1 dB it is the
+    // one asked, on the chip's 0.95 dB steps: fpvDROID's StampedGain)
+    if (b.gain_db >= 0 && std::fabs(b.gain_db - gain) >= 1) gain = std::round(b.gain_db);
     _repair.bank({b.fs, b.shift_hz, gain}, now_ms(), _iq, _combiner ? &_iq_b : nullptr);
   }
   if (_combiner) {

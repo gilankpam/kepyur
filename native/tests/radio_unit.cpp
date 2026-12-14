@@ -7,6 +7,7 @@
 #include <complex>
 #include <cstdio>
 
+#include "analog_gain.h"
 #include "cores.h"
 #include "rules.h"
 
@@ -300,30 +301,61 @@ static std::vector<std::complex<float>> carrier(float size, float limit) {
   return v;
 }
 
+// An analog watch's Auto gain (analog_gain.h, fpvDROID's rule) as watch_gain_analog drives it: banks every 5 ms of a
+// carrier whose size at the top rung is `top` counts rms (15 dB less a rung down), less the DC line the chip adds,
+// the stream held by the receiver's limiter at 1300. Starts at 30 dB; a strong signal goes down a rung after a second
+// at the ceiling; a collapse takes it back up on a glance, two rungs from the bottom; a step down undone soon doubles
+// the next wait.
 static void test_analog_gain() {
   AnalogGain g;
-  g.watch_started(5769e6);
+  LevelReading level;
   int64_t t = 0;
-  // fed in banks 5 ms apart until the gain changes or `ms` have gone by
-  const auto feed = [&](const std::vector<std::complex<float>> &v, int64_t ms) {
-    for (const int64_t end = t + ms; t < end; t += 5)
-      if (g.watch(v.data(), v.size(), t)) return true;
+  // fed until the gain changes or `ms` have gone by; true: it changed
+  const auto feed = [&](float top, int64_t ms) {
+    for (const int64_t end = t + ms; t < end; t += 5) {
+      const float size = std::min(top * std::pow(10.f, float(g.db() - AnalogGain::kTop) / 20), 1300.f);
+      std::vector<std::complex<float>> v = carrier(size, 1e9f);
+      for (auto &x : v) x += std::complex<float>(10, -7);  // the chip's DC line: left out of the size
+      LevelReading::Looked la;
+      LevelReading::look(v.data(), v.size(), la);
+      level.add(la, nullptr, t);
+      bool changed = false;
+      if (const auto gl = level.glance(t); gl && g.glanced(*gl, t)) changed = true;
+      else if (const auto r = level.reading(t)) changed = g.read(r->size, r->len, t);
+      if (changed) {
+        g.forget();
+        level.restart();
+        return true;
+      }
+    }
     return false;
   };
-  const auto round = carrier(600, 1e9f), cut = carrier(900, 500), small = carrier(20, 1e9f);
-  assert(g.gain() == AnalogGain::kHigh);
-  assert(!feed(round, 1000) && g.gain() == AnalogGain::kHigh);  // a strong round carrier is not a clipped one
-  const int64_t t0 = t;
-  assert(feed(cut, 1000) && g.gain() == AnalogGain::kLow);       // clipped: down ...
-  assert(t - t0 <= 2 * AnalogGain::kWindowMs + 10);              // ... within two readings
-  assert(!feed(round, 1000));  // at the low gain the stream is still large: 5.6 times larger again at kHigh
-  const int64_t t1 = t;
-  assert(feed(small, 2000) && g.gain() == AnalogGain::kHigh);    // the transmitter moved away: back up ...
-  assert(t - t1 <= AnalogGain::kSettleMs + AnalogGain::kUpMs + 2 * AnalogGain::kWindowMs);  // ... in half a second
-  g.watch_started(5769.5e6);  // the same carrier keeps what is known
-  assert(feed(cut, 1000) && g.gain() == AnalogGain::kLow);
-  g.watch_started(5800e6);    // another starts high
-  assert(g.gain() == AnalogGain::kHigh);
+  assert(g.db() == AnalogGain::kTop);
+  assert(!feed(20, 3000) && g.db() == AnalogGain::kTop);  // weak: stays at the top
+  assert(!feed(500, 3000));                               // strong but under the ceiling: stays
+  int64_t t0 = t;
+  assert(feed(5000, 3000) && g.db() == AnalogGain::kMid);  // at the ceiling: down a rung ...
+  assert(t - t0 >= AnalogGain::kDownMs && t - t0 <= AnalogGain::kDownMs + 2 * LevelReading::kWindowMs + 10);
+  t0 = t;
+  assert(feed(5000, 3000) && g.db() == AnalogGain::kLow);  // ... and the next after its own second
+  t0 = t;
+  assert(feed(20, 1000) && g.db() == AnalogGain::kTop);    // a collapse (behind a wall): two rungs up ...
+  assert(t - t0 <= 2 * LevelReading::kGlanceMs + 5);       // ... within a glance or two
+  // that step up undid a step down within kBounceMs: the next wait down is twice as long
+  t0 = t;
+  assert(feed(5000, 5000) && g.db() == AnalogGain::kMid && t - t0 >= 2 * AnalogGain::kDownMs);
+  // the size read is the carrier's alone, the DC line out (from the second reading on)
+  LevelReading lr;
+  std::vector<std::complex<float>> v = carrier(100, 1e9f);
+  for (auto &x : v) x += std::complex<float>(30, 30);
+  std::optional<LevelReading::Reading> r;
+  for (int64_t tt = 0; tt <= 3 * LevelReading::kWindowMs; tt += 5) {
+    LevelReading::Looked la;
+    LevelReading::look(v.data(), v.size(), la);
+    lr.add(la, nullptr, tt);
+    if (auto x = lr.reading(tt)) r = x;
+  }
+  assert(r && std::fabs(r->size - 100) < 2);
 }
 
 int main() {
