@@ -78,8 +78,10 @@ int snr_bars(float snr_db);
 
 // The gain during a watch, from the level of the samples (rms in 12-bit ADC units). Too little gain leaves a
 // weak signal under the ADC's own noise, too much overloads the receiver (dsp/hdz/README.md "Gain"). Outside
-// kLow..kHigh the gain moves towards kTarget in whole dB, at most kUp up and kDown down per stretch, and the
-// stretch after a change is skipped (it holds samples of both gains). MEASURED: clean at rms 411, overloaded at
+// kLow..kHigh the gain moves towards kTarget in whole dB, at most kUp up and kDown down per stretch. A stretch with
+// any bank the chip did not take at the gain in use (its stamps: the one a change falls in, any while a write is held
+// up) is not read (Radio::gain_bank; fpvDROID e8b4baf: skipping one stretch after a change read old-gain banks when a
+// write was late). MEASURED: clean at rms 411, overloaded at
 // 810; an overloaded receiver limits at rms ~1250, so the level it shows is never above the true one and a
 // large step down cannot overshoot (kDown is what 1250 asks for).
 class GainControl {
@@ -87,12 +89,13 @@ class GainControl {
   static constexpr double kTarget = 150, kLow = 85, kHigh = 260;  // rms
   static constexpr double kUp = 6, kDown = 18;                    // dB per change
   explicit GainControl(double gain_db = 12, double max_db = 0) : gain_(gain_db), max_(max_db) {}
-  double update(double rms);  // one stretch of samples; returns the gain to use from now on
+  // One stretch of samples, all of them taken at gain() (the radio reads only such: their stamps); returns the gain
+  // to use from now on.
+  double update(double rms);
   double gain() const { return gain_; }
 
  private:
   double gain_, max_;
-  bool skip_ = false;
 };
 
 }  // namespace kp

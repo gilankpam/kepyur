@@ -367,7 +367,7 @@ private:
   void status_hdz(std::ostream &o);  // under _m: "video", "link" and the pipeline's numbers
   WatchNow now_hdz();
   void resample_b_loop();
-  void gain_bank();  // DSP thread: the level of the bank in _hiq, and the gain that follows it
+  void gain_bank(const Bank &b);  // DSP thread: the level of the bank in _hiq, and the gain that follows it
   void frontend_loop();
   void equalize_loop();
   void decode_hdz_loop();
@@ -468,6 +468,7 @@ private:
   double _cpu_b_t0 = 0;                // DSP thread: _b_cpu_s a second ago
   double _lv_power = 0, _lv_power_b = 0;  // sum of I^2 + Q^2 over the stretch so far, each antenna
   int _lv_banks = 0;
+  bool _lv_off = false;  // a bank of the stretch so far was not taken at the gain in use (its stamp)
   // scan
   std::vector<int16_t> _hcap;
   double _cap_shift = 0;

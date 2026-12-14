@@ -108,7 +108,7 @@ void Radio::reset_hdz() {
   _probe = {};
   _rs.reset();
   _lv_power = _lv_power_b = 0;
-  _lv_banks = 0;
+  _lv_banks = 0, _lv_off = false;
   {
     std::scoped_lock l(_bm, _fqm);
     for (auto &f : _bq) _bpool.push_back(std::move(f.iq_b)), recycle(f);
@@ -203,7 +203,7 @@ void Radio::watch_hdz(Bank &b) {
     _ants = two || best ? 2 : 1;
     _ant_active = best ? 0 : -1;
     _lv_power = _lv_power_b = 0;
-    _lv_banks = 0;
+    _lv_banks = 0, _lv_off = false;
     KP_LOGI("radio: watching, carrier at %+.3f MHz of the centre %.1f MHz, %s", b.shift_hz / 1e6, b.centre_hz / 1e6,
             two ? "two antennas, combined" : best ? "two antennas, the better one at a time" : "one antenna");
   } else if (b.gen != _gen_seen) {
@@ -225,7 +225,7 @@ void Radio::watch_hdz(Bank &b) {
     record_wrote(ns);
   }
   if (detect_hdz()) return;
-  gain_bank();
+  gain_bank(b);
   if (_best) {  // one antenna from here on: the one in use, as the front end reads it now (select.h)
     _sel.process(_hiq.data(), _hiq_b.data(), _hiq.size() / 2, _fe_locked, _fe_reading);
     _ant_active = _sel.active();
@@ -323,7 +323,9 @@ void Radio::resample_b_loop() {
   }
 }
 
-void Radio::gain_bank() {
+void Radio::gain_bank(const Bank &b) {
+  // a stretch the gain follows is of banks the chip took at the gain in use alone (the stamp: 0.95 dB steps)
+  _lv_off |= !(b.gain_db >= 0 && std::fabs(b.gain_db - _agc.gain()) < 1);
   // shortcut: every 16th sample and no DC removal (the chip's DC is ~2.4 of 2048, far under kLow)
   for (size_t i = 0; i + 1 < _hiq.size(); i += 32) {
     const double a = _hiq[i] / 16.0, q = _hiq[i + 1] / 16.0;
@@ -340,11 +342,13 @@ void Radio::gain_bank() {
   const double rms = std::max(rms_a, rms_b);
   _lv_power = _lv_power_b = 0;
   _lv_banks = 0;
+  const bool off = _lv_off;
+  _lv_off = false;
   bool follow;
   {
     std::lock_guard<std::mutex> l(_m);
     _level_rms = rms, _level_a = rms_a, _level_b = rms_b;
-    follow = _gain_db >= kGainAuto && _gain_max > 0;
+    follow = _gain_db >= kGainAuto && _gain_max > 0 && !off;
   }
   if (!follow) return;
   const double before = _agc.gain(), g = _agc.update(rms);
