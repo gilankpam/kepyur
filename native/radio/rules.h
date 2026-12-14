@@ -3,6 +3,7 @@
 // analog's SNR and HDZero's EVM, and the gain that follows the signal level (HDZero). (An analog watch's gain:
 // analog_gain.h.)
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <complex>
@@ -88,7 +89,14 @@ class GainControl {
  public:
   static constexpr double kTarget = 150, kLow = 85, kHigh = 260;  // rms
   static constexpr double kUp = 6, kDown = 18;                    // dB per change
-  explicit GainControl(double gain_db = 12, double max_db = 0) : gain_(gain_db), max_(max_db) {}
+  // The most it goes to (fpvDROID 5daa8b1): from about 30 dB up the receiver's own noise grows with the gain (VTX off:
+  // 6.1 rms at 30 dB, 12 at 36, 41 at 47, against the ADC's 2.4), so more makes a weak signal no cleaner; and a weak
+  // signal or an empty channel took the gain to the receiver's 49.4, where a strong signal coming back overloaded it
+  // for three changes (one from 36). Gain by hand still reaches the receiver's top.
+  static constexpr double kTop = 36;
+  // max_db: the receiver's top gain (wifi-sdr RxCaps::gain_max); kTop when that is more.
+  explicit GainControl(double gain_db = 12, double max_db = 0)
+      : gain_(std::min(gain_db, std::min(kTop, max_db))), max_(std::min(kTop, max_db)) {}
   // One stretch of samples, all of them taken at gain() (the radio reads only such: their stamps); returns the gain
   // to use from now on.
   double update(double rms);

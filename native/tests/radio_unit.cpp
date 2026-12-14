@@ -278,11 +278,13 @@ static void test_gain_control() {
   assert(g.update(300) == 18);   // 6 dB high
   assert(g.update(1250) == 0);   // overloaded: 18 dB down, stopped by the bottom
   assert(g.update(150) == 0 && g.update(2000) == 0);  // nothing below the bottom
-  GainControl hot(49.4, 49.4);   // the VTX comes on while the gain sits at the top
-  assert(std::fabs(hot.update(1250) - 31.4) < 1e-9);
-  assert(std::fabs(hot.update(900) - 15.4) < 1e-9);
-  GainControl top(48, 49.4);
-  assert(top.update(1) == 49.4 && top.update(1) == 49.4 && top.update(1) == 49.4);
+  GainControl hot(49.4, 49.4);   // the VTX comes on while the gain sits at the top: kTop, not the receiver's 49.4
+  assert(hot.gain() == GainControl::kTop);
+  assert(hot.update(1250) == 18);
+  GainControl top(30, 49.4);
+  assert(top.update(1) == 36 && top.update(1) == 36 && top.update(1) == 36);
+  GainControl small(12, 20);     // a receiver whose top is under kTop: its own
+  assert(small.update(1) == 18 && small.update(1) == 20);
   GainControl none(12, 0);       // a receiver without a gain range (the simulator)
   assert(none.update(1e4) == 0);
 }
