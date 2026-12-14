@@ -420,6 +420,33 @@ static void two_antennas_combined_through_fades() {
   }
 }
 
+// Combined, the antennas are weighed carrier by carrier by their signal over their noise, the weights worked out with
+// the channel's gains once a pilot cycle (mrc.h). A weak signal: an antenna 12 dB weaker than the other adds a little
+// to it and takes nothing from it, and one with nothing on it but its noise (an antenna broken off), or with nothing
+// at all (its input dead: zeros, no noise to weigh it by), costs the other nothing. (MEASURED here: of the cells, 0.87
+// right from A alone, 0.88 combined with the weaker B; with an equal share of each antenna's equalized carriers 0.53,
+// with the shares the wrong way round 0.29.)
+static void combined_by_each_antennas_signal() {
+  hdztx::Options o;
+  o.offset_hz = 1e6;
+  o.snr_db = 14;
+  const Run a = decode(o, 0.3, Ants::A);
+  o.b_gain = 0.25;
+  const Run weak = decode(o, 0.3, Ants::Combine);
+  o.fade_b = [](double) { return 0.0; };
+  const Run noise = decode(o, 0.3, Ants::Combine);
+  o.b_dead = true;
+  const Run dead = decode(o, 0.3, Ants::Combine);
+  show("14 dB, A alone", a);
+  show("14 dB, B 12 dB weaker, combined", weak);
+  show("14 dB, B its noise alone, combined", noise);
+  show("14 dB, B zeros, combined", dead);
+  CHECK(a.frames >= 12);
+  CHECK(weak.frames >= a.frames && weak.mean >= a.mean);
+  CHECK(noise.frames >= a.frames - 1 && noise.mean >= a.mean - 0.005);
+  CHECK(dead.frames >= a.frames - 1 && dead.mean >= a.mean - 0.005);
+}
+
 // The adapter's DC canceller (hdztx::Options::dc_notch_hz): a notch at the samples' 0 Hz that turns the channel by up
 // to 90 degrees on the carriers next to it. With a comb carrier within a carrier or so of it (here, in the narrow band,
 // 115 and 117 by the comb carrier 116: the owner's 540p60 recording of 2026-12-05 has it at 114.9; in the wide band
@@ -1434,6 +1461,7 @@ static const TestCase kCases[] = {
     KP_CASE(nothing_there),
     KP_CASE(a_vtx_switched_on),
     KP_CASE(two_antennas_combined_through_fades),
+    KP_CASE(combined_by_each_antennas_signal),
     KP_CASE(the_adapters_dc_notch),
     KP_CASE(the_better_antenna),
     KP_CASE(the_adapters_offset),
