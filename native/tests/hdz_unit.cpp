@@ -47,14 +47,14 @@ void blocks_garbage() {
   for (int n = 0; n < 100000; n++) {
     for (auto &b : l) b = rng() & 1;
     for (auto &b : c) b = rng() & 1;
-    hdz::luma_coefficients(l, out);
-    hdz::chroma_coefficients(c, out);
+    hdz::luma_coefficients(l, out, hdz::k720p60.unit);
+    hdz::chroma_coefficients(c, out, hdz::k720p60.unit);
   }
   for (auto &b : l) b = 1;
   for (auto &b : c) b = 1;
-  hdz::luma_coefficients(l, out);
+  hdz::luma_coefficients(l, out, hdz::k720p60.unit);
   assert(out[0] == -63 * hdz::DC_STEP * 8);  // code 63 = (6, 8): brightness 6 ones, negative
-  hdz::chroma_coefficients(c, out);
+  hdz::chroma_coefficients(c, out, hdz::k720p60.unit);
 }
 
 // Review Focus 3: a random stream, an empty one and a short one decode without reading out of bounds.
