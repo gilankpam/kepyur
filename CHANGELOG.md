@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **wifi-sdr on upstream main of 2026-12-15** (a79f701): the adapter frees a USB 3 stall itself once one has
+  been seen (an RX-DMA pulse from its onboard program), no USB 3 link sleep, and a bank judged late per data
+  packet. Run on a Quest 3S: analog R4 and HDZero R2, 6 minutes together, one stall restart (before the pulse was
+  armed); too short to call the Quest's stalls fixed.
+
 Not yet run on a phone, a Quest or an adapter:
 
 - **More from fpvDROID (2026-12-15)**, each change under its author's name:
