@@ -250,6 +250,35 @@ channels on an adapter (8 took a third of a second), any mode but 720p60 on a VT
 Left in fpvDROID: tuning beside the channel, its spectrum tab, its radio's HDZero scan (which channels are worth
 trying from the band picture) and the OSD drawn into the picture.
 
+**Taken from fpvDROID on 2026-12-15** (565a8b6..ea1b779, branch `fpvdroid-sync`): each of their commits cherry-picked
+with its author and message (`git log --author=Jordan`; what kepyur changed in one is its `kepyur:` paragraph, its
+source the last line). Nothing of it run on a phone, a Quest or an adapter; `ctest -L kp` (76), the web, phone and
+Quest builds.
+
+- **`native/dsp/hdz` is theirs at ea1b779** but `README.md` (kepyur's): 23 HDZero commits, new `channel.cpp`,
+  `prefix.cpp`, `doubt.cpp`, `mrc.h`. The resampler always takes the adapter's offset out (`remove_dc()` is gone):
+  on `ab-r2-bench-g30` antenna A alone now decodes R2 (374 frames, under 60 before; `check_sim.py`). Blocks
+  received badly keep the picture before (`blocks.h` `Hide`): always on in `watch_hdz.cpp`, no setting (fpvDROID's
+  default; 3 to 7 % of the decode). The resampler runs in 16-bit floats on arm64 with FP16 (`resample.h`); their
+  speed figures are from two phones, not the Quest. Their tests: `hdz_rules`, `hdz_hide`, and `hdz` and
+  `weak_signal` as a ctest entry a case (`cmake/case_tests.cmake`, labelled `kp`).
+- **The HDZero front end is let off the fastest core while the phone caps its clock** (`cores.h` `PinRule`).
+- **Analog**: the fold's read before its sums fixed; colour line by line only on clean bursts; the sync low-pass
+  four samples a step with the comb filter (`biquad.h` `FourAhead`); the channel filter wide enough for the sync tip
+  and placed where the signal lies (`dsp/carrier_span.*`; a weak VTX 2-3 MHz off the tuning now acquires).
+- **Analog Auto gain** is theirs (`radio/analog_gain.*`, `docs/analog-gain.md`): 30 dB for a weak signal, 15 or 0
+  for a strong one (a second at the receiver's ceiling), up at once when it collapses; only banks the chip stamped
+  at the pick are read. Their gain owner (`GainControl`, `StampedGain`) is not taken: `watch_analog.cpp`
+  `watch_gain_analog` does that part. Their levels are from a Pixel 8 Pro: not checked on the T4U or T3U Plus.
+- **HDZero Auto gain**: a stretch is read only when every bank of it was taken at the gain in use (no skip after a
+  change), and it stops at 36 dB (`rules.h` `GainControl::kTop`).
+- **Low latency on the phone**: no compositor auto refresh where the swaps are seen to reach it (`front_buffer.h`;
+  a Pixel 10 Pro XL's picture froze until a tap); after 8 that do not, it is started again with auto refresh.
+
+Not taken: their analog speed work (4765a41: it meets kepyur's own vectorised demod), the analog DVR (ea1b779), the
+USB stream's framing rewrite and the patched wifi-sdr it needs (1b94654, a387d56), the watch-side HDZero speed-ups
+of c8acbf9 (their radio), the spectrum tab (ac45db5).
+
 ## Speed
 
 `kp_replay` ends with the CPU each stage took per second of signal, on one core. `scripts/phone.sh bench` builds it

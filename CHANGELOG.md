@@ -4,6 +4,20 @@
 
 Not yet run on a phone, a Quest or an adapter:
 
+- **More from fpvDROID (2026-12-15)**, each change under its author's name:
+  - **Analog: a weak signal gets 30 dB of gain** (was 15): about 6 dB less receiver noise, snow turned into a
+    colour picture on fpvDROID's measurements. A strong one steps down after a second at the receiver's ceiling,
+    and the gain is back up at once when the signal collapses (a quad behind a wall).
+  - **Analog: a weak VTX a few MHz off the channel is acquired** and no longer drawn shifted to the left; no
+    coloured snow on a weak, filtered signal.
+  - **HDZero: more picture in a fade**: headers found in fades, a sample gap costs a frame instead of half a
+    second, 540p60 without its grid of wrong blocks, blocks received badly keep the picture before for a frame or
+    two instead of flashing, one antenna takes the adapter's offset out (a channel such as R2 that locked badly on
+    one antenna now does).
+  - **HDZero: less CPU** (the resampler in 16-bit floats on phones, a faster block decoder on arm64), and the front
+    end leaves the fastest core while a warm phone caps its clock.
+  - **HDZero Auto gain stops at 36 dB** and reads only samples taken at the gain in use.
+  - **Phone, Low latency: a picture that froze until a tap** on some phones (a Pixel 10 Pro XL) is fixed.
 - **Analog: about 2 dB more reach at the default rate.** The adapter's receive filter was 40 MHz wide where it
   was meant to be 20, so noise and neighbours from beside the channel folded into the picture. Found and
   measured by [fpvDROID](https://github.com/Auburn/fpvDROID); fixed in wifi-sdr. It needs a fixed gain, so:
