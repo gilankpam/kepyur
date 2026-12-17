@@ -3,25 +3,22 @@
   // nothing is watched it is the start screen: held open (no X), Last used on top, and a "Scan" prompt until the first scan.
   import Icon from './widgets/Icon.svelte';
   import Button from './widgets/Button.svelte';
-  import Segmented from './widgets/Segmented.svelte';
   import SignalBars from './widgets/SignalBars.svelte';
   import SourceBadge from './widgets/SourceBadge.svelte';
-  import { SCAN_FOR, rowState, panelRows, countText, pilotLabel } from './lib/panel.js';
+  import { rowState, panelRows, countText, pilotLabel } from './lib/panel.js';
   import { channelLabel, nearestChannel } from './lib/channels.js';
   import { toneVar } from './lib/tone.js';
   let { app, width, ontune, onsettings } = $props();
 
   let scanned = $state(false); // a scan has run since the page opened: until then the empty list asks for one
-  let segment = $state(app.segment);
   const s = $derived(app.status);
   const scanning = $derived(s?.mode === 'scan');
   $effect(() => { if (scanning) scanned = true; });
-  $effect(() => { segment = app.segment; });
   const watching = $derived(app.watched);
   const rows = $derived(s ? panelRows(s.pilots, watching ? s.watch : null) : []);
   const nothing = $derived(!scanning && rows.length === 0);
   const last = $derived(watching == null ? app.last : null);
-  const isOn = (p) => watching != null && watching.kind === p.kind && Math.abs(watching.hz - p.mhz * 1e6) < 4e6;
+  const isOn = (p) => watching != null && Math.abs(watching.hz - p.mhz * 1e6) < 4e6;
   const label = (hz) => channelLabel(nearestChannel(app.channels, hz / 1e6)?.name ?? '', hz / 1e6);
 </script>
 
@@ -39,7 +36,7 @@
   {#if scanning}
     <div class="scanbar">
       <div class="col">
-        <div class="line"><span class="title">Scanning · {SCAN_FOR[segment]}</span><span class="step">step {s.scanStep} of {s.scanSteps}</span></div>
+        <div class="line"><span class="title">Scanning</span><span class="step">step {s.scanStep} of {s.scanSteps}</span></div>
         <div class="progress"><div style:width="{s.scanSteps > 0 ? (100 * s.scanStep) / s.scanSteps : 0}%"></div></div>
         <div class="listening">listening on {label(s.freqHz)}</div>
       </div>
@@ -47,8 +44,7 @@
     </div>
   {:else}
     <div class="idlebar">
-      <div class="grow"><Segmented options={SCAN_FOR} bind:selected={segment} height={40} label="Scan for" /></div>
-      <Button label={scanned ? 'Rescan' : 'Scan'} icon="refresh" small onclick={() => app.scanFor(segment)} />
+      <div class="grow"><Button label={scanned ? 'Rescan' : 'Scan'} icon="refresh" small onclick={() => app.scanFor()} /></div>
     </div>
   {/if}
   <div class="rule"></div>
@@ -57,7 +53,7 @@
     <button class="last" onclick={() => app.pick(last)}>
       <span class="dim"><Icon name="clock" size={18} /></span>
       <span class="lcol"><span class="small">Last used</span><span class="lname">{label(last.hz)}</span></span>
-      <SourceBadge kind={last.kind} std="Analog" />
+      <SourceBadge std="Analog" />
     </button>
   {/if}
 
@@ -65,18 +61,18 @@
     {#if nothing}
       <div class="empty">
         <h3>{scanned ? 'Nothing found' : 'Scan to find your video'}</h3>
-        <p>{scanned ? 'Is the drone powered, and its video transmitter on?' : 'Choose what to scan for, then Scan.'}</p>
-        <Button label={scanned ? 'Rescan' : 'Scan'} icon="refresh" primary small onclick={() => app.scanFor(segment)} />
+        <p>{scanned ? 'Is the drone powered, and its video transmitter on?' : 'Scan looks across the 5.8 GHz bands.'}</p>
+        <Button label={scanned ? 'Rescan' : 'Scan'} icon="refresh" primary small onclick={() => app.scanFor()} />
       </div>
     {:else}
-      {#each rows as p (p.kind + '/' + p.mhz)}
+      {#each rows as p (p.mhz)}
         {@const on = isOn(p)}
         {@const [word, tone] = rowState(p, on)}
-        <button class="row" class:on onclick={() => app.pick({ hz: p.mhz * 1e6, kind: p.kind })}>
+        <button class="row" class:on onclick={() => app.pick({ hz: p.mhz * 1e6 })}>
           <span class="mark"></span>
           <span class="rcol">
             <span class="name">{pilotLabel(p, app.channels)}</span>
-            <span class="meta"><SourceBadge kind={p.kind} std={p.std || 'Analog'} /><span class="state" style:color={toneVar(tone)}>{word}</span></span>
+            <span class="meta"><SourceBadge std={p.std || 'Analog'} /><span class="state" style:color={toneVar(tone)}>{word}</span></span>
           </span>
           <SignalBars level={p.bars} />
         </button>
@@ -97,7 +93,7 @@
   .icon { width: 48px; height: 48px; display: grid; place-items: center; border: 0; background: none; color: var(--text2); cursor: pointer; border-radius: 10px; }
   .icon:focus-visible { outline: 2px solid var(--accent); }
   .idlebar { display: flex; align-items: center; gap: 8px; padding: 0 12px 10px; }
-  .grow { flex: 1; min-width: 0; }
+  .grow { flex: 1; min-width: 0; display: grid; }
   .scanbar { display: flex; align-items: center; gap: 10px; padding: 0 12px 12px 16px; }
   .col { flex: 1; min-width: 0; }
   .line { display: flex; }

@@ -22,7 +22,7 @@ function setup({ replies = {}, silent = [], devices = 1, timeoutMs = 15000 } = {
 test('same_op_replies_in_order', async () => {
   const worker = fakeWorker({ replies: { watch: [{ ok: true, text: 'a' }, { ok: true, text: 'b' }] } });
   const radio = createRadio(worker);
-  const [x, y] = await Promise.all([radio.cmd('watch 1 0'), radio.cmd('watch 2 0')]);
+  const [x, y] = await Promise.all([radio.cmd('watch 1'), radio.cmd('watch 2')]);
   expect([x.text, y.text]).toEqual(['a', 'b']);
 });
 
@@ -44,7 +44,6 @@ test('connect_happy_path', async () => {
   expect(s.worker.sent).toContain('diversity 1');
   expect(s.worker.sent).toContain('comb 0');
   expect(s.worker.sent).toContain('watchrate 2'); // 20 MS/s unless Settings' Analog at 40 MS/s is on
-  expect(s.worker.sent.some((c) => c.startsWith('hdzformat'))).toBe(false); // the radio picks the HDZero format itself
   expect(s.app.channels.length).toBeGreaterThan(0);
 });
 
@@ -92,23 +91,23 @@ test('usb3_switch_then_open', async () => {
 test('a_new_watch_is_remembered', async () => {
   const s = setup();
   await s.app.connect(false);
-  s.worker.emit({ ev: 'status', st: { mode: 'watch', watch: { kind: 'hdzero', mhz: 5658, name: 'R1', locked: true }, pilots: [] } });
-  expect(s.prefs.last).toEqual({ hz: 5658e6, kind: 1 });
-  expect(s.app.watched).toEqual({ hz: 5658e6, kind: 1 });
+  s.worker.emit({ ev: 'status', st: { mode: 'watch', watch: { mhz: 5658, name: 'R1', locked: true }, pilots: [] } });
+  expect(s.prefs.last).toEqual({ hz: 5658e6 });
+  expect(s.app.watched).toEqual({ hz: 5658e6 });
 });
 
 test('setting_change_rewatches', async () => {
   const s = setup();
   await s.app.connect(false);
-  s.worker.emit({ ev: 'status', st: { mode: 'watch', watch: { kind: 'analog', mhz: 5695, name: 'R2', locked: true }, pilots: [] } });
+  s.worker.emit({ ev: 'status', st: { mode: 'watch', watch: { mhz: 5695, name: 'R2', locked: true }, pilots: [] } });
   s.worker.sent.length = 0;
   await s.app.setPref('diversity', 'best');
-  expect(s.worker.sent).toEqual(['diversity 2', 'watch 5695000000 0']);
+  expect(s.worker.sent).toEqual(['diversity 2', 'watch 5695000000']);
   expect(s.prefs.diversity).toBe('best');
 });
 
 // ---- unplug and replug (Task 11) ----
-const watchStatus = { mode: 'watch', watch_hz: 5658e6, watch: { kind: 'analog', mhz: 5658, name: 'R1', locked: true, fps: 59.9 }, ant_snr_db: [24, 18], pilots: [] };
+const watchStatus = { mode: 'watch', watch_hz: 5658e6, watch: { mhz: 5658, name: 'R1', locked: true, fps: 59.9 }, ant_snr_db: [24, 18], pilots: [] };
 
 async function flying() {
   const s = setup();
@@ -137,7 +136,7 @@ test('replug_listed_returns_to_channel', async () => {
   s.worker.sent.length = 0;
   s.usb.replug(true);
   await vi.waitFor(() => expect(s.app.state).toBe(AppState.RUNNING));
-  await vi.waitFor(() => expect(s.worker.sent).toContain('watch 5658000000 0'));
+  await vi.waitFor(() => expect(s.worker.sent).toContain('watch 5658000000'));
 });
 
 test('replug_not_listed_shows_connect', async () => {

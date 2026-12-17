@@ -34,7 +34,6 @@ export function makePrefs(storage) {
   const old = read('lastMhz');
   if (typeof old === 'number' && read('last_hz') === undefined) {
     write('last_hz', Math.round(old * 1e6));
-    write('last_kind', 0);
   }
   if (old !== undefined) try { storage?.removeItem('kepyur.lastMhz'); } catch {}
 
@@ -53,14 +52,13 @@ export function makePrefs(storage) {
     get readoutPos() { const v = read('readout_pos'); return ['left', 'right', 'top', 'bottom'].includes(v) ? v : 'left'; },
     set readoutPos(v) { write('readout_pos', v); },
     get last() {
-      const hz = read('last_hz'), kind = read('last_kind');
-      return typeof hz === 'number' && (kind === 0 || kind === 1) ? { hz, kind } : null;
+      const hz = read('last_hz'); // (an older "last_kind" is left unread)
+      return typeof hz === 'number' ? { hz } : null;
     },
     get recent() { const v = read('recent'); return typeof v === 'string' ? decodeRecent(v) : []; },
     remember(t) {
       write('recent', encodeRecent(pushRecent(this.recent, t)));
       write('last_hz', Math.round(t.hz));
-      write('last_kind', t.kind);
     },
   };
 }

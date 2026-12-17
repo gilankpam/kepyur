@@ -1,5 +1,5 @@
-// Channels.kt: the radio's channel table, labels, HDZero's channels, Recent, the tune grid
-/** @typedef {{name: string, mhz: number}} Channel  @typedef {{hz: number, kind: number}} Tuned */
+// Channels.kt: the radio's channel table, labels, Recent, the tune grid
+/** @typedef {{name: string, mhz: number}} Channel  @typedef {{hz: number}} Tuned */
 
 export const parseChannels = (json) => JSON.parse(json).map((c) => ({ name: String(c.name ?? ''), mhz: Number(c.mhz) || 0 }));
 
@@ -11,20 +11,18 @@ export function nearestChannel(list, mhz) {
 
 export const channelLabel = (name, mhz) => (name.trim() ? `${name} · ` : '') + `${Math.round(mhz)} MHz`;
 
-// The channels an HDZero VTX can be set to: Raceband, the Lowband, E1, F1, F2, F4 (the radio's kHdzChannels).
-export const hdzeroUses = (name) => /^[LR][1-8]$/.test(name) || ['E1', 'F1', 'F2', 'F4'].includes(name);
-
 export const pushRecent = (list, t) =>
-  [t, ...list.filter((x) => !(x.kind === t.kind && Math.abs(x.hz - t.hz) <= 1e6))].slice(0, 3);
+  [t, ...list.filter((x) => Math.abs(x.hz - t.hz) > 1e6)].slice(0, 3);
 
-export const encodeRecent = (list) => list.map((t) => `${Math.round(t.hz)}:${t.kind}`).join(',');
+export const encodeRecent = (list) => list.map((t) => `${Math.round(t.hz)}`).join(',');
 
+// (an older version wrote "hz:kind", kind its video system: the frequency is what is kept, each once)
 export function decodeRecent(s) {
   const out = [];
   for (const part of s.split(',')) {
-    const [a, b] = part.split(':');
-    const hz = Number(a), kind = Number(b);
-    if (a && b && Number.isFinite(hz) && Number.isInteger(kind)) out.push({ hz, kind });
+    const [a, b = '0'] = part.split(':');
+    const hz = Number(a);
+    if (a && Number.isFinite(hz) && Number.isInteger(Number(b)) && b !== '' && !out.some((t) => t.hz === hz)) out.push({ hz });
   }
   return out;
 }

@@ -16,19 +16,26 @@ test('round_trip', () => {
   const s = memory();
   const p = makePrefs(s);
   p.comb = true; p.diversity = 'best'; p.readout = false; p.readoutPos = 'bottom';
-  p.remember({ hz: 5658e6, kind: 1 });
-  p.remember({ hz: 5695e6, kind: 0 });
+  p.remember({ hz: 5658e6 });
+  p.remember({ hz: 5695e6 });
   const q = makePrefs(s);
   expect([q.comb, q.diversity, q.readout, q.readoutPos]).toEqual([true, 'best', false, 'bottom']);
-  expect(q.last).toEqual({ hz: 5695e6, kind: 0 });
-  expect(q.recent).toEqual([{ hz: 5695e6, kind: 0 }, { hz: 5658e6, kind: 1 }]);
+  expect(q.last).toEqual({ hz: 5695e6 });
+  expect(q.recent).toEqual([{ hz: 5695e6 }, { hz: 5658e6 }]);
+});
+
+// an older version kept the last channel's video system too ("last_kind", 1 = the other system): its frequency is kept
+test('last_from_an_older_version', () => {
+  const p = makePrefs(memory({ 'kepyur.last_hz': '5658000000', 'kepyur.last_kind': '1', 'kepyur.recent': '"5658000000:1,5695000000:0"' }));
+  expect(p.last).toEqual({ hz: 5658e6 });
+  expect(p.recent).toEqual([{ hz: 5658e6 }, { hz: 5695e6 }]);
 });
 
 test('prefs_survive_throwing_storage', () => {
   const boom = () => { throw new Error('SecurityError'); };
   const p = makePrefs({ getItem: boom, setItem: boom, removeItem: boom });
   expect([p.comb, p.diversity, p.readout, p.readoutPos, p.last, p.recent]).toEqual([false, 'combine', true, 'left', null, []]);
-  expect(() => { p.comb = true; p.remember({ hz: 5658e6, kind: 0 }); }).not.toThrow();
+  expect(() => { p.comb = true; p.remember({ hz: 5658e6 }); }).not.toThrow();
   expect(makePrefs(null).readout).toBe(true); // no storage at all
 });
 
@@ -47,11 +54,11 @@ test('prefs_garbage_falls_back', () => {
 test('old_lastMhz_migrates_once', () => {
   const s = memory({ 'kepyur.lastMhz': '5800' });
   const p = makePrefs(s);
-  expect(p.last).toEqual({ hz: 5800e6, kind: 0 });
+  expect(p.last).toEqual({ hz: 5800e6 });
   expect(s.m.has('kepyur.lastMhz')).toBe(false);
   // a later write wins over nothing left to migrate
-  p.remember({ hz: 5658e6, kind: 1 });
-  expect(makePrefs(s).last).toEqual({ hz: 5658e6, kind: 1 });
+  p.remember({ hz: 5658e6 });
+  expect(makePrefs(s).last).toEqual({ hz: 5658e6 });
 });
 
 test('blocked_storage_property_is_no_storage', async () => {
