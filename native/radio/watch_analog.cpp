@@ -96,7 +96,7 @@ bool Radio::watch_fault(double hz) {
   KP_LOGW("radio: 40 MS/s restarted 3 times in 5 s: watching at 20 MS/s from now on");
   _fe.reset();
   _gen_seen = ~0u;
-  tune(hz, 2);
+  tune(hz, 2, Kind::Analog);
   return true;
 }
 
@@ -327,7 +327,7 @@ void Radio::on_frame(const Frame &f) {
   const bool strip = f.y1 - f.y0 < f.height;
   _lat_sum[4] += (strip ? (f.y1 - f.y0) / 4.0 : f.std->field_lines + 0.5 - f.std->window.first_line - f.std->window.lines / 2.0) * f.std->T_us / 1e3;
   _lat_n++;
-  if (_live) _frames(f);
+  if (_live == static_cast<int>(Kind::Analog)) _frames(f);
 }
 
 void Radio::scan_analog(Bank &b) {
@@ -383,6 +383,7 @@ void Radio::scan_analog_done() {
             h.offset_hz / 1e6, h.width_hz / 1e6, h.snr_db, vc.video ? "VIDEO" : "no video", vc.std_name, vc.lock);
     if (!vc.video) continue;
     Pilot pl;
+    pl.kind = Kind::Analog;
     pl.hz = mhz * 1e6;
     const auto *ch = nearest_channel(mhz);
     pl.name = ch ? ch->name : "";

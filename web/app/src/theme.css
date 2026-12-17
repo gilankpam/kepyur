@@ -20,11 +20,13 @@
   --accent: #5cc8ff;
   --caution: #ffb547;
   --critical: #ff6b57;
+  --hdzero: #b9a6ff;
   --selected: #132430;
   --on-light: #0b0f12;
   --card-ground: #0b0e10;
   --bar-off: #33404b;
   --badge-line: #8c9aa6;
+  --on-hdzero: #140f24;
   --on-accent: #04131c;
   --sans: 'Plex Sans', system-ui, sans-serif;
   --mono: 'Plex Mono', ui-monospace, monospace;

@@ -1,7 +1,7 @@
 // fpvDROID radio: an analog watch's Auto gain. LevelReading reads the watched stream's size from the banks' samples;
 // AnalogGain is the rule that picks one of three rungs from those readings. Whose the gain is, which banks are read,
-// the hold at 40 MS/s and how a change reaches the chip are GainControl's (fpvDROID's gain_control.h). How the
-// numbers below were chosen, trace by trace: docs/analog-gain.md.
+// the hold at 40 MS/s and how a change reaches the chip are GainControl's (gain_control.h), as for HDZero's pick
+// (hdz_gain.h). How the numbers below were chosen, trace by trace: docs/analog-gain.md.
 //
 // The rungs, kTop, kMid and kLow, 15 dB apart:
 //   kTop (30 dB)  where every watch of a new carrier starts, and where a weak signal is received. MEASURED (Pixel 8

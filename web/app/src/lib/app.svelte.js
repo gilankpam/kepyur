@@ -1,8 +1,9 @@
 // The app's state and actions: MainActivity.kt's connect / render / pick / scan / settings, mapped to WebUSB.
-import { parseStatus } from './status.js';
+import { parseStatus, pictureAspect } from './status.js';
 import { parseChannels } from './channels.js';
+import { scanSystems } from './panel.js';
 import { SignalTracker, AppState, Sheet, sheetFor } from './signal.js';
-import { DIV_BEST, DIV_COMBINE } from './kinds.js';
+import { HDZERO, ANALOG, DIV_BEST, DIV_COMBINE } from './kinds.js';
 
 // T4U v3, T3U, T3U Plus; Realtek's own 8812BU id
 export const ADAPTERS = [0x0115, 0x012d, 0x0138].map((productId) => ({ vendorId: 0x2357, productId }))
@@ -16,7 +17,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
   const log = []; // the last LOG_LINES lines, always (Copy details, ?debug)
   let switching = false; // the USB 3 switch: the adapter disconnects on purpose
   let lastWatchKey = '';
-  let watchingHz = 0;
+  let watchingHz = 0, watchingKind = ANALOG;
   let testPlan = [], testRunning = false, testResults = [];
   let connectGen = 0; // each connect's number: an unplug or a newer connect supersedes the one in flight
   let lastStatusAt = 0; // the radio's status comes every 250 ms; silence means the receiver stopped
@@ -29,15 +30,16 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     raw: null, // the last status as the radio sent it (?debug)
     video: null, // SignalTracker's VideoState
     sheet: Sheet.STATUS_CARD,
-    flying: false, panelShown: false, panelHeld: false,
-    watched: null, // {hz} watched now, from the last status
+    flying: false, panelShown: false, panelHeld: false, segment: 0,
+    watched: null, // {hz, kind} watched now, from the last status
+    osd: null, osdVisible: false,
     channels: [],
     testLine: null, statsOn: false, logTick: 0,
     needsPick: false, // replugged, but the browser no longer lists it: Connect (a click) picks it again
     settings: { comb: prefs.comb, rate40: prefs.rate40, diversity: prefs.diversity, readout: prefs.readout, readoutPos: prefs.readoutPos },
     recent: prefs.recent, last: prefs.last,
     letterbox: 0, placement: null, // set by the video stage
-    aspect: 4 / 3, // the picture's shape
+    aspect: 4 / 3, // the picture's shape: 16:9 when an HDZero VTX says so (status.js pictureAspect)
     painted: null, // {n, ms}: frames the worker drew in the last second, and their mean age when drawn (?debug)
     // the video's canvas, handed to the worker once: frames are drawn there, never copied to the page
     attachCanvas: (c) => { const off = c.transferControlToOffscreen(); radio.post({ t: 'canvas', canvas: off }, [off]); },
@@ -55,6 +57,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
   radio.on('fatal', (msg) => fail('The receiver could not start', 'This browser could not run the receiver. Use a current Chrome or Edge.', msg));
   radio.on('status', (e) => (lastStatusAt = now()));
   radio.on('status', (e) => render({ ...e.st, sent: e.sent, skipped: e.skipped })); // + the bridge's frame counts (?debug)
+  radio.on('osd', (e) => (app.osd = e));
   radio.on('painted', (m) => (app.painted = m));
 
   const cmd = (text) => radio.cmd(text);
@@ -202,14 +205,16 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     app.testLine = m === 'test'
       ? (t ? `${(t.rate_msps ?? 0).toFixed(0)} MS/s  ${(t.seconds ?? 0).toFixed(0)} s  banks ${t.banks} / ${t.expected}  gaps ${t.seq_gaps}  restarts ${t.restarts}  dropped ${t.queue_dropped}` : 'Starting…')
       : testRunning ? 'Starting…' : null;
-    const watching = m === 'watch' && rs.watch ? { hz: st.watch_hz || rs.watch.mhz * 1e6 } : null;
-    if (watching) watchingHz = watching.hz;
+    const watching = m === 'watch' && rs.watch ? { hz: st.watch_hz || rs.watch.mhz * 1e6, kind: rs.watch.kind } : null;
+    if (watching) { watchingHz = watching.hz; watchingKind = watching.kind; }
     app.watched = watching;
     // a changed channel (scan end, Stop, a pick) is a new tune; a scan's (or Stop's) pick is remembered like the user's own
-    const key = watching ? `${watching.hz}` : '';
+    const key = watching ? `${watching.kind}/${watching.hz}` : '';
     if (key !== lastWatchKey && watching) { tracker.tuned(now()); remember(watching); }
     lastWatchKey = key;
     app.video = tracker.update(rs, now(), app.unplugged);
+    app.aspect = pictureAspect(rs, app.aspect);
+    app.osdVisible = m === 'watch' && watchingKind === HDZERO && rs.watch?.locked === true && !app.unplugged;
     const sheet = testRunning ? Sheet.NONE : sheetFor(app.state, m, app.flying);
     app.sheet = sheet;
     if (m === 'watch') app.flying = true;
@@ -226,26 +231,27 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     app.last = prefs.last;
   }
 
-  function watch(hz) {
+  function watch(hz, kind) {
     endTest();
     tracker.tuned(now());
-    return cmd(`watch ${Math.round(hz)}`);
+    return cmd(`watch ${Math.round(hz)} ${kind}`);
   }
 
   // a row, Last used, the tune grid: the user's own choice
   function pick(t) {
     if (app.state !== AppState.RUNNING) return;
-    watch(t.hz);
-    watchingHz = t.hz;
+    watch(t.hz, t.kind);
+    watchingHz = t.hz; watchingKind = t.kind;
     remember(t);
     app.panelShown = false;
   }
 
   // no preference: from the start panel nothing is watched; on Rescan the radio keeps what is watched
-  function scanFor() {
+  function scanFor(segment) {
     if (app.state !== AppState.RUNNING) return;
+    app.segment = segment;
     endTest();
-    cmd('scan 0');
+    cmd(`scan ${scanSystems(segment)} 0 0`);
     app.panelShown = true;
   }
 
@@ -258,10 +264,10 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     app.settings[key] = prefs[key];
     if (key === 'comb') await cmd(`comb ${v ? 1 : 0}`);
     else if (key === 'diversity') await cmd(`diversity ${v === 'best' ? DIV_BEST : DIV_COMBINE}`);
-    else if (key === 'rate40') await cmd(`watchrate ${v ? 1 : 2}`);
+    else if (key === 'rate40') { await cmd(`watchrate ${v ? 1 : 2}`); if (watchingKind !== ANALOG) return; }
     else return;
     // the decoder is rebuilt by a new watch (only a watch in the last status)
-    if (app.status?.watch && app.state === AppState.RUNNING) await watch(watchingHz);
+    if (app.status?.watch && app.state === AppState.RUNNING) await watch(watchingHz, watchingKind);
   }
 
   // a USB test cut short (a scan or watch): not rerun, the start panel back

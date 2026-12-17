@@ -48,11 +48,11 @@ class Prefs(ctx: Context) {
         set(v) = p.edit().putInt("distance_cm", v).apply()
 
     val last: Tuned?
-        get() = if (p.contains("last_hz")) Tuned(p.getLong("last_hz", 0).toDouble()) else null   // (an older "last_kind" is left unread)
+        get() = if (p.contains("last_hz")) Tuned(p.getLong("last_hz", 0).toDouble(), p.getInt("last_kind", 0)) else null
     val recent: List<Tuned> get() = decodeRecent(p.getString("recent", "") ?: "")
 
     fun remember(t: Tuned) {
         p.edit().putString("recent", encodeRecent(pushRecent(recent, t)))
-            .putLong("last_hz", t.hz.toLong()).apply()
+            .putLong("last_hz", t.hz.toLong()).putInt("last_kind", t.kind).apply()
     }
 }

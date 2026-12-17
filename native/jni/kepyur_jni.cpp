@@ -70,7 +70,7 @@ public:
   void set_refresh(float hz) { _hz = hz; }
   void set_layer_screen(float ms) { _layer_ms = ms; }
   // The window is a Quest layer, which takes strips too (Native.setLayerStrips): each is posted as it comes, the
-  // whole picture with it. The layer's queue keeps the newest: 485 posts a second at 120 Hz never waited over
+  // whole picture with it (HDZero's are larger there for that: kLayerHdzRows). The layer's queue keeps the newest: 485 posts a second at 120 Hz never waited over
   // 0.7 ms for a buffer (Quest 3S, 2026-12-03). Not for the phone compositor's queue, which shows them in turn.
   void set_layer_strips(bool on) { _layer_strips = on; }
   bool layer_strips() const { return _layer_strips; }
@@ -174,6 +174,10 @@ private:
 
 std::unique_ptr<Renderer> g_render;
 std::atomic<bool> g_strips{true};  // Native.setStrips (Settings' Low latency)
+// HDZero's strip on a Quest layer, picture rows: its 2.7 MB picture is posted whole with every strip, on a headset
+// that runs near its limit. Quest 3S, two antennas, 2026-12-03, the readout and the app's CPU (cores): whole frames
+// 31.6 ms, 2.44; 45 rows 25.8, 2.51; 30 rows 23.7, 2.55; 18 rows 22.1, 2.63; 10 rows 21.9, 2.74. Nothing dropped at any.
+constexpr int kLayerHdzRows = 18;
 std::unique_ptr<Radio> g_radio;
 std::mutex g_api;  // serialises open/close against the other calls
 }  // namespace
@@ -245,9 +249,10 @@ JNIEXPORT jboolean JNICALL Java_com_kepyur_app_Native_superspeed(JNIEnv *, jclas
   return g_radio && g_radio->superspeed();
 }
 
-JNIEXPORT void JNICALL Java_com_kepyur_app_Native_scan(JNIEnv *, jclass, jdouble prefer_hz) {
+// systems: 1 analog, 2 HDZero, 3 both. kind: 0 analog, 1 HDZero.
+JNIEXPORT void JNICALL Java_com_kepyur_app_Native_scan(JNIEnv *, jclass, jint systems, jdouble prefer_hz, jint prefer_kind) {
   std::lock_guard<std::mutex> l(g_api);
-  if (g_radio && g_radio->is_open()) g_radio->scan(prefer_hz);
+  if (g_radio && g_radio->is_open()) g_radio->scan(systems, prefer_hz, prefer_kind == 1 ? Kind::Hdz : Kind::Analog);
 }
 
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_stopScan(JNIEnv *, jclass) {
@@ -255,9 +260,9 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_Native_stopScan(JNIEnv *, jclass) {
   if (g_radio && g_radio->is_open()) g_radio->stop_scan();
 }
 
-JNIEXPORT void JNICALL Java_com_kepyur_app_Native_watch(JNIEnv *, jclass, jdouble hz) {
+JNIEXPORT void JNICALL Java_com_kepyur_app_Native_watch(JNIEnv *, jclass, jdouble hz, jint kind) {
   std::lock_guard<std::mutex> l(g_api);
-  if (g_radio && g_radio->is_open()) g_radio->watch(hz);
+  if (g_radio && g_radio->is_open()) g_radio->watch(hz, kind == 1 ? Kind::Hdz : Kind::Analog);
 }
 
 // The standard 5.8 GHz channels, for tuning to one by name: [{"name":"R1","mhz":5658}, ...]
@@ -289,6 +294,10 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setDiversity(JNIEnv *, jclass,
   if (g_radio) g_radio->set_diversity(mode == 2 ? kp::Diversity::Best : mode == 1 ? kp::Diversity::Combine : kp::Diversity::One);
 }
 
+JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setPin(JNIEnv *, jclass, jint mode) {
+  if (g_radio) g_radio->set_pin(mode);
+}
+
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_record(JNIEnv *env, jclass, jdouble seconds, jstring prefix) {
   const char *p = env->GetStringUTFChars(prefix, nullptr);
   if (g_radio) g_radio->record(seconds, p);
@@ -298,6 +307,19 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_Native_record(JNIEnv *env, jclass, jd
 JNIEXPORT jstring JNICALL Java_com_kepyur_app_Native_status(JNIEnv *env, jclass) {
   const std::string s = g_radio ? g_radio->status_json() : std::string("{\"open\":false}");
   return env->NewStringUTF(s.c_str());
+}
+
+// out: [columns, rows, then the screen row by row: character code, + 256 for the second font page, 0 = empty].
+// Returns a number that changes whenever the screen does.
+JNIEXPORT jint JNICALL Java_com_kepyur_app_Native_osd(JNIEnv *env, jclass, jshortArray out) {
+  hdz::Osd o;
+  if (!g_radio || env->GetArrayLength(out) < 2 + hdz::Osd::COLS * hdz::Osd::ROWS) return -1;
+  const uint32_t gen = g_radio->osd(o);
+  jshort v[2 + hdz::Osd::COLS * hdz::Osd::ROWS] = {jshort(o.cols), jshort(o.rows)};
+  for (int r = 0; r < o.rows; r++)
+    for (int c = 0; c < o.cols; c++) v[2 + r * o.cols + c] = jshort(o.cell[r][c]);
+  env->SetShortArrayRegion(out, 0, 2 + o.cols * o.rows, v);
+  return jint(gen & 0x7fffffff);
 }
 
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setSurface(JNIEnv *env, jclass, jobject surface, jboolean front) {
@@ -313,6 +335,7 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setBlindSpotRepair(JNIEnv *, j
 
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setLayerStrips(JNIEnv *, jclass, jboolean on) {
   if (g_render) g_render->set_layer_strips(on);
+  if (g_radio) g_radio->set_hdz_strip_rows(on ? kLayerHdzRows : Radio::kHdzStripRows);
 }
 
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setRefresh(JNIEnv *, jclass, jfloat hz) {

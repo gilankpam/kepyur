@@ -1,13 +1,14 @@
 // ported from android/app/src/test/java/com/kepyur/app/SignalTest.kt, case for case
 import { test, expect } from 'vitest';
 import { SignalTracker, Tone, AppState, Sheet, sheetFor } from './signal.js';
+import { ANALOG, HDZERO } from './kinds.js';
 
-function st({ mode = 'watch', locked = true, ant = [24.0, 18.0], snr = null, fps = 59.9, lat = 38.0, dropped = 0,
-  usb = 'ok', step = 0, steps = 0, pilots = [], active = null, poor = false } = {}) {
+function st({ mode = 'watch', kind = ANALOG, locked = true, ant = [24.0, 18.0], snr = null, fps = 59.9, lat = 38.0, dropped = 0,
+  usb = 'ok', frameAge = null, step = 0, steps = 0, pilots = [], active = null, vtxTemp = null, vtxHot = false, poor = false } = {}) {
   const watch = mode === 'watch'
-    ? { mhz: 5695.0, name: 'R2', locked, fps, bars: 4, antennas: Math.max(ant.length, 1), latencyMs: lat, dropped, usb, poor } : null;
-  return { mode, freqHz: 5695e6, scanStep: step, scanSteps: steps, watch, antSnrDb: ant, snrDb: snr, pilots,
-    dspLoad: 0.4, dropped: 0, decodeDropped: 0, gainDb: 30, latency: {}, chip: 'x', usb3: true, antActive: active };
+    ? { kind, mhz: 5695.0, name: 'R2', locked, fps, bars: 4, antennas: Math.max(ant.length, 1), latencyMs: lat, dropped, usb, poor } : null;
+  return { mode, freqHz: 5695e6, scanStep: step, scanSteps: steps, watch, antSnrDb: ant, snrDb: snr, frameAgeMs: frameAge, pilots,
+    dspLoad: 0.4, dropped: 0, decodeDropped: 0, gainDb: 30, latency: {}, chip: 'x', usb3: true, vtxTemp, vtxHot, antActive: active };
 }
 const pill = (title, detail, tone) => ({ title, detail, tone });
 const row = (letter, text, fraction, tone, active = false) => ({ letter, text, fraction, tone, active });
@@ -16,7 +17,20 @@ const row = (letter, text, fraction, tone, active = false) => ({ letter, text, f
 test('best_marks_the_receiving_row', () => {
   const v = new SignalTracker().update(st({ active: 1 }), 0, false);
   expect(v.antennas.map((a) => a.active)).toEqual([false, true]);
-  expect(v.antennas.map((a) => a.text)).toEqual(['24 dB', '18 dB']); // both readings are real
+  expect(v.antennas.map((a) => a.text)).toEqual(['24 dB', '18 dB']); // analog: both readings are real
+});
+
+test('hdzero_best_idle_is_an_estimate', () => {
+  const v = new SignalTracker().update(st({ kind: HDZERO, ant: [24.0, 17.0], active: 0 }), 0, false);
+  expect(v.antennas.map((a) => a.text)).toEqual(['24 dB', '~17 dB']);
+  expect(v.antennas[1].fraction).toBeCloseTo(0.425, 6);
+  expect(v.antennas.map((a) => a.active)).toEqual([true, false]);
+});
+
+test('hdzero_best_unlocked_rows_are_dashes', () => {
+  const t = new SignalTracker(); t.tuned(0);
+  const v = t.update(st({ kind: HDZERO, locked: false, ant: [0.0, 0.0], active: 0 }), 5000, false);
+  expect(v.antennas.map((a) => a.text)).toEqual(['—', '—']);
 });
 
 test('no_active_no_mark', () => {
@@ -32,7 +46,17 @@ test('good_signal_no_warnings', () => {
   expect(v.antennas.every((a) => a.tone === Tone.TEXT)).toBe(true);
   expect(v.antennas[0].fraction).toBeCloseTo(0.6, 6); expect(v.antennas[1].fraction).toBeCloseTo(0.45, 6);
   expect(v.fps).toBe('59.9'); expect(v.lat).toBe('38 ms'); expect(v.channel).toBe('R2 · 5695 MHz');
-  expect(v.fpsTone).toBe(Tone.TEXT); expect(v.latTone).toBe(Tone.TEXT); expect(v.pulse).toBe(false);
+  expect(v.fpsTone).toBe(Tone.TEXT); expect(v.latTone).toBe(Tone.TEXT); expect(v.pulse).toBe(false); expect(v.stutterMs).toBe(0);
+});
+
+test('vtx_temp_only_on_a_locked_hdzero_link', () => {
+  const hdz = (o = {}) => st({ kind: HDZERO, ...o });
+  expect(new SignalTracker().update(hdz({ vtxTemp: 5 }), 0, false).temp).toBe('5/8');
+  expect(new SignalTracker().update(hdz(), 0, false).temp).toBeNull(); // no sensor
+  expect(new SignalTracker().update(hdz({ locked: false, vtxTemp: 5 }), 0, false).temp).toBeNull();
+  expect(new SignalTracker().update(st({ vtxTemp: 5 }), 0, false).temp).toBeNull(); // analog
+  expect(new SignalTracker().update(hdz({ vtxTemp: 7 }), 0, false).tempTone).toBe(Tone.CAUTION);
+  expect(new SignalTracker().update(hdz({ vtxTemp: 8, vtxHot: true }), 0, false).tempTone).toBe(Tone.CRITICAL);
 });
 
 test('weak_antenna_clear_picture_no_edge', () => {
@@ -61,6 +85,12 @@ test('poor_beats_back', () => {
     return t.update(st({ poor }), 4000, false).edge;
   };
   expect(back(true)).toBe(Tone.CAUTION); expect(back(false)).toBe(Tone.ACCENT);
+});
+
+test('hdzero_uses_its_own_threshold', () => {
+  // 12 dB is weak for analog, a working picture for HDZero
+  const v = new SignalTracker().update(st({ kind: HDZERO, ant: [12.0, 12.0] }), 0, false);
+  expect(v.edge).toBe(Tone.NONE);
 });
 
 test('one_antenna_only_a_row', () => {
@@ -135,6 +165,9 @@ test('tuning_then_searching', () => {
   expect(v.antennas[0]).toEqual(row('A', '3 dB', 0.075, Tone.CAUTION));
   expect(v.antennas[1]).toEqual(row('B', '—', 0, Tone.CAUTION));
   expect(v.edge).toBe(Tone.NONE);
+  // HDZero's front end reports 0 (or less) while unlocked: no reading, not "0 dB"
+  const h = new SignalTracker().update(st({ kind: HDZERO, locked: false, ant: [0.0, -3.0] }), 0, false);
+  expect(h.antennas.map((a) => a.text)).toEqual(['—', '—']);
 });
 
 test('lost_after_lock', () => {
@@ -188,6 +221,14 @@ test('worst_wins', () => {
   expect(b.edge).toBe(Tone.ACCENT);
 });
 
+test('hdzero_stutter', () => {
+  const v = new SignalTracker().update(st({ kind: HDZERO, frameAge: 180 }), 0, false);
+  expect(v.stutterMs).toBe(180); expect(v.fpsTone).toBe(Tone.CAUTION);
+  expect(v.edge).toBe(Tone.NONE);
+  expect(new SignalTracker().update(st({ frameAge: 180 }), 0, false).stutterMs).toBe(0);
+  expect(new SignalTracker().update(st({ kind: HDZERO, frameAge: 40 }), 0, false).stutterMs).toBe(0);
+});
+
 test('scanning_pill', () => {
   const v = new SignalTracker().update(st({ mode: 'scan', step: 14, steps: 40 }), 0, false);
   expect(v.pill).toEqual(pill('Scanning…', 'step 14 of 40', Tone.TEXT)); expect(v.showStatic).toBe(true);
@@ -195,7 +236,7 @@ test('scanning_pill', () => {
 
 test('idle_without_pilots_says_no_signal', () => {
   expect(new SignalTracker().update(st({ mode: 'idle' }), 0, false).pill).toEqual(pill('No signal', '', Tone.TEXT));
-  const p = { mhz: 5658.0, name: 'R1', std: 'PAL', bars: 3, ageS: 2 };
+  const p = { kind: ANALOG, mhz: 5658.0, name: 'R1', std: 'PAL', bars: 3, ageS: 2 };
   expect(new SignalTracker().update(st({ mode: 'idle', pilots: [p] }), 0, false).pill).toBeNull();
 });
 
@@ -223,4 +264,20 @@ test('unplugged_while_flying_keeps_video_view', () => {
   expect(sheetFor(AppState.NO_ADAPTER, 'watch', true)).toBe(Sheet.NONE);
   expect(sheetFor(AppState.NO_ADAPTER, 'idle', false)).toBe(Sheet.STATUS_CARD);
   expect(sheetFor(AppState.SWITCHING, 'watch', true)).toBe(Sheet.STATUS_CARD);
+});
+
+// the VTX is in a mode the decoder does not take: no picture comes, and the pill says which mode instead of searching
+test('a_mode_not_decoded_is_named', () => {
+  const t = new SignalTracker();
+  t.tuned(0);
+  const s = { ...st({ kind: HDZERO, locked: false }), undecoded: '720p50' };
+  expect(t.update(s, 2500, false).pill).toEqual(pill("Can't show 720p50", 'set the VTX to 720p60, 540p90 or 1080p30', Tone.CAUTION));
+  // also after a picture was there (the pilot changed the mode in flight): not "Signal lost"
+  const u = new SignalTracker();
+  u.tuned(0); u.update(st({ kind: HDZERO }), 500, false);
+  expect(u.update(s, 9000, false).pill?.title).toBe("Can't show 720p50");
+  // a picture is a picture
+  expect(new SignalTracker().update({ ...st({ kind: HDZERO }), undecoded: '720p50' }, 0, false).pill).toBeNull();
+  // and it is said of the watch: not on the idle screen after Stop (the status keeps the last watch's word)
+  expect(t.update({ ...st({ mode: 'idle' }), undecoded: '720p50' }, 12000, false).pill?.title).toBe('No signal');
 });

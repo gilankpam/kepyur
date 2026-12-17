@@ -56,34 +56,35 @@ export function fakeUsb(n = 1) {
   };
 }
 
-/** ?fake: a scan finds F4 and R1, then a locked watch on R1 with two antennas. */
+/** ?fake: a scan finds R1 analog and F4 HDZero, then a locked analog watch on R1 with two antennas. */
 export function fakeScenario(w) {
   let mode = 'idle', step = 0, watch = null, t0 = 0;
   const pilots = [];
   w.onCmd = (line) => {
-    const [op, a] = line.split(' ');
+    const [op, a, b] = line.split(' ');
     if (op === 'scan') { mode = 'scan'; step = 0; }
     if (op === 'stop' && mode === 'scan') mode = pilots.length ? 'watch' : 'idle';
-    if (op === 'watch') { mode = 'watch'; watch = { mhz: Number(a) / 1e6 }; t0 = Date.now(); }
+    if (op === 'watch') { mode = 'watch'; watch = { mhz: Number(a) / 1e6, kind: b === '1' ? 'hdzero' : 'analog' }; t0 = Date.now(); }
     if (op === 'idle') mode = 'idle';
   };
   setInterval(() => {
     if (mode === 'scan') {
       step++;
-      if (step === 8) pilots.push({ mhz: 5800, name: 'F4', std: 'PAL', bars: 4, age_s: 0 });
-      if (step === 20) pilots.push({ mhz: 5658, name: 'R1', std: 'NTSC', bars: 3, age_s: 0 });
-      if (step >= 28) { mode = 'watch'; watch = { mhz: 5658 }; t0 = Date.now(); }
+      if (step === 8) pilots.push({ kind: 'hdzero', mhz: 5800, name: 'F4', std: '', bars: 4, age_s: 0 });
+      if (step === 20) pilots.push({ kind: 'analog', mhz: 5658, name: 'R1', std: 'NTSC', bars: 3, age_s: 0 });
+      if (step >= 28) { mode = 'watch'; watch = { mhz: 5658, kind: 'analog' }; t0 = Date.now(); }
     }
     const locked = mode === 'watch' && Date.now() - t0 > 1200;
     const name = watch ? (pilots.find((p) => Math.abs(p.mhz - watch.mhz) < 4)?.name ?? '') : '';
     const jitter = Math.sin(Date.now() / 900) * 3;
     w.emit({ ev: 'status', st: {
       mode, freq_hz: 5658e6, scan_step: step, scan_steps: 28, open: true, usb3: true, chip: '8812BU',
-      watch_hz: watch ? watch.mhz * 1e6 : 0,
-      watch: mode === 'watch' ? { mhz: watch.mhz, name, locked, fps: locked ? 59.94 : 0, bars: 4, antennas: 2,
+      watch_hz: watch ? watch.mhz * 1e6 : 0, watch_kind: watch?.kind,
+      watch: mode === 'watch' ? { kind: watch.kind, mhz: watch.mhz, name, locked, fps: locked ? 59.94 : 0, bars: 4, antennas: 2,
         latency_ms: 38 + jitter, dropped: 0, usb: 'ok' } : undefined,
       ant_snr_db: mode === 'watch' ? [27 + jitter, 19 - jitter] : [], pilots, dsp_load: 0.42, dropped: 0, decode_dropped: 0, gain_db: 30,
       latency: { usb_q: 1.2, demod: 6.1, decode_q: 0.4, decode: 9.8, field: 7.9, display: 4.1 },
+      link: watch?.kind === 'hdzero' ? { vtx_temp: 0x84 } : undefined,
     } });
   }, 250);
 }

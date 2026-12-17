@@ -1,6 +1,7 @@
-// A measure of the picture (the sync's depth over its noise) held over half seconds, for the apps' edges: poor once
-// a window's mean is under `line`, ok again only once one is over `back` (above `line`), so a picture on the line
-// does not flicker.
+// A measure of the picture (analog: the sync's depth over its noise; HDZero: the share of its blocks damaged) held
+// over half seconds, for the apps' edges: poor once a window's mean is past `line`, ok again only once one is past
+// `back`, so a picture on the line does not flicker. Which way is worse follows from the two: back above line, lower
+// is worse; back below line, higher is worse.
 #pragma once
 #include <cstdint>
 
@@ -21,8 +22,9 @@ class PictureGrade {
     sum_ += value * weight, w_ += weight;
     if (now_ms - t0_ < kWindowMs) return;
     const double mean = sum_ / w_;
-    if (!poor_ && mean < line_) poor_ = true;
-    else if (poor_ && mean > back_) poor_ = false;
+    const bool lower_worse = back_ > line_;
+    if (!poor_ && (lower_worse ? mean < line_ : mean > line_)) poor_ = true;
+    else if (poor_ && (lower_worse ? mean > back_ : mean < back_)) poor_ = false;
     sum_ = w_ = 0;
   }
   bool poor() const { return poor_; }

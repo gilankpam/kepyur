@@ -23,7 +23,7 @@ class ReadoutTest {
     }
 
     @Test fun stats_lines_from_status() {
-        val s = RadioStatus("watch", 0.0, 0, 0, null, emptyList(), null, emptyList(), 0.42, 3, 1, 20.0,
+        val s = RadioStatus("watch", 0.0, 0, 0, null, emptyList(), null, null, emptyList(), 0.42, 3, 1, 20.0,
             linkedMapOf("usb_q" to 2.1, "demod" to 4.0), "", true)
         val l = statsLines(s)
         assertTrue(l.toString(), l.containsAll(listOf("CPU 42 %", "DROP 3 / 1", "usb_q 2 ms", "demod 4 ms", "GAIN 20 dB")))

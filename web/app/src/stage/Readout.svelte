@@ -1,5 +1,5 @@
 <script>
-  // Readout.kt: channel, antenna bars (the Best arrow), FPS and LAT drawn on the window:
+  // Readout.kt: channel, antenna bars (the Best arrow), FPS, LAT and the HDZero VTX's TEMP drawn on the window:
   // a 128 px stack in a letterbox, or one 20 px line along the top or bottom edge.
   import { Placement } from '../lib/readout.js';
   import { Tone } from '../lib/tone.js';
@@ -19,7 +19,7 @@
     c.font = font(12);
     for (const a of s.antennas) w += 18 + c.measureText(a.letter).width + 6 + 32 + 6 + c.measureText(a.text).width;
     w += 18 + c.measureText('FPS ' + s.fps).width + 18 + c.measureText('LAT ' + s.lat).width;
-    return w;
+    return s.temp != null ? w + 18 + c.measureText('TEMP ' + s.temp).width : w;
   }
 
   $effect(() => {
@@ -27,7 +27,7 @@
     const s = v;
     const dpr = devicePixelRatio || 1;
     const c = canvas.getContext('2d');
-    const rows = s.antennas.length + 2;
+    const rows = s.antennas.length + (s.temp != null ? 3 : 2);
     const W = stack ? 128 : Math.ceil(lineWidth(c, s)) + 1;
     const H = stack ? 33 + 20 * (rows - 1) + 8 : 20;
     height = H;
@@ -67,6 +67,7 @@
       y += 4;
       kvStack('FPS', s.fps, s.fpsTone, y); y += 20;
       kvStack('LAT', s.lat, s.latTone, y); y += 20;
+      if (s.temp != null) kvStack('TEMP', s.temp, s.tempTone, y);
     } else {
       const y = 14;
       let x = (W - lineWidth(c, s)) / 2;
@@ -81,6 +82,7 @@
       x += 18;
       x = kvLine('FPS ', s.fps, s.fpsTone, x, y) + 18;
       x = kvLine('LAT ', s.lat, s.latTone, x, y) + 18;
+      if (s.temp != null) kvLine('TEMP ', s.temp, s.tempTone, x, y);
     }
   });
 </script>

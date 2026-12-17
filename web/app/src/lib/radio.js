@@ -1,5 +1,5 @@
 // The page's side of the radio: commands to public/worker.js (kepyur.wasm, web/kepyur_web.cpp), each answered by
-// a "reply" event; status, log and frame events from it.
+// a "reply" event; status, OSD, log and frame events from it.
 //   worker -> page: {t:'ready'}, {t:'fatal', msg}, {t:'ev', json}, {t:'painted', n, ms}, {t:'log', text}
 //   page -> worker: {t:'cmd', text}, {t:'canvas', canvas} (the video's OffscreenCanvas, transferred)
 
@@ -24,7 +24,7 @@ export function createRadio(worker, { timeoutMs = 15000, readyMs = 30000 } = {})
           clearTimeout(w.timer);
           w.resolve({ ok: e.ok, text: e.text });
         }
-      } else fire(e.ev, e); // status
+      } else fire(e.ev, e); // status, osd
     } else if (m.t === 'log') fire('log', m.text);
     else if (m.t === 'ready') readyResolve(true);
     else if (m.t === 'fatal') {

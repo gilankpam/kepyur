@@ -1,12 +1,13 @@
 <script>
-  // MainActivity's video view: the 4:3 picture as large as fits (AspectFrame), centred; over it the static and the
-  // pill; over the whole window the edge stripes, the readout and the stats. The picture layer
+  // MainActivity's video view: the picture (4:3, or 16:9 when an HDZero VTX says so) as large as fits (AspectFrame), centred; over it the OSD, static,
+  // pill and stutter border; over the whole window the edge stripes, the readout and the stats. The picture layer
   // slides into its left letterbox while the channel panel is open.
   import { onMount } from 'svelte';
   import EdgeStripes from './EdgeStripes.svelte';
   import StaticView from './StaticView.svelte';
   import VideoChrome from './VideoChrome.svelte';
   import Readout from './Readout.svelte';
+  import OsdView from './OsdView.svelte';
   import Stats from './Stats.svelte';
   import Button from '../widgets/Button.svelte';
   import { placeReadout, Placement } from '../lib/readout.js';
@@ -34,12 +35,15 @@
 <div class="stage" bind:clientWidth={w} bind:clientHeight={h} onpointerdown={onpointer} role="presentation">
   <div class="layer" style:transform={app.panelShown ? `translateX(${-letterbox}px)` : 'none'}>
     <canvas bind:this={canvas} width="720" height="480" class="video" style:width="{pw}px" style:height="{ph}px"></canvas>
+    {#if app.osdVisible && app.osd}
+      <OsdView osd={app.osd} width={w} height={h} pictureHeight={ph} />
+    {/if}
     <div class="picture" style:width="{pw}px" style:height="{ph}px">
       {#if running && app.video?.showStatic}<StaticView width={pw} height={ph} />{/if}
       {#if app.unplugged && app.needsPick}
         <div class="pick"><Button label="Connect" icon="usb" primary onclick={() => app.connect(true)} /></div>
       {/if}
-      {#if running}<VideoChrome pill={app.video?.pill} lineAbove={showReadout && placement === Placement.TOP_LINE} />{/if}
+      {#if running}<VideoChrome pill={app.video?.pill} stutterMs={app.video?.stutterMs ?? 0} lineAbove={showReadout && placement === Placement.TOP_LINE} />{/if}
     </div>
   </div>
   {#if running && app.video}

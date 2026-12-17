@@ -18,6 +18,14 @@ import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.abs
 
+val SCAN_FOR = listOf("All", "Analog", "HDZero")
+
+fun scanSystems(segment: Int): Int = when (segment) {
+    1 -> Native.SCAN_ANALOG
+    2 -> Native.SCAN_HDZERO
+    else -> Native.SCAN_BOTH
+}
+
 fun rowState(p: Pilot, watching: Boolean): Pair<String, Tone> = when {
     watching -> "Watching" to Tone.ACCENT
     p.ageS <= 15 -> "Live" to Tone.MUTED
@@ -26,8 +34,8 @@ fun rowState(p: Pilot, watching: Boolean): Pair<String, Tone> = when {
 
 // pilots come only from scans: a channel watched from Last used or by hand gets a row of its own, first
 fun panelRows(pilots: List<Pilot>, w: Watch?): List<Pilot> =
-    if (w == null || pilots.any { abs(it.mhz - w.mhz) < 4 }) pilots
-    else listOf(Pilot(w.mhz, w.name, "", w.bars, 0)) + pilots
+    if (w == null || pilots.any { it.kind == w.kind && abs(it.mhz - w.mhz) < 4 }) pilots
+    else listOf(Pilot(w.kind, w.mhz, w.name, "", w.bars, 0)) + pilots
 
 fun countText(mode: String, n: Int): String = if (mode == "scan") "$n found so far" else "$n found"
 
@@ -46,7 +54,7 @@ fun pilotLabel(p: Pilot, channels: List<Channel>) =
 
 /** Right-docked list of what the scan found; scan progress and Stop while scanning. While nothing is watched it is the
  *  start screen: held open, Last used on top, and a "Scan" prompt until the first scan. */
-class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: () -> Unit, onStop: () -> Unit,
+class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: (Int) -> Unit, onStop: () -> Unit,
                    private val onTuneManually: () -> Unit, onClose: () -> Unit, private val onLast: (Tuned) -> Unit,
                    onSettings: () -> Unit) : LinearLayout(ctx) {
     private class Progress(ctx: Context) : View(ctx) {
@@ -65,6 +73,10 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
                       val bars: SignalBars) { var tone: Tone? = null }
 
     private val count = label(ctx, "", 12f, 500, K.TEXT3, mono = true)
+    private val seg = Segmented(ctx, SCAN_FOR, 0, 40f) {}
+    var segment: Int
+        get() = seg.selected
+        set(v) { seg.selected = v }
     private val idleBar = LinearLayout(ctx)
     private val scanBar = LinearLayout(ctx)
     private val scanTitle = label(ctx, "", 12f, 600, K.TEXT, mono = true)
@@ -81,10 +93,10 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
     private val lastBadge = FrameLayout(ctx)
     private var last: Tuned? = null
     private var scanned = false   // a scan has run since the app started: until then the empty list asks for one
-    private val rescan = small(secondaryButton(ctx, "Scan", R.drawable.ic_refresh) { onRescan() })
+    private val rescan = small(secondaryButton(ctx, "Scan", R.drawable.ic_refresh) { onRescan(seg.selected) })
     private val emptyTitle = label(ctx, "Scan to find your video", 18f, 600, K.TEXT)
-    private val emptyBody = label(ctx, "Scan looks across the 5.8 GHz bands.", 13f, 400, K.TEXT2)
-    private val emptyScan = small(primaryButton(ctx, "Scan", R.drawable.ic_refresh) { onRescan() })
+    private val emptyBody = label(ctx, "Choose what to scan for, then Scan.", 13f, 400, K.TEXT2)
+    private val emptyScan = small(primaryButton(ctx, "Scan", R.drawable.ic_refresh) { onRescan(seg.selected) })
 
     /** False while the panel is the start screen: no X, nothing behind it to go back to. */
     var closable = true
@@ -119,7 +131,8 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
         addView(header)
 
         idleBar.apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12f), 0, dp(12f), dp(10f)) }
-        idleBar.addView(rescan, LayoutParams(0, dp(48f), 1f))
+        idleBar.addView(seg, LayoutParams(0, -2, 1f))
+        idleBar.addView(rescan, LayoutParams(-2, dp(48f)).apply { marginStart = dp(8f) })
         addView(idleBar)
 
         scanBar.apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16f), 0, dp(12f), dp(12f)) }
@@ -184,13 +197,13 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
         if (showLast && last != this.last) {
             this.last = last
             lastName.put(channelLabel(nearestChannel(channels, last!!.hz / 1e6)?.name ?: "", last.hz / 1e6))
-            lastBadge.removeAllViews(); lastBadge.addView(sourceBadge(context, "Analog"))
+            lastBadge.removeAllViews(); lastBadge.addView(sourceBadge(context, last.kind, "Analog"))
         }
         count.put(countText(s.mode, s.pilots.size))
         idleBar.visibility = if (scanning) GONE else VISIBLE
         scanBar.visibility = if (scanning) VISIBLE else GONE
         if (scanning) {
-            scanTitle.put("Scanning")
+            scanTitle.put("Scanning · " + SCAN_FOR[seg.selected])
             step.put("step ${s.scanStep} of ${s.scanSteps}")
             progress.f = if (s.scanSteps > 0) s.scanStep.toFloat() / s.scanSteps else 0f
             val mhz = s.freqHz / 1e6
@@ -208,7 +221,7 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
         }
         for ((i, r) in items.withIndex()) {
             val p = ps[i]
-            val on = watching != null && abs(watching.hz - p.mhz * 1e6) < 4e6
+            val on = watching != null && watching.kind == p.kind && abs(watching.hz - p.mhz * 1e6) < 4e6
             val (word, tone) = rowState(p, on)
             r.state.put(word)
             if (r.tone != tone) {   // restyle only on a change: setTextColor and setBackgroundColor allocate
@@ -224,7 +237,7 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
 
     private fun sameRows(ps: List<Pilot>) = ps.size == items.size && items.indices.all {
         val a = items[it].p; val b = ps[it]
-        a.mhz == b.mhz && a.name == b.name && a.std == b.std
+        a.kind == b.kind && a.mhz == b.mhz && a.name == b.name && a.std == b.std
     }
 
     private fun row(p: Pilot, channels: List<Channel>): Row {
@@ -240,7 +253,7 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
         col.addView(name)
         col.addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(sourceBadge(context, p.std.ifEmpty { "Analog" }))
+            addView(sourceBadge(context, p.kind, p.std.ifEmpty { "Analog" }))
             addView(state, LayoutParams(-2, -2).apply { marginStart = dp(8f) })
         }, LayoutParams(-2, -2).apply { topMargin = dp(6f) })
         v.addView(col, LayoutParams(0, -2, 1f).apply { marginStart = dp(13f) })
