@@ -147,16 +147,15 @@ class SignalBars(ctx: Context) : View(ctx) {
     }
 }
 
-/** kind: Native.ANALOG or Native.HDZERO; std: "NTSC" / "PAL" for analog. */
-fun sourceBadge(ctx: Context, kind: Int, std: String): TextView = TextView(ctx).apply {
-    val hdz = kind == Native.HDZERO
-    text = if (hdz) "HDZero" else std
+/** std: "NTSC" / "PAL", or "Analog" when not known. */
+fun sourceBadge(ctx: Context, std: String): TextView = TextView(ctx).apply {
+    text = std
     typeface = Fonts.mono(ctx, 600)
     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
     letterSpacing = 0.02f
     gravity = Gravity.CENTER
-    setTextColor(if (hdz) K.ON_HDZERO else K.TEXT)
+    setTextColor(K.TEXT)
     setPadding(ctx.dpi(5f), 0, ctx.dpi(5f), 0)
     minHeight = ctx.dpi(19f); minimumHeight = ctx.dpi(19f)
-    background = box(if (hdz) K.HDZERO else 0, 5f, ctx, if (hdz) K.HDZERO else K.BADGE_LINE, 1.5f)
+    background = box(0, 5f, ctx, K.BADGE_LINE, 1.5f)
 }

@@ -5,15 +5,12 @@ import kotlin.math.max
 import kotlin.math.min
 
 // shortcut: first guess, tune on hardware (all of these)
-const val WEAK_DB_ANALOG = 15f    // analog's 2-bar line
-const val WEAK_DB_HDZERO = 10f    // recordings: 25 dB one antenna, 15.9 / 18.1 dB two, all with a locked picture
+const val WEAK_DB_ANALOG = 15f    // the 2-bar line
 const val BAR_FULL_DB = 40f
 const val LAT_RISE_MS = 30.0      // over the lowest latency since this lock
 const val FPS_DROP = 0.9          // of the highest fps since this lock
-const val STUTTER_MS = 100L
 const val BACK_MS = 1500L
 const val TUNING_MS = 2000L
-const val VTX_HOT_LEVEL = 7       // of 8: about 63 °C on most VTXs, 86 °C on the Freestyle V2 (hdzero-vtx)
 
 enum class Tone { NONE, TEXT, MUTED, ACCENT, CAUTION, CRITICAL }   // edges: worst wins by this order
 data class AntennaRow(val letter: String, val text: String, val fraction: Float, val tone: Tone,
@@ -21,8 +18,7 @@ data class AntennaRow(val letter: String, val text: String, val fraction: Float,
 data class Pill(val title: String, val detail: String, val tone: Tone)
 data class VideoState(val channel: String, val antennas: List<AntennaRow>, val fps: String, val fpsTone: Tone,
                       val lat: String, val latTone: Tone, val edge: Tone, val pulse: Boolean,  // edge: all four sides
-                      val pill: Pill?, val showStatic: Boolean, val stutterMs: Long,  // stutterMs 0 = none
-                      val temp: String? = null, val tempTone: Tone = Tone.TEXT)     // temp null = no row
+                      val pill: Pill?, val showStatic: Boolean)
 
 class SignalTracker {
     private var tunedAt: Long? = null
@@ -50,25 +46,20 @@ class SignalTracker {
         val searching = waiting && !tuning && !lockedSinceTune
         val lost = waiting && !tuning && lockedSinceTune
 
-        val weak = if (w?.kind == Native.HDZERO) WEAK_DB_HDZERO else WEAK_DB_ANALOG
         val antennas = s.antSnrDb.ifEmpty { listOfNotNull(s.snrDb) }.mapIndexed { i, db ->
             val letter = ('A' + i).toString()
-            // HDZero in Best reads the receiving antenna alone: the other's figure is an estimate from the levels
-            val est = if (w?.kind == Native.HDZERO && s.antActive != null && s.antActive != i) "~" else ""
             when {
                 lost || unplugged -> AntennaRow(letter, "lost", 0f, Tone.CRITICAL)
                 !locked && !searching -> AntennaRow(letter, "—", 0f, Tone.MUTED)
                 db.isNaN() -> AntennaRow(letter, "—", 0f, Tone.CAUTION)  // a dead antenna on a live link is a warning
-                // HDZero's front end reports 0 while unlocked: no reading
-                w?.kind == Native.HDZERO && !locked && db <= 0 -> AntennaRow(letter, "—", 0f, Tone.CAUTION)
-                else -> AntennaRow(letter, est + "%.0f dB".format(Locale.US, db), (db / BAR_FULL_DB).toFloat().coerceIn(0f, 1f),
-                                   if (searching || db < weak) Tone.CAUTION else Tone.TEXT)
+                else -> AntennaRow(letter, "%.0f dB".format(Locale.US, db), (db / BAR_FULL_DB).toFloat().coerceIn(0f, 1f),
+                                   if (searching || db < WEAK_DB_ANALOG) Tone.CAUTION else Tone.TEXT)
             }.copy(active = s.antActive == i)
         }
 
         var edge = Tone.NONE   // all four edges: the picture, not the antennas (their rows say those)
         fun both(t: Tone) { edge = maxOf(edge, t) }
-        var fpsTone = Tone.MUTED; var latTone = Tone.MUTED; var stutter = 0L
+        var fpsTone = Tone.MUTED; var latTone = Tone.MUTED
         if (locked) {
             w!!
             fpsTone = Tone.TEXT; latTone = Tone.TEXT
@@ -82,8 +73,6 @@ class SignalTracker {
             maxFps = max(maxFps, w.fps); lastDropped = w.dropped
             if (fpsDrop || latTone == Tone.CAUTION) both(Tone.CAUTION)
             if (nowMs < backUntil) both(Tone.ACCENT)
-            // a held HDZero frame: the readout says so, the edges stay calm
-            if (w.kind == Native.HDZERO) s.frameAgeMs?.takeIf { it > STUTTER_MS }?.let { stutter = it; fpsTone = Tone.CAUTION }
         }
         // "fallback": a watch at 20 MS/s after faults, steady for the rest of it (a warning); "unstable": faulting now
         val usbBad = w != null && w.usb == "unstable" && !unplugged
@@ -97,8 +86,6 @@ class SignalTracker {
             s.mode == "scan" -> Pill("Scanning…", "step ${s.scanStep} of ${s.scanSteps}", Tone.TEXT)
             usbBad -> Pill("USB link unstable", "", Tone.CRITICAL)
             tuning -> Pill("Tuning", ch, Tone.TEXT)
-            // HDZero in a mode the decoder does not take: no picture will come until the pilot changes it
-            s.undecoded != null && waiting -> Pill("Can't show ${s.undecoded}", "set the VTX to 720p60, 540p90 or 1080p30", Tone.CAUTION)
             searching -> Pill("Searching", ch, Tone.CAUTION)
             lost -> Pill("Signal lost", "picture returns by itself", Tone.CRITICAL)
             s.mode == "idle" && s.pilots.isEmpty() -> Pill("No signal", "", Tone.TEXT)
@@ -108,9 +95,7 @@ class SignalTracker {
             if (locked) "%.1f".format(Locale.US, w!!.fps) else "—", fpsTone,
             if (locked) "%.0f ms".format(Locale.US, w!!.latencyMs) else "—", latTone,
             // static only until this channel's first picture: after a loss the last frame stays (where it went down)
-            edge, edge == Tone.CRITICAL, pill, !locked && !lockedSinceTune, stutter,
-            s.vtxTemp?.takeIf { locked && w!!.kind == Native.HDZERO }?.let { "$it/8" },
-            if (s.vtxHot) Tone.CRITICAL else if ((s.vtxTemp ?: 0) >= VTX_HOT_LEVEL) Tone.CAUTION else Tone.TEXT)
+            edge, edge == Tone.CRITICAL, pill, !locked && !lockedSinceTune)
     }
 }
 

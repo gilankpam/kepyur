@@ -69,7 +69,6 @@ open class MainActivity : Activity() {
     internal lateinit var root: FrameLayout
     private lateinit var videoFrame: AspectFrame
     private lateinit var overlay: AspectFrame  // static and the pill, over the picture: the same shape
-    internal val pictureAspect get() = videoFrame.aspect  // 4:3, or 16:9 when an HDZero VTX says so
     private lateinit var pictureLayer: FrameLayout   // one layer so the channel panel can slide the picture and its overlays together
     private lateinit var readout: Readout
     private lateinit var stats: TextView
@@ -93,8 +92,6 @@ open class MainActivity : Activity() {
     private val decel = DecelerateInterpolator()
     private val accel = AccelerateInterpolator()
     private var watchingHz = 0.0
-    private var watchingKind = Native.ANALOG
-    private lateinit var osd: OsdView
 
     private val permAction = "com.kepyur.app.USB_PERMISSION"
 
@@ -122,7 +119,6 @@ open class MainActivity : Activity() {
             registerReceiver(permReceiver, IntentFilter(permAction))
         }
         ui.post(poll)
-        ui.post(osdPoll)
         connect()
         intent?.let { debugExtras(it) }
     }
@@ -135,9 +131,8 @@ open class MainActivity : Activity() {
     }
 
     /** adb shell am start -n com.kepyur.app/.MainActivity --ei watchrate 1|2 --ef gain 30 --ez comb true --ei antennas 1|2 --es diversity combine|best --ef record 3
-     *  --es scan analog|hdz|both          scan for those systems
-     *  --ef watch 5769 --es kind analog|hdz   tune there and decode it as that system (default analog), found or not
-     *  --ei pin 1|0|-1                    HDZero: Native.setPin
+     *  --es scan all                      scan (any value)
+     *  --ef watch 5769                    tune there and decode it, found or not
      *  --ez front false|true              the picture through the compositor's queue, or the front buffer (default)
      *  --ez strips false|true             on the front buffer or a Quest layer: each field or frame whole, or in strips (until the
      *                                     setting, Video > Low latency, is next changed or the app restarted)
@@ -157,31 +152,26 @@ open class MainActivity : Activity() {
             Native.setBlindSpotRepair(i.getBooleanExtra("undc", true))
             Native.log("debug: blind spot repair ${i.getBooleanExtra("undc", true)}")
         }
-        if (i.hasExtra("pin")) {
-            Native.setPin(i.getIntExtra("pin", -1))
-            Native.log("debug: pin ${i.getIntExtra("pin", -1)}")
-        }
         if (i.hasExtra("scan") && state == AppState.RUNNING) {
             Native.log("debug: scan ${i.getStringExtra("scan")}")
-            scanFor(when (i.getStringExtra("scan")) { "analog" -> 1; "hdz" -> 2; else -> 0 })
+            scan()
         }
         if (i.hasExtra("watch") && state == AppState.RUNNING) {
             watchingHz = i.getFloatExtra("watch", 5769f) * 1e6
-            watchingKind = if (i.getStringExtra("kind") == "hdz") Native.HDZERO else Native.ANALOG
-            Native.log("debug: watch ${watchingHz / 1e6} MHz as ${i.getStringExtra("kind") ?: "analog"}")
-            watch(watchingHz, watchingKind)
+            Native.log("debug: watch ${watchingHz / 1e6} MHz")
+            watch(watchingHz)
         }
         if (i.hasExtra("gain")) {
             val g = i.getFloatExtra("gain", -1f).toDouble()
             Native.setGain(g)
             Native.log("debug: gain ${if (g < 0) "AGC" else if (g >= 999) "auto" else "$g dB"}")
-            if (watchingHz > 0 && state == AppState.RUNNING && !i.hasExtra("watchrate")) watch(watchingHz, watchingKind)
+            if (watchingHz > 0 && state == AppState.RUNNING && !i.hasExtra("watchrate")) watch(watchingHz)
         }
         if (i.hasExtra("comb")) {
             val on = i.getBooleanExtra("comb", false)
             Native.setComb(on)
             Native.log("debug: comb ${if (on) "on" else "off"}")
-            if (watchingHz > 0 && state == AppState.RUNNING && !i.hasExtra("watchrate")) watch(watchingHz, watchingKind)
+            if (watchingHz > 0 && state == AppState.RUNNING && !i.hasExtra("watchrate")) watch(watchingHz)
         }
         if (i.hasExtra("antennas") || i.hasExtra("diversity")) {  // (neither is stored: the setting is back at the next start)
             val mode = when {
@@ -191,13 +181,13 @@ open class MainActivity : Activity() {
             }
             Native.setDiversity(mode)
             Native.log("debug: diversity $mode")
-            if (watchingHz > 0 && state == AppState.RUNNING && !i.hasExtra("watchrate")) watch(watchingHz, watchingKind)
+            if (watchingHz > 0 && state == AppState.RUNNING && !i.hasExtra("watchrate")) watch(watchingHz)
         }
         if (i.hasExtra("watchrate")) {
             val r = i.getIntExtra("watchrate", 2)
             Native.setWatchRate(r)
             Native.log("debug: watch rate_sel $r")
-            if (watchingHz > 0 && state == AppState.RUNNING) watch(watchingHz, watchingKind)
+            if (watchingHz > 0 && state == AppState.RUNNING) watch(watchingHz)
         }
         if (i.hasExtra("record")) {
             val secs = i.getFloatExtra("record", 3f).toDouble()
@@ -359,7 +349,7 @@ open class MainActivity : Activity() {
     }
 
     // every tune restarts the tracker's "tuning" and "back" timers
-    private fun watch(hz: Double, kind: Int) { endTest(); tracker.tuned(SystemClock.elapsedRealtime()); Native.watch(hz, kind) }
+    private fun watch(hz: Double) { endTest(); tracker.tuned(SystemClock.elapsedRealtime()); Native.watch(hz) }
 
     // a USB test cut short (unplug, a scan or watch): not rerun on the next open, the start panel back
     private fun endTest() {
@@ -371,18 +361,17 @@ open class MainActivity : Activity() {
     // a row or Last used: the user's own choice
     internal fun pick(t: Tuned) {
         if (state != AppState.RUNNING) return
-        watch(t.hz, t.kind)
-        watchingHz = t.hz; watchingKind = t.kind
+        watch(t.hz)
+        watchingHz = t.hz
         prefs.remember(t)
         showPanel(false)
     }
 
     // no preference: from the start panel nothing is watched; on Rescan the radio keeps what is watched
-    private fun scanFor(segment: Int) {
+    private fun scan() {
         if (state != AppState.RUNNING) return
-        panel.segment = segment
         endTest()
-        Native.scan(scanSystems(segment), 0.0, 0)
+        Native.scan(0.0)
         showPanel(true)
     }
 
@@ -418,13 +407,6 @@ open class MainActivity : Activity() {
         }
     }
 
-    private val osdPoll = object : Runnable {
-        override fun run() {
-            if (state == AppState.RUNNING && watchingKind == Native.HDZERO) osd.poll()
-            ui.postDelayed(this, 50)
-        }
-    }
-
     private fun render(json: String) {
         lastJson = json
         val s = JSONObject(json)
@@ -435,18 +417,12 @@ open class MainActivity : Activity() {
             it.optDouble("rate_msps"), it.optDouble("seconds"), it.optLong("banks"), it.optLong("expected"),
             it.optLong("seq_gaps"), it.optLong("restarts"), it.optLong("queue_dropped")) } ?: "Starting\u2026") else if (testRunning) "Starting\u2026" else null
         settings?.refresh(state == AppState.RUNNING, testLine)
-        // watch.locked: a picture is coming (video.locked is the decoder's own flag, true at times with no frame)
-        val locked = s.optJSONObject("watch")?.optBoolean("locked") ?: (s.optJSONObject("video")?.optBoolean("locked") ?: false)
         watchingHz = if (m == "watch") s.optDouble("watch_hz") else watchingHz
-        if (m == "watch") watchingKind = if (s.optString("watch_kind") == "hdzero") Native.HDZERO else Native.ANALOG
         pace(rs)
-        pictureAspect(rs, videoFrame.aspect).let { videoFrame.aspect = it; overlay.aspect = it }
-        // HDZero's OSD (the screen is kept through a lost lock, so it is hidden then)
-        osd.visibility = if (m == "watch" && watchingKind == Native.HDZERO && locked && !unplugged) View.VISIBLE else View.INVISIBLE
         // a changed channel (scan end, Stop, a pick) is a new tune: no "Signal lost" for it
-        val watching = if (m == "watch") rs.watch?.let { Tuned(it.mhz * 1e6, it.kind) } else null
+        val watching = if (m == "watch") rs.watch?.let { Tuned(it.mhz * 1e6) } else null
         watched = watching
-        val key = if (watching != null) "${watching.kind}/${watching.hz}" else ""
+        val key = watching?.hz?.toString() ?: ""
         // and a scan's (or Stop's) pick is remembered like the user's own
         if (key != lastWatchKey && watching != null) { tracker.tuned(SystemClock.elapsedRealtime()); prefs.remember(watching) }
         lastWatchKey = key
@@ -466,7 +442,7 @@ open class MainActivity : Activity() {
         panelHeld = sheet == Sheet.PANEL
         panel.closable = !panelHeld
         if (panelHeld && !panelShown) showPanel(true)
-        chrome.show(v.pill, v.stutterMs)
+        chrome.show(v.pill)
         // test sequencing
         if (testRunning && m == "idle") {
             s.optJSONObject("test")?.let { if (it.optBoolean("done")) { testResults.add(it.toString()); nextTest() } }
@@ -531,9 +507,6 @@ open class MainActivity : Activity() {
         videoFrame.addView(makeVideo(), FrameLayout.LayoutParams(-1, -1))
         pictureLayer = FrameLayout(this)
         pictureLayer.addView(videoFrame, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-        osd = OsdView(this, videoFrame)
-        osd.visibility = View.INVISIBLE
-        pictureLayer.addView(osd, FrameLayout.LayoutParams(-1, -1))
         // static and the pill live over the picture only
         overlay = AspectFrame(this, 4f / 3f)
         staticView = StaticView(this)
@@ -618,7 +591,7 @@ open class MainActivity : Activity() {
         if (d.refreshRate != shownHz) { shownHz = d.refreshRate; Native.setRefresh(shownHz) }
     }
 
-    internal fun newPanel(ctx: Context) = ChannelPanel(ctx, { p -> pick(Tuned(p.mhz * 1e6, p.kind)) }, { scanFor(it) }, { Native.stopScan() },
+    internal fun newPanel(ctx: Context) = ChannelPanel(ctx, { p -> pick(Tuned(p.mhz * 1e6)) }, { scan() }, { Native.stopScan() },
         { openTune() }, { showPanel(false) }, { pick(it) }, { openSettings() })
 
     internal val prefs by lazy { Prefs(this) }
@@ -656,7 +629,7 @@ open class MainActivity : Activity() {
         }
         // the decoder is rebuilt by a new watch; the readout follows prefs on the next poll
         // (watchingHz outlives the watch: only a watch in the last status is rebuilt)
-        if ((key == "comb" || key == "diversity" || (key == "rate40" && watchingKind == Native.ANALOG)) && lastRs?.watch != null && state == AppState.RUNNING) watch(watchingHz, watchingKind)
+        if ((key == "comb" || key == "diversity" || key == "rate40") && lastRs?.watch != null && state == AppState.RUNNING) watch(watchingHz)
     }
 
     /** Settings' Back. */

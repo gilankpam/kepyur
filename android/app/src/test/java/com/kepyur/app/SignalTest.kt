@@ -4,12 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SignalTest {
-    private fun st(mode: String = "watch", kind: Int = Native.ANALOG, locked: Boolean = true,
+    private fun st(mode: String = "watch", locked: Boolean = true,
                    ant: List<Double> = listOf(24.0, 18.0), snr: Double? = null, fps: Double = 59.9, lat: Double = 38.0,
-                   dropped: Long = 0, usb: String = "ok", frameAge: Long? = null, step: Int = 0, steps: Int = 0,
+                   dropped: Long = 0, usb: String = "ok", step: Int = 0, steps: Int = 0,
                    pilots: List<Pilot> = emptyList(), active: Int? = null, poor: Boolean = false): RadioStatus {
-        val w = if (mode == "watch") Watch(kind, 5695.0, "R2", locked, fps, 4, ant.size.coerceAtLeast(1), lat, dropped, usb, poor) else null
-        return RadioStatus(mode, 5695e6, step, steps, w, ant, snr, frameAge, pilots, 0.4, 0, 0, 30.0, emptyMap(), "x", true,
+        val w = if (mode == "watch") Watch(5695.0, "R2", locked, fps, 4, ant.size.coerceAtLeast(1), lat, dropped, usb, poor) else null
+        return RadioStatus(mode, 5695e6, step, steps, w, ant, snr, pilots, 0.4, 0, 0, 30.0, emptyMap(), "x", true,
                            antActive = active)
     }
 
@@ -17,20 +17,7 @@ class SignalTest {
     @Test fun best_marks_the_receiving_row() {
         val v = SignalTracker().update(st(active = 1), 0, false)
         assertEquals(listOf(false, true), v.antennas.map { it.active })
-        assertEquals(listOf("24 dB", "18 dB"), v.antennas.map { it.text })      // analog: both readings are real
-    }
-
-    @Test fun hdzero_best_idle_is_an_estimate() {
-        val v = SignalTracker().update(st(kind = Native.HDZERO, ant = listOf(24.0, 17.0), active = 0), 0, false)
-        assertEquals(listOf("24 dB", "~17 dB"), v.antennas.map { it.text })
-        assertEquals(0.425f, v.antennas[1].fraction, 1e-6f)
-        assertEquals(listOf(true, false), v.antennas.map { it.active })
-    }
-
-    @Test fun hdzero_best_unlocked_rows_are_dashes() {
-        val t = SignalTracker(); t.tuned(0)
-        val v = t.update(st(kind = Native.HDZERO, locked = false, ant = listOf(0.0, 0.0), active = 0), 5000, false)
-        assertEquals(listOf("—", "—"), v.antennas.map { it.text })
+        assertEquals(listOf("24 dB", "18 dB"), v.antennas.map { it.text })      // both readings are real
     }
 
     @Test fun no_active_no_mark() {
@@ -46,17 +33,7 @@ class SignalTest {
         assertTrue(v.antennas.all { it.tone == Tone.TEXT })
         assertEquals(0.6f, v.antennas[0].fraction, 1e-6f); assertEquals(0.45f, v.antennas[1].fraction, 1e-6f)
         assertEquals("59.9", v.fps); assertEquals("38 ms", v.lat); assertEquals("R2 · 5695 MHz", v.channel)
-        assertEquals(Tone.TEXT, v.fpsTone); assertEquals(Tone.TEXT, v.latTone); assertFalse(v.pulse); assertEquals(0L, v.stutterMs)
-    }
-
-    @Test fun vtx_temp_only_on_a_locked_hdzero_link() {
-        val hdz = st(kind = Native.HDZERO)
-        assertEquals("5/8", SignalTracker().update(hdz.copy(vtxTemp = 5), 0, false).temp)
-        assertNull(SignalTracker().update(hdz, 0, false).temp)                                     // no sensor
-        assertNull(SignalTracker().update(st(kind = Native.HDZERO, locked = false).copy(vtxTemp = 5), 0, false).temp)
-        assertNull(SignalTracker().update(st().copy(vtxTemp = 5), 0, false).temp)                  // analog
-        assertEquals(Tone.CAUTION, SignalTracker().update(hdz.copy(vtxTemp = 7), 0, false).tempTone)
-        assertEquals(Tone.CRITICAL, SignalTracker().update(hdz.copy(vtxTemp = 8, vtxHot = true), 0, false).tempTone)
+        assertEquals(Tone.TEXT, v.fpsTone); assertEquals(Tone.TEXT, v.latTone); assertFalse(v.pulse)
     }
 
     @Test fun weak_antenna_clear_picture_no_edge() {
@@ -85,12 +62,6 @@ class SignalTest {
             return t.update(st(poor = poor), 4000, false).edge
         }
         assertEquals(Tone.CAUTION, back(true)); assertEquals(Tone.ACCENT, back(false))
-    }
-
-    @Test fun hdzero_uses_its_own_threshold() {
-        // 12 dB is weak for analog, a working picture for HDZero
-        val v = SignalTracker().update(st(kind = Native.HDZERO, ant = listOf(12.0, 12.0)), 0, false)
-        assertEquals(Tone.NONE, v.edge)
     }
 
     @Test fun one_antenna_only_a_row() {
@@ -169,9 +140,6 @@ class SignalTest {
         assertEquals(AntennaRow("A", "3 dB", 0.075f, Tone.CAUTION), v.antennas[0])
         assertEquals(AntennaRow("B", "—", 0f, Tone.CAUTION), v.antennas[1])
         assertEquals(Tone.NONE, v.edge)
-        // HDZero's front end reports 0 (or less) while unlocked: no reading, not "0 dB"
-        val h = SignalTracker().update(st(kind = Native.HDZERO, locked = false, ant = listOf(0.0, -3.0)), 0, false)
-        assertEquals(listOf("—", "—"), h.antennas.map { it.text })
     }
 
     @Test fun lost_after_lock() {
@@ -225,14 +193,6 @@ class SignalTest {
         assertEquals(Tone.ACCENT, b.edge)  // a weak antenna is no longer an edge
     }
 
-    @Test fun hdzero_stutter() {
-        val v = SignalTracker().update(st(kind = Native.HDZERO, frameAge = 180), 0, false)
-        assertEquals(180L, v.stutterMs); assertEquals(Tone.CAUTION, v.fpsTone)
-        assertEquals(Tone.NONE, v.edge)
-        assertEquals(0L, SignalTracker().update(st(frameAge = 180), 0, false).stutterMs)
-        assertEquals(0L, SignalTracker().update(st(kind = Native.HDZERO, frameAge = 40), 0, false).stutterMs)
-    }
-
     @Test fun scanning_pill() {
         val v = SignalTracker().update(st(mode = "scan", step = 14, steps = 40), 0, false)
         assertEquals(Pill("Scanning…", "step 14 of 40", Tone.TEXT), v.pill); assertTrue(v.showStatic)
@@ -240,7 +200,7 @@ class SignalTest {
 
     @Test fun idle_without_pilots_says_no_signal() {
         assertEquals(Pill("No signal", "", Tone.TEXT), SignalTracker().update(st(mode = "idle"), 0, false).pill)
-        val p = Pilot(Native.ANALOG, 5658.0, "R1", "PAL", 3, 2)
+        val p = Pilot(5658.0, "R1", "PAL", 3, 2)
         assertNull(SignalTracker().update(st(mode = "idle", pilots = listOf(p)), 0, false).pill)
     }
 
@@ -268,21 +228,5 @@ class SignalTest {
         assertEquals(Sheet.NONE, sheetFor(AppState.NO_ADAPTER, "watch", true))
         assertEquals(Sheet.STATUS_CARD, sheetFor(AppState.NO_ADAPTER, "idle", false))
         assertEquals(Sheet.STATUS_CARD, sheetFor(AppState.SWITCHING, "watch", true))
-    }
-
-    // the VTX is in a mode the decoder does not take: no picture comes, and the pill says which mode instead of searching
-    @Test fun a_mode_not_decoded_is_named() {
-        val t = SignalTracker()
-        t.tuned(0)
-        val s = st(kind = Native.HDZERO, locked = false).copy(undecoded = "720p50")
-        assertEquals(Pill("Can't show 720p50", "set the VTX to 720p60, 540p90 or 1080p30", Tone.CAUTION), t.update(s, 2500, false).pill)
-        // also after a picture was there (the pilot changed the mode in flight): not "Signal lost"
-        val u = SignalTracker()
-        u.tuned(0); u.update(st(kind = Native.HDZERO), 500, false)
-        assertEquals("Can't show 720p50", u.update(s, 9000, false).pill?.title)
-        // a picture is a picture
-        assertNull(SignalTracker().update(st(kind = Native.HDZERO).copy(undecoded = "720p50"), 0, false).pill)
-        // and it is said of the watch: not on the idle screen after Stop (the status keeps the last watch's word)
-        assertEquals("No signal", t.update(st(mode = "idle").copy(undecoded = "720p50"), 12000, false).pill?.title)
     }
 }

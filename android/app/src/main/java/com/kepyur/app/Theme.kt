@@ -18,13 +18,11 @@ object K {
     const val ACCENT = 0xFF5CC8FF.toInt()
     const val CAUTION = 0xFFFFB547.toInt()
     const val CRITICAL = 0xFFFF6B57.toInt()
-    const val HDZERO = 0xFFB9A6FF.toInt()
     const val SELECTED = 0xFF132430.toInt()
     const val ON_LIGHT = 0xFF0B0F12.toInt()
     const val CARD_GROUND = 0xFF0B0E10.toInt()
     const val BAR_OFF = 0xFF33404B.toInt()
     const val BADGE_LINE = 0xFF8C9AA6.toInt()
-    const val ON_HDZERO = 0xFF140F24.toInt()
     const val ON_ACCENT = 0xFF04131C.toInt()   // toggle knob
 }
 

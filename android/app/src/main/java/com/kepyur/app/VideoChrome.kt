@@ -9,7 +9,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** Over the picture: the status pill (top centre) and the stutter border with its tab (KVideo). */
+/** Over the picture: the status pill (top centre) (KVideo). */
 class VideoChrome(ctx: Context) : FrameLayout(ctx) {
     private val dot = View(ctx)
     private val title = TextView(ctx).apply { typeface = Fonts.sans(ctx, 600); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f) }
@@ -26,24 +26,10 @@ class VideoChrome(ctx: Context) : FrameLayout(ctx) {
         addView(title)
         addView(detail, LinearLayout.LayoutParams(-2, -2).apply { marginStart = ctx.dpi(7f) })
     }
-    private val border = View(ctx).apply {
-        background = GradientDrawable().apply { setColor(0x2E000000); setStroke(ctx.dpi(3f), K.CAUTION) }   // 18 % black
-        visibility = GONE
-    }
-    private val tab = TextView(ctx).apply {
-        typeface = Fonts.mono(ctx, 600); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f); setTextColor(0xFF1A1204.toInt())
-        setPadding(ctx.dpi(10f), ctx.dpi(3f), ctx.dpi(10f), ctx.dpi(4f))
-        val r = ctx.dp(6f)
-        background = GradientDrawable().apply { setColor(K.CAUTION); cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r) }
-        visibility = GONE
-    }
     private var pillNow: Pill? = null
-    private var stutterNow = 0L
 
     init {
         dot.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(K.TEXT) }
-        addView(border, LayoutParams(-1, -1))
-        addView(tab, LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         addView(pill, LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = ctx.dpi(8f) })
     }
 
@@ -53,15 +39,13 @@ class VideoChrome(ctx: Context) : FrameLayout(ctx) {
         super.onMeasure(w, h)
     }
 
-    // the readout's top line sits over the picture's top edge: pill and tab move below it
+    // the readout's top line sits over the picture's top edge: the pill moves below it
     fun lineAbove(on: Boolean) {
-        val gap = if (on) context.dpi(28f) else 0
-        (pill.layoutParams as LayoutParams).topMargin = context.dpi(8f) + gap
-        (tab.layoutParams as LayoutParams).topMargin = gap
-        pill.requestLayout(); tab.requestLayout()
+        (pill.layoutParams as LayoutParams).topMargin = context.dpi(8f) + if (on) context.dpi(28f) else 0
+        pill.requestLayout()
     }
 
-    fun show(pill: Pill?, stutterMs: Long) {
+    fun show(pill: Pill?) {
         if (pill != pillNow) {
             pillNow = pill
             this.pill.visibility = if (pill == null) GONE else VISIBLE
@@ -70,13 +54,6 @@ class VideoChrome(ctx: Context) : FrameLayout(ctx) {
                 (dot.background as GradientDrawable).setColor(toneColor(pill.tone))
                 detail.text = pill.detail; detail.visibility = if (pill.detail.isEmpty()) GONE else VISIBLE
             }
-        }
-        if (stutterMs != stutterNow) {
-            stutterNow = stutterMs
-            val on = stutterMs > 0
-            border.visibility = if (on) VISIBLE else GONE
-            tab.visibility = if (on) VISIBLE else GONE
-            if (on) tab.text = "STUTTER · frame held $stutterMs ms"
         }
     }
 }

@@ -15,22 +15,17 @@ fun nearestChannel(list: List<Channel>, mhz: Double): Channel? =
 fun channelLabel(name: String, mhz: Double): String =
     (if (name.isBlank()) "" else "$name · ") + "${mhz.roundToLong()} MHz"
 
-// The channels an HDZero VTX can be set to: Raceband, the Lowband, E1, F1, F2, F4 (the radio's kHdzChannels).
-fun hdzeroUses(name: String) = Regex("[LR][1-8]").matches(name) || name in setOf("E1", "F1", "F2", "F4")
-
-data class Tuned(val hz: Double, val kind: Int)
+data class Tuned(val hz: Double)
 
 fun pushRecent(list: List<Tuned>, t: Tuned): List<Tuned> =
-    (listOf(t) + list.filterNot { it.kind == t.kind && abs(it.hz - t.hz) <= 1e6 }).take(3)
+    (listOf(t) + list.filterNot { abs(it.hz - t.hz) <= 1e6 }).take(3)
 
-fun encodeRecent(list: List<Tuned>) = list.joinToString(",") { "${it.hz.roundToLong()}:${it.kind}" }
+fun encodeRecent(list: List<Tuned>) = list.joinToString(",") { "${it.hz.roundToLong()}" }
 
-fun decodeRecent(s: String): List<Tuned> = s.split(",").mapNotNull {
-    val p = it.split(":")
-    val hz = p.getOrNull(0)?.toDoubleOrNull()
-    val kind = p.getOrNull(1)?.toIntOrNull()
-    if (hz == null || kind == null) null else Tuned(hz, kind)
-}
+// (an older version wrote "hz:kind", kind its video system: the frequency is what is kept, each once)
+fun decodeRecent(s: String): List<Tuned> = s.split(",").mapNotNull { e ->
+    e.substringBefore(":").toDoubleOrNull()?.takeIf { e.substringAfter(":", "0").toIntOrNull() != null }?.let { Tuned(it) }
+}.distinct()
 
 // Rows of the channel table in the order pilots read them; other bands (L) have no row.
 fun bandGrid(channels: List<Channel>): List<Pair<Char, List<Channel>>> =
