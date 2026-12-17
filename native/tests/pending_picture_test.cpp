@@ -20,7 +20,7 @@ int main() {
   };
   for (int step = 0; step < 200000; step++) {
     const int op = upto(100);
-    if (op < 2 || !w) {  // another size (NTSC, PAL, HDZero in small): a whole frame
+    if (op < 2 || !w) {  // another size (NTSC, PAL, in small): a whole frame
       w = 4 + upto(3), h = 2 * (8 + upto(3));
       src.assign(static_cast<size_t>(w) * h * 4, 0);
       change(0, h);
