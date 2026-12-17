@@ -1,11 +1,10 @@
 # Kepyur: developer notes
 
-Android FPV receiver for spectating: analog and HDZero. A TP-Link Archer T4U v3 (RTL8812BU) plugged into the
+Android FPV receiver for spectating: analog video. A TP-Link Archer T4U v3 (RTL8812BU) plugged into the
 phone streams 40 MS/s raw IQ through [wifi-sdr](https://github.com/snokvist/wifi-sdr) (fork:
 `gilankpam/wifi-sdr`, branch `kepyur-android`) and [devourer](https://github.com/OpenIPC/devourer); kepyur
-scans the 5.8 GHz bands for analog video and R1..R8 for HDZero, lists the pilots of both in one list, and decodes
-the picked one: analog in colour (NTSC and PAL; grey when the colour burst is too weak), HDZero at 960 x 720 with
-its OSD.
+scans the 5.8 GHz bands for analog video, lists the pilots it finds, and decodes the picked one in colour (NTSC and
+PAL; grey when the colour burst is too weak).
 
 Releases: CI (`.github/workflows/release.yml`) builds and signs both APKs when a `v*` tag is pushed; the tag must
 equal `v` + `versionName` (`android/app/build.gradle.kts`) and `CHANGELOG.md` must have a `## vX.Y.Z` section.
@@ -18,37 +17,17 @@ switching between it, a release, or a locally built kepyur, uninstall first (`ad
 The web version is the app's own decoder compiled to WebAssembly, talking to the adapter over WebUSB, at 20 MS/s
 (what WebUSB can carry); CI (`.github/workflows/pages.yml`) rebuilds it on every push to `main`.
 
-## HDZero
-
-The HDZero decoder lives in `native/dsp/hdz/`; its notes and measurements (speed, gain, two antennas, Quest 3S)
-are in [`native/dsp/hdz/README.md`](../native/dsp/hdz/README.md). One radio serves both systems:
-
-- **Scan** for analog, HDZero or both (`Radio::scan(systems)`): HDZero's eight channels first (a third of a
-  second), then the analog sweep. Each pilot in the list carries its kind and 1..4 signal bars (analog from its
-  SNR, HDZero from its EVM). Neither scan lists the other system's carrier (checked on recordings of both).
-- **Watch** any frequency as either system (`Radio::watch(hz, kind)`), whether or not a scan found anything there.
-- **Status**: `watch` has the same keys for both systems (kind, channel, locked, fps, bars, antennas, latency,
-  load, drops, USB state); each system's own numbers are beside it (`native/radio/radio.h`). `watch.locked`
-  means a picture is coming; HDZero's own lock flag (`video.locked`) also comes on, with no frames, on a
-  transmitter a channel away.
-- The web version stays analog only: HDZero needs 40 MS/s, WebUSB carries 20.
-
-Until the app's screen is redone the HDZero side is reached through the same list (rows say `HDZero`), and from
-adb: `scripts/phone.sh scan analog|hdz|both`, `scripts/phone.sh tune 5769 hdz`.
-
 ## Layout
 
 - `native/dsp/` — analog video decoder (`demod.cpp` the FM discriminator, `video.cpp` sync and fields, the rest
   its modules: see "Weak signal" below), spectrum + pilot finding. No hardware.
-- `native/dsp/hdz/` — HDZero decoder (resampler, OFDM front end, equalizer, block decoder, data link / OSD).
-- `native/radio/` — the adapter (wifi-sdr `Receiver`) + a DSP thread: scan, watch, stream test. `radio.cpp` is
-  what both systems share, `watch_analog.cpp` and `watch_hdz.cpp` each system's pipeline, `rules.cpp` the list
-  and what is watched after a scan.
+- `native/radio/` — the adapter (wifi-sdr `Receiver`) + a DSP thread: scan, watch, stream test. `radio.cpp` the
+  adapter, scan and status, `watch_analog.cpp` the watch's pipeline, `rules.cpp` the list and what is watched after
+  a scan.
 - `native/jni/` — the app's native side; frames go straight to the video Surface.
-- `native/tools/` — desktop: `kp_replay` / `hdz_replay` (recordings), `kp_live` (adapter on this PC), `kp_sim`
+- `native/tools/` — desktop: `kp_replay` (recordings), `kp_live` (adapter on this PC), `kp_sim`
   (kp_live against a recording played back as a tunable adapter).
-- `native/tests/` — `ctest -L kp` in `build/desktop`. HDZero's checks and the sim's HDZero half need HDZero
-  recordings, not in the repository (`-DKEPYUR_HDZ_SPIKE=<dir>`); without them they are left out.
+- `native/tests/` — `ctest -L kp` in `build/desktop`.
 - `android/` — the app (Kotlin, plain Views). `web/` — the web version (`kepyur_web.cpp` + `site/`).
   `scripts/` — build and phone helpers.
 
@@ -61,7 +40,7 @@ git clone https://github.com/gilankpam/kepyur && cd kepyur
 git submodule update --init third_party/libusb third_party/wifi-sdr
 git -C third_party/wifi-sdr submodule update --init external/devourer
 nix-shell
-scripts/build-desktop.sh      # build/desktop/kp_replay, hdz_replay, kp_live, kp_sim
+scripts/build-desktop.sh      # build/desktop/kp_replay, kp_live, kp_sim
 scripts/build-android.sh      # android/app/build/outputs/apk/phone/debug/app-phone-debug.apk
 scripts/build-android.sh quest  # the Quest build: .../apk/quest/debug/app-quest-debug.apk
 scripts/build-web.sh          # build/web/site; serve it with: node web/serve.mjs (http://localhost:8080)
@@ -77,8 +56,8 @@ scripts/phone.sh connect 192.168.1.23:41000       # the port on the Wireless deb
 scripts/phone.sh install
 scripts/phone.sh usbtest    # 60 s at 40 MS/s + 60 s at 20 MS/s, then scan/watch; logs -> logs/
 scripts/phone.sh run        # normal start
-scripts/phone.sh scan hdz   # while it runs: scan for analog | hdz | both
-scripts/phone.sh tune 5769 hdz   # watch a frequency as analog | hdz, found or not
+scripts/phone.sh scan       # while it runs: scan
+scripts/phone.sh tune 5769  # watch a frequency, found or not
 scripts/phone.sh logs NAME  # pull kepyur.log + logcat
 scripts/phone.sh record2    # while watching: record 5 s of both antennas into rec/ (see Two antennas)
 ```
@@ -102,27 +81,21 @@ the speed of a flat app; with it off, levels 4-5 (1.92-2.05 GHz) are allowed (`t
 -1). The headset's refresh follows the video (60 fps: 120 Hz). The picture and the overlay are
 Android-surface layers the compositor reads itself (`native/quest/`).
 
-First run, Quest 3S, 2026-11-30, HDZero on two antennas: 60 fps, 120 Hz, about 13 ms. The app runs
-on cpu3-5 alone (the `immersive` cpuset) and the radio's threads take 2.4 of those three cores at
-1.92 GHz (`/proc/PID/task/TID/schedstat`: each waits a fifth of its time for a core; the status line's
-per-thread `cpu %` does not show it). Unasked, Horizon picks the CPU level by utilization (`crcs` in
-logcat: "Clock levels changed"): 1.92 GHz with dips to 1.65 several times a minute and to 1.38 GHz
-during each adapter reopen, and every large run of dropped front-end blocks (4 in 10 min, 105-918
-blocks) fell on a dip. So the app asks for `XR_EXT_performance_settings` CPU sustained-high when the
-session begins: 2 min after, the level stayed at 4 (1.92 GHz, cores 86 % busy), nothing dropped,
-two reopens included. Not measured: longer, in flight, with passthrough on. The margin is still
-thin. (`debug.oculus.cpuLevel`, if set over adb, pins the CPU until a reboot and hides all of this.)
+The app runs on cpu3-5 alone (the `immersive` cpuset). Unasked, Horizon picks the CPU level by
+utilization (`crcs` in logcat: "Clock levels changed"), with dips to 1.65 GHz several times a minute and
+to 1.38 GHz during each adapter reopen; so the app asks for `XR_EXT_performance_settings` CPU
+sustained-high when the session begins. (`debug.oculus.cpuLevel`, if set over adb, pins the CPU until a
+reboot and hides this.)
 
 ## Known issues
 
 **On a Quest the picture freezes for about 2.5 s, once every one to four minutes.** The adapter stops
 sending samples in the middle of the stream (the "jam"). The app notices after 0.2 s, tries a restart,
 then reopens the adapter (1.6-1.9 s) and carries on; the last frame stays up meanwhile. Seen on a
-Quest 3S with analog and with HDZero, and with both adapters tried (`2357:0138`, `2357:0115`); not on
+Quest 3S, with both adapters tried (`2357:0138`, `2357:0115`); not on
 the desktop (15 minutes without one). How often depends on the USB-C adapter between the headset and
 the Wi-Fi adapter: 0.9 a minute with one, 0.26 with another (2026-11-30), so try another one, or a
-shorter path. The cause is not confirmed: what was measured and ruled out is in
-[`native/dsp/hdz/README.md`](../native/dsp/hdz/README.md), "Quest 3S".
+shorter path. The cause is not confirmed.
 
 ## Desktop bench
 
@@ -131,8 +104,7 @@ build/desktop/kp_replay rec/demo.cs16            # lock numbers
 build/desktop/kp_replay rec/r4.cs16 --cnr 8      # with noise added (CNR in an 18 MHz channel)
 build/desktop/kp_replay rec/r4.cs16 --frames | ffplay -f rawvideo -pixel_format rgb0 -video_size 720x484 -i -
 KP_SIM_FILE=rec/r4.cs16 build/desktop/kp_sim --scan   # scan -> watch without hardware
-build/desktop/kp_live --scan analog --frames | ffplay -f rawvideo -pixel_format rgb0 -video_size 720x484 -framerate 60 -fflags nobuffer -i -
-build/desktop/kp_live --watch 5658 --kind hdz --frames | ffplay -f rawvideo -pixel_format rgb0 -video_size 960x720 -framerate 60 -fflags nobuffer -i -   # (720p60; 720x536 and 1440x1080 in the other modes)
+build/desktop/kp_live --scan --frames | ffplay -f rawvideo -pixel_format rgb0 -video_size 720x484 -framerate 60 -fflags nobuffer -i -
 ```
 
 Measured on bench recordings (R4 NTSC VTX on the bench): 96.5 % of lines locked, no lock losses
@@ -236,56 +208,11 @@ Taken from fpvDROID on 2026-12-09 (branch `fpvdroid-backports`), none of it run 
   antenna has a quarter of the samples). `rec/rec-164411` (20 MS/s) comes out the same with and without. Both
   were recorded with the chip's gain control on, which the repair stands aside for while it steps.
 
-**HDZero, 2026-12-10: fpvDROID's decoder whole** (`native/dsp/hdz` is theirs at `565a8b6`; what changed and the
-checks: `native/dsp/hdz/README.md`, its first section). How kepyur's own code stands around it:
-
-- **The watch** (`radio/watch_hdz.cpp`) keeps kepyur's threads, strips and queues. It builds the resampler and the
-  front end for a band (`hdz::Band`, `Radio::_band`): the wide one at the start of every watch, the narrow
-  (540p60) once `hdz::BandProbe` has seen it in two stretches of samples in a row while the front end has no
-  lock (`detect_hdz`). Both bands come from the 40 MS/s stream: a change of band builds a new front end and does
-  not retune. The mode inside the band is the front end's business; each frame arrives with its `hdz::Mode`.
-- **The picture** is the mode's size (`Frame::width`, `height`: 960 x 720, 720 x 536, 1440 x 1080) and changes
-  with the mode during a watch. A strip's cells are its own rows' (from its first row's first), decoded to their
-  place in the picture.
-- **Status JSON**: `hdz_format` (the mode's name, or the one the VTX's status packet names that the decoder does
-  not take), `hdz_decoded` (false then: no frames come, `Status::held`), `hdz_band` (27 or 17), `aspect`
-  (`"4:3"`, `"16:9"`, `null` while not known: `hdz::picture_aspect`). `hdz_auto` is always true.
-- **The apps** (`Status.kt` / `status.js` `pictureAspect`): HDZero at the status's shape, kept while it is null;
-  analog 4:3. Quest: `quest::quads(size, distance, wide)`.
-- **The scan** tries `kHdzChannels` (20: Raceband, the Lowband, E1, F1, F2, F4), each in the wide band and, with
-  no lock, in the narrow. The front end also locks, badly, on the edge of a VTX 20 MHz away (F1 and F2: in
-  `kp_sim` a VTX on F1 read -21 dB there and -7 dB on F2), so `merge_pilots` drops an HDZero sighting within
-  25 MHz of a better one of the same minute. Not covered: in `kp_sim`, which has no anti-alias filter, a VTX on
-  E1 was also listed on R3 (27 MHz) and one on R3 on F2 (28 MHz); whether an adapter shows that is not known.
-- **A format cannot be forced** any more (`Radio::set_hdz_format`, `kp_live --format`, the web's `hdzformat`).
-- **Checks added**: `ctest -R '^hdz$'` (fpvDROID's on their synthetic transmitter, 387), `hdz_lastrow`,
-  `sim_modes` (the radio on made-up VTXs: one that goes between 720p60 and 1080p30, one that says 1080p24, a
-  540p60 one found by the scan; `kp_hdz_tests --write` makes their three 480 MB recordings in the build
-  directory), the band check under noise in `hdz_unit`. `sim` and `sim_modes` run alone (`RUN_SERIAL`): they are
-  real time and count pictures in a fixed stretch of seconds, and beside seven other tests `sim_modes` came
-  under its count (57 pictures where it asks 60, nothing dropped by the radio).
-- **Kept out of their files, to carry on the next sync** (marked `// kepyur:`): `tools/hdz_replay.cpp` has
-  `--bits` back and no `--osd-font`; `tests/hdz_tests.cpp` has no scan and OSD-drawing tests and has `--write`.
-
-Not measured: anything on a phone or a Quest (the decoder's speed on the PC is as before), the scan's time with 20
-channels on an adapter (8 took a third of a second), any mode but 720p60 on a VTX.
-
-Left in fpvDROID: tuning beside the channel, its spectrum tab, its radio's HDZero scan (which channels are worth
-trying from the band picture) and the OSD drawn into the picture.
-
 **Taken from fpvDROID on 2026-12-15** (565a8b6..ea1b779, branch `fpvdroid-sync`): each of their commits cherry-picked
 with its author and message (`git log --author=Jordan`; what kepyur changed in one is its `kepyur:` paragraph, its
 source the last line). Nothing of it run on a phone, a Quest or an adapter; `ctest -L kp` (76), the web, phone and
 Quest builds.
 
-- **`native/dsp/hdz` is theirs at ea1b779** but `README.md` (kepyur's): 23 HDZero commits, new `channel.cpp`,
-  `prefix.cpp`, `doubt.cpp`, `mrc.h`. The resampler always takes the adapter's offset out (`remove_dc()` is gone):
-  on `ab-r2-bench-g30` antenna A alone now decodes R2 (374 frames, under 60 before; `check_sim.py`). Blocks
-  received badly keep the picture before (`blocks.h` `Hide`): always on in `watch_hdz.cpp`, no setting (fpvDROID's
-  default; 3 to 7 % of the decode). The resampler runs in 16-bit floats on arm64 with FP16 (`resample.h`); their
-  speed figures are from two phones, not the Quest. Their tests: `hdz_rules`, `hdz_hide`, and `hdz` and
-  `weak_signal` as a ctest entry a case (`cmake/case_tests.cmake`, labelled `kp`).
-- **The HDZero front end is let off the fastest core while the phone caps its clock** (`cores.h` `PinRule`).
 - **Analog**: the fold's read before its sums fixed; colour line by line only on clean bursts; the sync low-pass
   four samples a step with the comb filter (`biquad.h` `FourAhead`); the channel filter wide enough for the sync tip
   and placed where the signal lies (`dsp/carrier_span.*`; a weak VTX 2-3 MHz off the tuning now acquires).
@@ -293,19 +220,18 @@ Quest builds.
   for a strong one (a second at the receiver's ceiling), up at once when it collapses; only banks the chip stamped
   at the pick are read. Their gain owner (`GainControl`, `StampedGain`) is not taken: `watch_analog.cpp`
   `watch_gain_analog` does that part. Their levels are from a Pixel 8 Pro: not checked on the T4U or T3U Plus.
-- **HDZero Auto gain**: a stretch is read only when every bank of it was taken at the gain in use (no skip after a
-  change), and it stops at 36 dB (`rules.h` `GainControl::kTop`).
 - **Low latency on the phone**: no compositor auto refresh where the swaps are seen to reach it (`front_buffer.h`;
   a Pixel 10 Pro XL's picture froze until a tap); after 8 that do not, it is started again with auto refresh.
 
 Not taken: their analog speed work (4765a41: it meets kepyur's own vectorised demod), the analog DVR (ea1b779), the
-USB stream's framing rewrite and the patched wifi-sdr it needs (1b94654, a387d56), the watch-side HDZero speed-ups
-of c8acbf9 (their radio), the spectrum tab (ac45db5).
+USB stream's framing rewrite and the patched wifi-sdr it needs (1b94654, a387d56), the spectrum tab (ac45db5).
+
+fpvDROID syncs take only its analog and shared changes; its HDZero code is left out.
 
 ## Picture grade
 
 The edges turn amber when the watch's status says `"picture":"poor"` (`radio/picture_grade.h`): a half second's
-mean of the picture's own measure past a line, ok again past a second one. Lines in `radio/radio.h`, set on
+mean of the sync's depth over its noise under a line, ok again past a second one. Lines in `radio/radio.h`, set on
 recordings (2026-12-17) by where a frame turns hard to fly on; not yet checked in the air.
 
 - **Analog, `sync_snr`** (the sync's depth over its noise): poor under 7, ok over 9. `kp_replay` prints it.
@@ -320,17 +246,6 @@ recordings (2026-12-17) by where a frame turns hard to fly on; not yet checked i
   | `snow20`, `snow40` (held) | 1.6-3.5 | snow |
 
   (`bench1m-*`, `edge1-4-*`, `far-*`: no analog carrier found, read 0, left out.)
-- **HDZero, damaged share** (the 8 x 8 halves past the hide's limit, frames lost counted whole): poor over 0.45,
-  ok under 0.30. `hdz_replay` prints it each second.
-
-  | recording | damaged | picture |
-  |---|---|---|
-  | `r1-g12` | 0 | clean |
-  | `r1-g12 --snr 12` / `10` | 0.06 / 0.19 | a few sparkles: the hide covers them |
-  | `phone-124122` (the fade) | 0.04-0.19, 1-5 frames lost a second | clean to the eye |
-  | `osd-kepyur-g33-4s` | 0.03-0.18 | clean to the eye |
-  | `r1-g12 --snr 8` | 0.44 | busy blocks, the room still readable |
-  | `r1-g12 --snr 7` / `6` / `5` | 0.59 / 0.73 / 0.85 | hard to fly on |
 
 ## Speed
 
@@ -362,8 +277,8 @@ multiply-adds: 9 ns a sample for one section of four alone, 10.9 ns for both, 18
 the other; timed there with the loop on its own). Stage times at the cap, of 490 ms: filters 215, their inputs
 and the sync median 65, sync tracking with the bursts, levels and frames 80, the picture 125.
 
-What changed, with the HDZero decoder's methods (plain loops over straight arrays that the compilers vectorise; `dsp/vec.h`,
-four floats by the compilers' vector type, where they do not):
+What changed (plain loops over straight arrays that the compilers vectorise; `dsp/vec.h`, four floats by the
+compilers' vector type, where they do not):
 
 - Decoder filters: the eight biquads a sample (sync, luma × 2 and its notch, chroma × 4) are two sections of
   four side by side, over blocks of 1024 samples into the rings (the notch is the second section's fourth lane,
@@ -385,7 +300,7 @@ burst's ±45° is read is decided by rounding. The arm64 build under `qemu-aarch
 
 Not measured: a watch on the Quest with this decoder (the status line's `cpu demod / decode`, drops), anything
 on the phone. Not done, by size on the Quest: the filters on a thread of their own (they are over half the
-decode; the HDZero decoder splits its front end the same way), the combiner's sums on every 4th sample (it is the larger
+decode), the combiner's sums on every 4th sample (it is the larger
 half of what two antennas add to the demod thread), the colour filter's own loop (two fifths of the decode with
 it on). Tried there, no gain: the filters in direct form 1 (14.7 ns a sample), their outputs stored whole and
 sorted after (11.6 ns).
@@ -408,15 +323,6 @@ are in the status (`"latency"`) and in the log's `status:` line:
 Not in it: the camera and VTX, the adapter and USB before a bank arrives (a bank is 0.2 ms long), the screen after
 the post (its compositor and refresh). `kp_sim` on this PC: 0.01 + 0.05 + 0.01 + 0.08 + 7.9 = 8.1 ms.
 
-HDZero is measured the same way, with its own stages: usb queue, resample, front end, equalize (each from the
-queue before it to the queue after), decode queue, decode, and `frame` in place of `field`: half the 409 symbols
-a frame's picture takes (the 17 before them are its header) plus the 15 symbols the equalizer waits for after a
-frame's last, 8.6 ms from the decoder's constants (1.5 ms where the phone draws straight into the display's
-buffer: the frame then goes up in strips of 10 picture rows, 80 lines; 2.2 ms on the Quest, in strips of 18 rows,
-larger because the whole picture is posted to the layer with each). `kp_sim` on this PC,
-one antenna: 0.0 + 0.1 + 0.0 + 0.1 + 0.0 + 1.3 + 8.6 = 10.0 ms. Not measured on a phone or a Quest yet. The
-status's `watch.latency_ms` is the total for whichever system is watched.
-
 ## Two antennas
 
 The RTL8812BU sends both of its antennas in every sample. Settings → Video → Diversity, **Combine** (the default
@@ -435,11 +341,9 @@ costs the combiner a third more (PC: 30 → 41 ms a second of signal at 20 MS/s,
 
 Diversity **Best** (`kp_live --antennas best`, `kp_replay --select`; debug: `--es diversity best|combine`, and
 `--ei antennas 1` for antenna A alone, which the settings no longer offer) receives on one antenna at a time,
-for about one antenna's CPU: analog the cleaner one (the combiner's select mode: its sums over an eighth of the
-samples, a change of antenna carries the carrier's phase through, so it is free), HDZero the stronger one while
-the one in use is weak (`native/dsp/hdz/select.h`; there a change damages its frame, see
-`native/dsp/hdz/README.md` "Best antenna"). The status then has `ant_active` (0 = A, 1 = B) and the readout
-marks that antenna; HDZero's figure for the idle antenna is an estimate from the two levels (`~17 dB`).
+for about one antenna's CPU: the cleaner one (the combiner's select mode: its sums over an eighth of the
+samples, a change of antenna carries the carrier's phase through, so it is free). The status then has
+`ant_active` (0 = A, 1 = B) and the readout marks that antenna.
 Measured on this PC (2026-12-01): analog, combine 58 ms per second of signal, best 16 ms; `ab-move` frames of
 600: A 489, B 558, best 584, combined 585, and with noise added best gets about a third of what combining adds
 over the better antenna (348 against 315 and 413); picture noise on the still take with noise added: combined

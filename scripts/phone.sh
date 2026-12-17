@@ -6,19 +6,17 @@
 #   scripts/phone.sh install                 build + install the debug APK (KEPYUR_FLAVOR=quest: the Quest build)
 #   scripts/phone.sh usbtest                 40 MS/s 60 s + 20 MS/s 60 s stream test, then scan/watch; pulls logs
 #   scripts/phone.sh run                     start normally (scan, list, watch)
-#   scripts/phone.sh scan analog|hdz|both    while the app runs: scan for those systems
-#   scripts/phone.sh tune MHZ analog|hdz     while the app runs: watch that frequency as that system, found or not
+#   scripts/phone.sh scan                    while the app runs: scan
+#   scripts/phone.sh tune MHZ                while the app runs: watch that frequency, found or not
 #   scripts/phone.sh logs [NAME]             pull kepyur.log + logcat into logs/<date>-NAME/
 #   scripts/phone.sh record2 [SECONDS]       while the app is watching: record both antennas (default 5 s) and
 #                                            pull the take into rec/ (then: scripts/antennas.sh rec/NAME.cs16)
-#   scripts/phone.sh strips [SECONDS]        while the app is watching (analog or HDZero): the picture whole against
+#   scripts/phone.sh strips [SECONDS]        while the app is watching: the picture whole against
 #                                            in strips, each SECONDS (default 30) twice in turn; the latency stages
 #                                            and the app's CPU of each (waits up to 10 min for a picture)
 #   scripts/phone.sh bench [REC.cs16]        the decoder's speed on the device, no adapter: kp_replay on 1.2 s of a
 #                                            two-antenna take (default rec/ab-still.cs16), one antenna and both, on
 #                                            a fastest core and on one of the next class
-#   scripts/phone.sh bench-hdz               the same for HDZero: hdz_replay --bench on kepyur-hd's r1-g12
-#                                            (KEPYUR_HDZ_SPIKE, default ../kepyur-hd/spike)
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PKG=com.kepyur.app
@@ -80,37 +78,6 @@ bench() {
   done
 }
 
-# speeds from hdz_replay --bench's stage lines (r1-g12 is 2.0 s of signal)
-speeds() {
-  awk '/speed/ { for (i = 1; i <= NF; i++) if ($i == "speed") w = $(i + 1) }
-       /resample/ { r = $(NF - 1) + 0 } /sync \+ FFT/ { s = $(NF - 1) + 0 } /equalize \+ demap/ { e = $(NF - 1) + 0 }
-       END { m = r > s + e ? r : s + e
-             printf "  whole %s x | front end %.2f x | after resampler split %.2f x\n", w, 2.0 / (r + s + e), 2.0 / m }'
-}
-
-bench_hdz() {
-  local B=$ROOT/build/android-bench D=/data/local/tmp/kepyur REC=${KEPYUR_HDZ_SPIKE:-$ROOT/../kepyur-hd/spike}/rec/r1-g12.cs16
-  [ -f "$REC" ] || { echo "no $REC" >&2; exit 1; }
-  cmake -S "$ROOT/native" -B "$B" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
-    -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=29 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DKEPYUR_RADIO=OFF > /dev/null
-  ninja -C "$B" hdz_replay > /dev/null
-  adb shell mkdir -p $D
-  adb push "$B/hdz_replay" $D/ > /dev/null
-  [ "$(adb shell stat -c %s $D/r1-g12.cs16 2>/dev/null | tr -d '\r')" = "$(stat -c %s "$REC")" ] || adb push "$REC" $D/
-  # core classes by max frequency: the fastest (a phone's X925), then one of the second fastest
-  local freqs big mid c out
-  freqs=$(adb shell 'for c in /sys/devices/system/cpu/cpu[0-9]*; do echo ${c##*cpu} $(cat $c/cpufreq/cpuinfo_max_freq); done' | tr -d '\r')
-  echo "$freqs" | sort -k2,2nr -k1,1n | awk '{ print "  cpu" $1 " " $2 / 1e6 " GHz" }'
-  big=$(echo "$freqs" | sort -k2,2nr | head -1 | cut -d' ' -f1)
-  mid=$(echo "$freqs" | awk -v f="$(echo "$freqs" | sort -k2,2nr | head -1 | cut -d' ' -f2)" '$2 < f' | sort -k2,2nr | head -1 | cut -d' ' -f1)
-  for c in $big $mid; do
-    echo "== cpu$c"
-    out=$(adb shell taskset "$(printf '%x' $((1 << c)))" $D/hdz_replay $D/r1-g12.cs16 --bench | tr -d '\r')
-    echo "$out"
-    echo "$out" | speeds
-  done
-}
-
 # A debug switch's values in turn (strips: --ez strips false true ...), SECS
 # each: per stretch the means of the status lines' latency stages (each the last second's mean, one line every
 # 5 s; the first after the switch left out), the app's CPU, and what the last line says was dropped.
@@ -136,7 +103,7 @@ stretches() {
     adb shell cat "$APP_LOG" | tail -n +$((n0 + 1)) | grep -a "status: watch" | awk -v v="$extra $v" -v cpu=$(awk "BEGIN { print ($c1 - $c0) / 100 / ($t1 - $t0) }") '
       { for (i = 1; i <= NF; i++) if ($i == "fps") fps += $(i + 1)
         if (match($0, /dropped usb[^,]*/)) drop = substr($0, RSTART, RLENGTH)
-        sub(/.*latency /, "")  # usb queue A demod B decode queue C decode D field E display F screen G = H ms (HDZero: frame)
+        sub(/.*latency /, "")  # usb queue A demod B decode queue C decode D field E display F screen G = H ms
         for (i = 1; i <= NF; i++) { if ($i == "field" || $i == "frame") f += $(i + 1); if ($i == "display") d += $(i + 1); if ($i == "screen") s += $(i + 1);
                                     if ($i == "decode" && $(i + 1) != "queue") de += $(i + 1); if ($i == "=") tot += $(i + 1) }
         n++ }
@@ -170,8 +137,8 @@ case "${1:-}" in
     adb shell am force-stop $PKG
     adb shell am start -n $PKG/$ACT
     ;;
-  scan) adb shell am start -n $PKG/$ACT --es scan "${2:-both}" > /dev/null ;;
-  tune) adb shell am start -n $PKG/$ACT --ef watch "$2" --es kind "${3:-analog}" > /dev/null ;;
+  scan) adb shell am start -n $PKG/$ACT --es scan all > /dev/null ;;
+  tune) adb shell am start -n $PKG/$ACT --ef watch "$2" > /dev/null ;;
   logs) pull_logs "${2:-session}" ;;
   record2)
     secs=${2:-5}
@@ -194,7 +161,6 @@ case "${1:-}" in
     echo "take -> $ROOT/rec/$name.cs16 (+ -b.cs16). Next: scripts/antennas.sh rec/$name.cs16"
     ;;
   bench) bench "${2:-}" ;;
-  bench-hdz) bench_hdz ;;
   strips) stretches "${2:-30}" "--ez strips" false true false true ;;
   *) sed -n '2,21p' "$0"; exit 2 ;;
 esac

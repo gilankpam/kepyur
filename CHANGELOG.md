@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **HDZero support removed.** Kepyur is analog only.
+
 ## v0.0.3 — 2026-12-15
 
 - **wifi-sdr on upstream main of 2026-12-15** (a79f701): the adapter frees a USB 3 stall itself once one has
