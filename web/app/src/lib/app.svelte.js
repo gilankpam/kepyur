@@ -3,17 +3,19 @@ import { parseStatus } from './status.js';
 import { parseChannels } from './channels.js';
 import { SignalTracker, AppState, Sheet, sheetFor } from './signal.js';
 import { DIV_BEST, DIV_COMBINE } from './kinds.js';
+import { cutLog, reportText } from './report.js';
 
 // T4U v3, T3U, T3U Plus; Realtek's own 8812BU id
 export const ADAPTERS = [0x0115, 0x012d, 0x0138].map((productId) => ({ vendorId: 0x2357, productId }))
   .concat({ vendorId: 0x0bda, productId: 0xb812 });
 export const ours = (d) => ADAPTERS.some((a) => a.vendorId === d.vendorId && a.productId === d.productId);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const LOG_LINES = 300;
+const LOG_LINES = 2000; // 10 minutes of a watch is ~150 lines; Report a problem cuts by time and size (report.js)
 
 export function createApp({ radio, usb, prefs, now = () => performance.now() }) {
   const tracker = new SignalTracker();
-  const log = []; // the last LOG_LINES lines, always (Copy details, ?debug)
+  const log = []; // the last LOG_LINES lines, always (Copy details, Report a problem, ?debug)
+  const logT = []; // Date.now() of each line in log
   let switching = false; // the USB 3 switch: the adapter disconnects on purpose
   let lastWatchKey = '';
   let watchingHz = 0;
@@ -42,13 +44,14 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     // the video's canvas, handed to the worker once: frames are drawn there, never copied to the page
     attachCanvas: (c) => { const off = c.transferControlToOffscreen(); radio.post({ t: 'canvas', canvas: off }, [off]); },
 
-    connect, retry, pick, scanFor, command: (t) => cmd(t), stopScan, setPref, startUsbTest, details, logLines: () => log,
+    connect, retry, pick, scanFor, command: (t) => cmd(t), stopScan, setPref, startUsbTest, details, report, logLines: () => log,
     get unplugged() { return app.flying && app.state === AppState.NO_ADAPTER; },
   });
 
   function addLog(line) {
     log.push(`${new Date().toLocaleTimeString()} ${line}`);
-    if (log.length > LOG_LINES) log.shift();
+    logT.push(Date.now());
+    if (log.length > LOG_LINES) { log.shift(); logT.shift(); }
     app.logTick++;
   }
   radio.on('log', addLog);
@@ -292,10 +295,18 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     cmd(`test ${t[0]} ${t[1]}`);
   }
 
-  /** "Copy details": the error, the build, the browser and the log. */
+  /** "Copy details": the error, then Report a problem's text. */
   function details() {
-    return [app.errorTitle, app.errorDetail, `build ${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}  ${globalThis.navigator?.userAgent ?? ''}`,
-      '', ...log].join('\n');
+    return [app.errorTitle, app.errorDetail, '', report()].join('\n');
+  }
+
+  /** Report a problem: a header (build, browser, OS, adapter) and the recent log, as one code block. */
+  function report() {
+    const nav = globalThis.navigator;
+    const header = [`Kepyur ${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`, nav?.userAgent?.match(/(Edg|Chrome)\/[\d.]+/)?.[0],
+      nav?.userAgentData?.platform ?? nav?.platform, app.status && `${app.status.chip || 'Adapter'} · USB ${app.status.usb3 ? 3 : 2}`]
+      .filter(Boolean).join(' · ');
+    return reportText(header, cutLog(log, logT));
   }
 
   return app;

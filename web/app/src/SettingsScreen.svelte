@@ -15,6 +15,14 @@
   const positions = ['left', 'right', 'top', 'bottom'];
   const adapter = $derived(app.status ? `${app.status.chip || 'Adapter'} · USB ${app.status.usb3 ? 3 : 2}` : '');
   const build = typeof __BUILD__ === 'string' ? __BUILD__ : 'dev';
+  let copied = $state(false);
+  async function copyLog() {
+    try {
+      await navigator.clipboard.writeText(app.report());
+      copied = true;
+      setTimeout(() => (copied = false), 1500);
+    } catch {}
+  }
 </script>
 
 <Sheet title="Settings" {onback}>
@@ -61,6 +69,10 @@
       <div class="row">
         <div class="col"><div class="head"><b>Adapter</b></div><p class="mono2">{adapter}</p></div>
         {#if app.state === AppState.RUNNING}<span class="ready"><Icon name="check" size={18} />Ready</span>{/if}
+      </div>
+      <div class="row">
+        <div class="col"><div class="head"><b>Report a problem</b></div><p>Copies the app's log. Paste it into your report.</p></div>
+        <Button label={copied ? 'Copied' : 'Copy log'} small onclick={copyLog} />
       </div>
       <button class="dev" aria-expanded={dev} onclick={() => (dev = !dev)}>
         <span class="chev" class:open={dev}><Icon name="back" size={18} /></span>Developer tools
