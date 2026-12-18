@@ -1,0 +1,23 @@
+name: Support another adapter
+description: Ask for a USB Wi-Fi adapter Kepyur does not know yet
+labels: [enhancement]
+body:
+  - type: input
+    id: name
+    attributes:
+      label: Adapter
+      description: Name and version, e.g. TP-Link Archer T4U v5
+    validations:
+      required: true
+  - type: input
+    id: usbid
+    attributes:
+      label: USB ID
+      description: e.g. 2357:0115
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How you found the USB ID
+      description: lsusb, System Information, Device Manager…

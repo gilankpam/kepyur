@@ -1,0 +1,45 @@
+name: Report a problem
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - Android phone
+        - Meta Quest
+        - Web
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: Phone, headset or computer, and its Android / OS version
+    validations:
+      required: true
+  - type: input
+    id: adapter
+    attributes:
+      label: Adapter
+      description: e.g. TP-Link Archer T4U v3
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: "In Kepyur: Settings → About → Report a problem → Copy log (or Copy details on an error card), then paste here."
+    validations:
+      required: true

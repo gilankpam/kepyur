@@ -66,8 +66,8 @@ Settings and the readout.
   Tune, Stats and Settings.
 - **Windows:** swap the adapter's driver for WinUSB once with [Zadig](https://zadig.akeo.ie/) (Options → List All
   Devices → the adapter, e.g. "802.11ac NIC" with USB ID 2357 0115 → WinUSB → Replace Driver). The page walks
-  you through it under "First time on Windows?". Untested so far: reports welcome (open the page with `?debug`
-  and use Copy report).
+  you through it under "First time on Windows?". Untested so far: reports welcome (see
+  [Reporting a problem](#reporting-a-problem)).
 - **Linux:** keep the `rtw88_8822bu` driver off the adapter and give your user access to it (a udev rule).
 - **macOS:** nothing to set up.
 
@@ -76,6 +76,17 @@ Settings and the readout.
 - **Quest:** the picture freezes for about 2.5 s once every one to four minutes while the app restarts the
   adapter. How often depends on the USB-C adapter between the headset and the Wi-Fi adapter, so try another
   one or a shorter path.
+
+## Reporting a problem
+
+1. In Kepyur, open **Settings → About → Report a problem** and tap **Copy log**. On the Quest, open Settings
+   from the menu (pinch with your left hand, palm toward you, or the left controller's ≡ button). If an error
+   card is showing, its **Copy details** button does the same.
+2. [Open an issue](https://github.com/gilankpam/kepyur/issues/new/choose) and paste it in.
+3. Say what you did, what you expected, which phone, headset or computer you used, and which adapter.
+
+The log is plain text: your device model, the adapter, frequencies, signal levels and errors from the last few
+minutes. You can paste it anywhere else too.
 
 ## Building and technical notes
 
