@@ -20,7 +20,11 @@ fun cutLog(lines: List<String>, windowS: Int = REPORT_WINDOW_S, maxBytes: Int = 
             val (h, mi, s) = m.destructured
             val t = h.toInt() * 3600 + mi.toInt() * 60 + s.toInt()
             // shortcut: an earlier run that ended a day or more before the next counts as recent (its "native ready, <date>" line shows it), read the date lines if that confuses reports
-            if (newer >= 0) age += Math.floorMod(newer - t, 86400)
+            // the clock set back (network time, daylight saving's end: up to 2 h) is no gap; further back is midnight
+            if (newer >= 0) {
+                val d = newer - t
+                age += if (d > -7200) maxOf(d, 0) else d + 86400
+            }
             newer = t
         }
         if (age > windowS) break

@@ -17,6 +17,12 @@ class ReportTest {
         assertEquals(3, cutLog(listOf(l("23:58:00"), l("23:59:59"), l("00:03:00"))).size)
     }
 
+    @Test fun clock_stepping_back_keeps_earlier_lines() {
+        // network time set the clock back 3 s; an hour back at the end of daylight saving likewise
+        assertEquals(3, cutLog(listOf(l("10:00:05", "fault"), l("10:00:06"), l("10:00:03"))).size)
+        assertEquals(2, cutLog(listOf(l("02:30:00", "fault"), l("01:31:00"))).size)
+    }
+
     @Test fun previous_run_within_window_is_kept() {
         val out = cutLog(listOf(l("14:00:00", "fault"), l("14:01:00", "kepyur native ready, 2026-12-18"), l("14:02:00")))
         assertEquals(3, out.size)
