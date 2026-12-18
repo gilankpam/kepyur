@@ -493,12 +493,25 @@ open class MainActivity : Activity() {
             .setPositiveButton("OK", null).show()
     }
 
-    internal fun copyDetails(ctx: Context) {
-        val log = getExternalFilesDir(null)!!.absolutePath + "/kepyur.log"
-        (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager)
-            .setPrimaryClip(ClipData.newPlainText("Kepyur details", "$errorTitle\n$errorDetail\nlog: $log"))
-        Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
+    internal fun copyDetails(ctx: Context) = copy(ctx, "Kepyur details", "$errorTitle\n$errorDetail\n\n${logReport()}", "Copied")
+
+    /** Settings' Report a problem. */
+    internal fun copyLog(ctx: Context) = copy(ctx, "Kepyur log", logReport(), "Log copied")
+
+    private fun copy(ctx: Context, label: String, text: String, toast: String) {
+        (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(label, text))
+        Toast.makeText(ctx, toast, Toast.LENGTH_SHORT).show()
     }
+
+    /** A header and the recent log, as one code block (Report.kt). */
+    private fun logReport(): String {
+        val header = listOf("Kepyur ${version()}", "${Build.MANUFACTURER} ${Build.MODEL}", "Android ${Build.VERSION.RELEASE}", adapterLabel())
+            .filter { it.isNotBlank() }.joinToString(" · ")
+        return reportText(header, logTail(getExternalFilesDir(null)!!))
+    }
+
+    private fun version() = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+    private fun adapterLabel() = lastRs?.let { "${it.chip.ifEmpty { "Adapter" }} · USB ${if (it.usb3) 3 else 2}" } ?: ""
 
     @SuppressLint("ClickableViewAccessibility")
     private fun buildUi() {
@@ -613,9 +626,8 @@ open class MainActivity : Activity() {
     internal open fun closeSettings() { settings?.let { root.removeView(it) }; settings = null }
 
     internal fun newSettings(ctx: Context, quest: QuestOptions? = null): SettingsScreen {
-        val version = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
-        val adapter = { lastRs?.let { "${it.chip.ifEmpty { "Adapter" }} \u00b7 USB ${if (it.usb3) 3 else 2}" } ?: "" }
-        return SettingsScreen(ctx, prefs, version, adapter, { settingChanged(it) }, { startUsbTest() }, { settingsBack() }, quest)
+        return SettingsScreen(ctx, prefs, version(), { adapterLabel() }, { settingChanged(it) }, { startUsbTest() }, { copyLog(ctx) },
+            { settingsBack() }, quest)
     }
 
     private fun diversityMode() = if (prefs.diversity == "best") Native.DIV_BEST else Native.DIV_COMBINE

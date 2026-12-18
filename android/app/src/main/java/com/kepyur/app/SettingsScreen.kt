@@ -14,6 +14,7 @@ import android.widget.TextView
 /** Full-screen sheet: Video, Link status, (Quest view, with [quest]), About. Changes apply and save at once; [onChanged] gets the pref's key. */
 class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, private val adapter: () -> String,
                      private val onChanged: (key: String) -> Unit, private val onUsbTest: () -> Unit,
+                     private val onCopyLog: () -> Unit,
                      onBack: () -> Unit, quest: QuestOptions? = null) : LinearLayout(ctx) {
     private val d = { v: Float -> ctx.dpi(v) }
     private val adapterText = label(ctx, adapter(), 13f, 400, K.TEXT2)
@@ -206,6 +207,7 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
     private fun about(version: String) = page("About", null).apply {
         rowLine(row("Kepyur", null, "Version", label(context, version, 15f, 600, K.TEXT2, mono = true)))
         rowLine(row("Adapter", null, "", ready, adapterText))
+        rowLine(row("Report a problem", null, "Copies the app's log. Paste it into your report.", secondaryButton(context, "Copy log") { onCopyLog() }))
         val devBody = LinearLayout(context).apply {
             orientation = VERTICAL; visibility = View.GONE
             background = box(0, 10f, context, K.BUTTON_LINE)
