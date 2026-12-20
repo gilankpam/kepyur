@@ -821,7 +821,8 @@ FrontEnd::FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderO
   _wr.assign(kHb + kTab, 0.f);
   _wi.assign(kHb + kTab, 0.f);
   for (auto *v : {&_er, &_ei, &_cr, &_ci, &_yr, &_yi}) v->assign(kTab / 2 + 2 * kHb + 8, 0.f);
-  _ux.assign(kHb / 2, cf{});
+  _uxr.assign(kHb / 2, 0.f);
+  _uxi.assign(kHb / 2, 0.f);
   _dec = new Decoder(_fs_out, std::move(sink), o, _picture);
   // (the filter goes by the hold's measure of the sync's noise: without the hold there is none)
   if (o.channel_filter && o.hold) _chan = new ChannelFilter(_fs_out, fs_in, shift_hz, o.channel_filter_in);

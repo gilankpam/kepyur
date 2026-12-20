@@ -48,21 +48,31 @@ inline float atan2_bf(float y, float x) {
 }  // namespace
 
 // x2: zeros between the samples, through the halfband (twice its taps). Its odd places are zero but the centre, so each
-// input sample gives one output that is itself (kHb / 4 + 0.5 samples back) and one between, from the even places.
+// input sample gives one output that is itself (kHb / 4 + 0.5 samples back) and one between, from the even places,
+// which are the same from both ends: six products for each, over I and Q as straight arrays so they vectorise.
 void FrontEnd::bring_up(const cf *x, size_t n) {
-  constexpr size_t D = kHb / 2;
-  _ux.resize(D + n);
-  std::copy(x, x + n, _ux.begin() + D);
+  constexpr int D = kHb / 2;
+  _uxr.resize(D + n), _uxi.resize(D + n), _umr.resize(n), _umi.resize(n);
+  for (size_t i = 0; i < n; i++) _uxr[D + i] = x[i].real(), _uxi[D + i] = x[i].imag();
+  const float *__restrict ur = _uxr.data() + D, *__restrict ui = _uxi.data() + D;
+  float *__restrict mr = _umr.data(), *__restrict mi = _umi.data();
+  float h[D / 2 + 1];
+  for (int t = 0; t <= D / 2; t++) h[t] = 2 * _h[2 * t];
+  for (size_t m = 0; m < n; m++) {
+    float ar = 0, ai = 0;
+    for (int t = 0; t <= D / 2; t++) {
+      ar += h[t] * (ur[m - t] + ur[m - (D - t)]);
+      ai += h[t] * (ui[m - t] + ui[m - (D - t)]);
+    }
+    mr[m] = ar, mi[m] = ai;
+  }
   _up.resize(2 * n);
   for (size_t m = 0; m < n; m++) {
-    const cf *u = _ux.data() + D + m;
-    cf a{};
-    for (int t = 0; t <= kHb / 2; t++) a += 2 * _h[2 * t] * u[-t];
-    _up[2 * m] = a;
-    _up[2 * m + 1] = u[-(kHb / 4)];
+    _up[2 * m] = cf(mr[m], mi[m]);
+    _up[2 * m + 1] = cf(ur[m - kHb / 4], ui[m - kHb / 4]);
   }
-  std::copy(_ux.end() - D, _ux.end(), _ux.begin());
-  _ux.resize(D);
+  std::copy(_uxr.end() - D, _uxr.end(), _uxr.begin()), _uxr.resize(D);
+  std::copy(_uxi.end() - D, _uxi.end(), _uxi.begin()), _uxi.resize(D);
 }
 
 void FrontEnd::demod(const cf *xs, size_t n, std::vector<float> &out) {

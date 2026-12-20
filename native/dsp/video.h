@@ -180,7 +180,9 @@ private:
   std::vector<float> _cr, _ci;
   std::vector<float> _yr, _yi;     // decimated, with room in front for the channel filter's history
   int _phase = 0;                  // start of the next halfband window in the next chunk (0 or 1)
-  std::vector<cf> _ux, _up;        // bringing up: the input with kHb / 2 of history in front, and the output
+  std::vector<float> _uxr, _uxi;   // bringing up: the input (I, Q) with kHb / 2 of history in front ...
+  std::vector<float> _umr, _umi;   // ... the samples between, and the output
+  std::vector<cf> _up;
   void bring_up(const cf *x, size_t n);
   std::vector<float> _dbuf;
   std::atomic<PictureOpts> _picture;  // set_picture(): read by the decoder at each line
