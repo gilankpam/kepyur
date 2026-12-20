@@ -381,7 +381,6 @@ open class MainActivity : Activity() {
         if (!scanSession) {
             resumeHz = if (watched != null) watchingHz else null
             scanSession = true
-            spectrum.resetHold()
         }
         Native.survey(prefs.lowBand)
         showPanel(true)

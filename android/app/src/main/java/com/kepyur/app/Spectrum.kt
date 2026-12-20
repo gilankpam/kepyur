@@ -20,10 +20,6 @@ fun parseSpectrum(json: String): Spectrum? = try {
 fun spectrumAxis(lowBand: Boolean): ClosedFloatingPointRange<Double> =
     if (lowBand) 5340.0..5955.0 else 5630.0..5955.0
 
-fun maxHold(hold: FloatArray?, db: FloatArray): FloatArray =
-    if (hold == null || hold.size != db.size) db.copyOf()
-    else FloatArray(db.size) { i -> val h = hold[i]; val d = db[i]; if (h.isNaN() || d > h) d else h }
-
 data class PeakLabel(val pilot: Pilot, val mhz: Double, val db: Float, val text: String)
 
 fun peakLabels(pilots: List<Pilot>, s: Spectrum, axis: ClosedFloatingPointRange<Double>, channels: List<Channel>): List<PeakLabel> =

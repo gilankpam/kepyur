@@ -32,12 +32,6 @@ class SpectrumTest {
         assertEquals(5340.0..5955.0, spectrumAxis(true))
     }
 
-    @Test fun max_hold_nan_aware() {
-        val n = Float.NaN
-        assertArrayEquals(floatArrayOf(2f, 1f, 5f), maxHold(floatArrayOf(n, 1f, 5f), floatArrayOf(2f, n, 3f)), 0f)
-        assertArrayEquals(floatArrayOf(1f), maxHold(floatArrayOf(5f, 6f), floatArrayOf(1f)), 0f)
-        assertArrayEquals(floatArrayOf(1f), maxHold(null, floatArrayOf(1f)), 0f)
-    }
 
     @Test fun labels_at_highest_bin_near_pilot() {
         val db = FloatArray(40) { 1f }.also { it[(5659.0 - 5650.0).times(2).toInt()] = 20f }

@@ -377,7 +377,7 @@ channel list on the right.
   the simulator a pass takes about 2 s, about 5 s with the low band.
 - **Band picture.** fpvDROID's `BandMap` (upstream 6f9343c, `native/dsp/spectrum.cpp`): 5300 to 6000 MHz in 0.5 MHz
   bins, each step's 12 ms spectrum fed into it. `Radio::spectrum_json` gives it to the app (`Native.spectrum`); the
-  chart rules (axis, max hold, peak labels) are in `Spectrum.kt`.
+  chart rules (axis, peak labels) are in `Spectrum.kt`.
 - **Quest.** Opening the menu does not scan; Scan starts it. Closing the menu window (Home included) during a scan
   ends it and goes back to the channel watched before.
 - **Test.** `kp_live --survey` and `--low-band-at S` (low band on after S seconds); ctest `sim` has a survey case

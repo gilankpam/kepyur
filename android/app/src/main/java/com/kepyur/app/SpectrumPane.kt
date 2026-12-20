@@ -17,8 +17,9 @@ import android.widget.TextView
 import kotlin.math.abs
 
 private const val TOP_DB = 45f   // the chart's fixed scale, dB over the floor; higher is clipped
+private const val DB_STEP = 15f  // a grid line every 15 dB
 
-/** The scan screen's left area: the band picture of the looping scan (Native.spectrum), its max hold, the sweep line,
+/** The scan screen's left area: the band picture of the looping scan (Native.spectrum), the sweep line,
  *  the channels under it, and a label per listed pilot that picks it. */
 class SpectrumPane(ctx: Context, private val onPick: (Pilot) -> Unit, private val onLowBand: (Boolean) -> Unit) : FrameLayout(ctx) {
     private val chart = Chart(ctx)
@@ -31,7 +32,6 @@ class SpectrumPane(ctx: Context, private val onPick: (Pilot) -> Unit, private va
     }
     private val chipOn = box(K.SELECTED, 8f, ctx, K.ACCENT)
     private val chipOff = box(K.RAISED, 8f, ctx, K.LINE)
-    private var hold: FloatArray? = null
     private val tags = ArrayList<FrameLayout>()   // peak labels, reused; the pilot each picks is its tag
     private var tagChannels: List<Channel>? = null
     private var tagLow = false
@@ -63,9 +63,6 @@ class SpectrumPane(ctx: Context, private val onPick: (Pilot) -> Unit, private va
         chip.setTextColor(if (on) K.ACCENT else K.TEXT2)
     }
 
-    /** The max hold starts again (a new scan session). */
-    fun resetHold() { hold = null }
-
     /** Each status while the screen is up. s null (the radio not open): an empty chart. accentMhz: the label there
      *  (±4 MHz) is the watched / last picked one. */
     fun show(s: Spectrum?, pilots: List<Pilot>, lowBand: Boolean, accentMhz: Double?, channels: List<Channel>) {
@@ -75,8 +72,7 @@ class SpectrumPane(ctx: Context, private val onPick: (Pilot) -> Unit, private va
             chart.channels(axisChannels(lowBand, channels).sortedBy { it.mhz })
         }
         val axis = spectrumAxis(lowBand)
-        if (s != null) hold = maxHold(hold, s.db)
-        chart.set(s, hold, axis)
+        chart.set(s, axis)
         val labels = if (s == null) emptyList() else peakLabels(pilots, s, axis, channels)
         for ((i, l) in labels.withIndex()) {
             val t = if (i < tags.size) tags[i] else newTag().also { tags.add(it); addView(it, 1, LayoutParams(-2, -2)) }   // below the bar: the Low band chip wins the overlap
@@ -126,20 +122,20 @@ class SpectrumPane(ctx: Context, private val onPick: (Pilot) -> Unit, private va
         private var names: Array<String> = emptyArray()
         private var freqs: Array<String> = emptyArray()
         private var s: Spectrum? = null
-        private var holdDb: FloatArray? = null
         private var lo = 5630.0
         private var hi = 5955.0
         private var l = 0f; private var t = 0f; private var r = 0f; private var b = 0f
-        private val live = Path(); private val fill = Path(); private val old = Path(); private val held = Path()
+        private val live = Path(); private val fill = Path(); private val old = Path()
         private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
         private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = (K.ACCENT and 0xFFFFFF) or 0x1A000000 }
-        private val dash = DashPathEffect(floatArrayOf(dp(2f), dp(3f)), 0f)
         private val tick = DashPathEffect(floatArrayOf(dp(3f), dp(3f)), 0f)
         private fun sp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics)
         private val axisText = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Fonts.mono(ctx, 400); textSize = sp(10f); color = K.TEXT3 }
         private val nameText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Fonts.mono(ctx, 600); textSize = sp(10f); color = K.TEXT2; textAlign = Paint.Align.CENTER
         }
+        private val dbText = Paint(axisText).apply { textAlign = Paint.Align.RIGHT }
+        private val dbMarks = Array(3) { "${(DB_STEP * (it + 1)).toInt()}" }
         private val ascent = -axisText.fontMetrics.ascent
 
         fun channels(chs: List<Channel>) {
@@ -148,8 +144,8 @@ class SpectrumPane(ctx: Context, private val onPick: (Pilot) -> Unit, private va
             invalidate()
         }
 
-        fun set(s: Spectrum?, hold: FloatArray?, axis: ClosedFloatingPointRange<Double>) {
-            this.s = s; holdDb = hold; lo = axis.start; hi = axis.endInclusive
+        fun set(s: Spectrum?, axis: ClosedFloatingPointRange<Double>) {
+            this.s = s; lo = axis.start; hi = axis.endInclusive
             build(); invalidate()
         }
 
@@ -163,12 +159,11 @@ class SpectrumPane(ctx: Context, private val onPick: (Pilot) -> Unit, private va
 
         // NaN (never seen, as at the axis ends) breaks a line; the pass under way (left of at) bright and filled
         private fun build() {
-            live.rewind(); fill.rewind(); old.rewind(); held.rewind()
+            live.rewind(); fill.rewind(); old.rewind()
             val s = s ?: return
             if (r <= l || b <= t) return
             val at = s.atMhz
-            var liveOn = false; var oldOn = false; var holdOn = false; var lastX = 0f
-            val hd = holdDb
+            var liveOn = false; var oldOn = false; var lastX = 0f
             for (i in s.db.indices) {
                 val mhz = s.mhzAt(i)
                 if (mhz !in lo..hi) continue
@@ -176,9 +171,6 @@ class SpectrumPane(ctx: Context, private val onPick: (Pilot) -> Unit, private va
                 val isLive = at <= 0.0 || mhz <= at || (at < 5640.0 && mhz > 5640.0)   // (a pass ends in the low part: the main band is this pass's)
                 if (liveOn && (v.isNaN() || !isLive)) { fill.lineTo(lastX, b); fill.close(); liveOn = false }
                 if (v.isNaN() || isLive) oldOn = false
-                val hv = if (hd != null && i < hd.size) hd[i] else Float.NaN   // (no boxing: this runs per bin)
-                if (hv.isNaN()) holdOn = false
-                else { val y = yOf(hv); if (holdOn) held.lineTo(x, y) else { held.moveTo(x, y); holdOn = true } }
                 if (v.isNaN()) continue
                 val y = yOf(v)
                 if (isLive) {
@@ -194,13 +186,15 @@ class SpectrumPane(ctx: Context, private val onPick: (Pilot) -> Unit, private va
             if (r <= l || b <= t) return
             stroke.pathEffect = null; stroke.strokeWidth = dp(1f)
             stroke.color = K.ROW_LINE
-            for (k in 0..2) { val y = t + (b - t) * (1 + 2 * k) / 7f; c.drawLine(l, y, r, y, stroke) }
+            for (k in dbMarks.indices) {   // grid at 15, 30, 45 dB over the floor, each labelled in the left margin
+                val y = yOf(DB_STEP * (k + 1)); c.drawLine(l, y, r, y, stroke)
+                c.drawText(dbMarks[k], l - dp(6f), y + ascent / 2f, dbText)
+            }
+            c.drawText("dB", l - dp(40f), t - dp(10f), axisText)
             stroke.color = K.LINE; c.drawLine(l, b, r, b, stroke)
 
             c.drawPath(fill, fillPaint)
             stroke.color = K.BUTTON_LINE; stroke.strokeWidth = dp(1.5f); c.drawPath(old, stroke)
-            stroke.color = K.TEXT3; stroke.strokeWidth = dp(1f); stroke.pathEffect = dash; c.drawPath(held, stroke)
-            stroke.pathEffect = null
             stroke.color = K.ACCENT; stroke.strokeWidth = dp(1.75f); c.drawPath(live, stroke)
             val at = s?.atMhz ?: 0.0
             if (at > 0.0 && at in lo..hi) {
