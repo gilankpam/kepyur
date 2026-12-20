@@ -133,13 +133,19 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
     private fun video(quest: Boolean) = page("Video", "Settings that cost CPU or add latency say so.").apply {
         val cpu = { tag("More CPU", R.drawable.ic_chip) }
         // (the Quest: what it gains through the headset's compositor is not measured)
-        rowLine(row("Low latency", cpu(), "Each part of the picture goes to the screen as soon as it is received, without waiting for the rest of the frame: " +
-            (if (quest) "less delay." else "about 9 ms less delay.") + " A seam can show across fast motion. Uses more CPU.",
-            toggle("Low latency", prefs.strips, "strips") { prefs.strips = it }))
+        val strips = toggle("Low latency", prefs.strips, "strips") { prefs.strips = it }
+        val stripsRow = row("Low latency", cpu(), "Each part of the picture goes to the screen as soon as it is received, without waiting for the rest of the frame: " +
+            (if (quest) "less delay." else "about 9 ms less delay.") + " A seam can show across fast motion. Uses more CPU. Unavailable while Stabilize is on.", strips)
+        val syncStrips = {
+            strips.checked = lowLatencyShown(prefs.strips, prefs.stabilize)
+            strips.isEnabled = !prefs.stabilize; stripsRow.alpha = if (prefs.stabilize) 0.5f else 1f
+        }
+        syncStrips()
+        rowLine(stripsRow)
         rowLine(row("Colour filter", cpu(), "Fewer rainbow fringes on fine detail and OSD text. Uses more CPU.",
             toggle("Colour filter", prefs.comb, "comb") { prefs.comb = it }))
         rowLine(row("Stabilize", cpu(), "Steadies a shaking picture from a wing or ground vehicle. The picture is zoomed in slightly. Turns Low latency off while on, and uses more CPU.",
-            toggle("Stabilize", prefs.stabilize, "stabilize") { prefs.stabilize = it }))
+            toggle("Stabilize", prefs.stabilize, "stabilize") { prefs.stabilize = it; syncStrips() }))
         val modes = listOf("combine", "best")
         val seg = Segmented(context, listOf("Combine", "Best"), modes.indexOf(prefs.diversity).coerceAtLeast(0), 42f) {
             prefs.diversity = modes[it]; onChanged("diversity")
@@ -234,3 +240,6 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
         addView(devBody, LayoutParams(-1, -2))
     }
 }
+
+/** Low latency's toggle: off while Stabilize is on (which turns strips off), the saved value otherwise */
+internal fun lowLatencyShown(strips: Boolean, stabilize: Boolean) = strips && !stabilize
