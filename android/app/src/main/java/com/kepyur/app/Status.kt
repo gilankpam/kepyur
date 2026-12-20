@@ -10,7 +10,8 @@ data class RadioStatus(val mode: String, val freqHz: Double, val scanStep: Int, 
                        val antSnrDb: List<Double>, val snrDb: Double?, val pilots: List<Pilot>,
                        val dspLoad: Double, val dropped: Long, val decodeDropped: Long, val gainDb: Double,
                        val latency: Map<String, Double>, val chip: String, val usb3: Boolean,
-                       val antActive: Int? = null)  // Diversity "Best": the antenna receiving now (0 = A); null otherwise
+                       val antActive: Int? = null,  // Diversity "Best": the antenna receiving now (0 = A); null otherwise
+                       val rateAuto: Boolean = false, val watchMsps: Double = 0.0)  // the analog rate: Auto, and the watch's now
 
 fun parseStatus(json: String): RadioStatus {
     val o = JSONObject(json)
@@ -31,5 +32,6 @@ fun parseStatus(json: String): RadioStatus {
     return RadioStatus(o.optString("mode", "idle"), o.optDouble("freq_hz", 0.0), o.optInt("scan_step"), o.optInt("scan_steps"),
         w, ant, if (o.has("snr_db")) o.optDouble("snr_db") else null, pilots, o.optDouble("dsp_load", 0.0),
         o.optLong("dropped"), o.optLong("decode_dropped"), o.optDouble("gain_db", 0.0), lat, o.optString("chip"),
-        o.optBoolean("usb3"), if (o.has("ant_active")) o.optInt("ant_active") else null)
+        o.optBoolean("usb3"), if (o.has("ant_active")) o.optInt("ant_active") else null,
+        o.optBoolean("rate_auto"), o.optDouble("watch_msps", 0.0))
 }

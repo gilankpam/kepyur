@@ -9,6 +9,22 @@ fun diversityFrom(stored: String?, antennas2: Boolean?): String = when {
     else -> "combine"
 }
 
+/** The analog rate as stored ("10" | "20" | "40" | "auto"; anything unknown: 20), or before it was ever stored what
+ *  the "Analog at 40 MS/s" switch ("rate40") meant: on = Auto (40, down by itself when the link cannot keep up, as the
+ *  switch did), off = 20. */
+fun analogRateFrom(stored: String?, rate40: Boolean?): String = when {
+    stored == "10" || stored == "20" || stored == "40" || stored == "auto" -> stored
+    stored == null && rate40 == true -> "auto"
+    else -> "20"
+}
+
+/** The radio's watch rate (Native.setWatchRate) for an analog rate: rate_sel 3 / 2 / 1, Auto -1. */
+fun rateSel(analogRate: String): Int = when (analogRate) { "10" -> 3; "40" -> 1; "auto" -> -1; else -> 2 }
+
+/** Under the setting in Auto: the rate it is at now ("" when not Auto or not watching). */
+fun analogRateLabel(analogRate: String, inUseMsps: Double): String =
+    if (analogRate == "auto" && inUseMsps > 0) "Auto (%.0f MS/s)".format(java.util.Locale.US, inUseMsps) else ""
+
 class Prefs(ctx: Context) {
     private val p = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
@@ -20,10 +36,10 @@ class Prefs(ctx: Context) {
     var stabilize: Boolean
         get() = p.getBoolean("stabilize", false)
         set(v) = p.edit().putBoolean("stabilize", v).apply()
-    /** Analog at 40 MS/s, the chip tuned beside the channel (off: 20 MS/s) */
-    var rate40: Boolean
-        get() = p.getBoolean("rate40", false)
-        set(v) = p.edit().putBoolean("rate40", v).apply()
+    /** "10" | "20" | "40" | "auto": the analog watch's rate, MS/s (Auto: 40, down while the link drops data) */
+    var analogRate: String
+        get() = analogRateFrom(p.getString("analog_rate", null), if (p.contains("rate40")) p.getBoolean("rate40", false) else null)
+        set(v) = p.edit().putString("analog_rate", v).apply()
     /** "combine" | "best": what a watch does with the adapter's two antennas */
     var diversity: String
         get() = diversityFrom(p.getString("diversity", null), if (p.contains("antennas2")) p.getBoolean("antennas2", true) else null)

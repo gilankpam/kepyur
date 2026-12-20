@@ -109,7 +109,7 @@ open class MainActivity : Activity() {
         Native.setStrips(prefs.strips)  // the native Radio lives for the whole process
         Native.setStabilize(prefs.stabilize)
         Native.setDiversity(diversityMode())
-        Native.setWatchRate(if (prefs.rate40) 1 else 2)
+        Native.setWatchRate(rateSel(prefs.analogRate))
         Native.log("start, mode=$mode, ${Build.MANUFACTURER} ${Build.MODEL} Android ${Build.VERSION.RELEASE}")
         buildUi()
         val f = IntentFilter().apply {
@@ -135,7 +135,7 @@ open class MainActivity : Activity() {
         debugExtras(intent)
     }
 
-    /** adb shell am start -n com.kepyur.app/.MainActivity --ei watchrate 1|2 --ef gain 30 --ei antennas 1|2 --es diversity combine|best --ef record 3
+    /** adb shell am start -n com.kepyur.app/.MainActivity --ei watchrate 1|2|3|-1 --ef gain 30 --ei antennas 1|2 --es diversity combine|best --ef record 3
      *  --es scan all                      scan (any value)
      *  --ef watch 5769                    tune there and decode it, found or not
      *  --ez front false|true              the picture through the compositor's queue, or the front buffer (default)
@@ -653,7 +653,7 @@ open class MainActivity : Activity() {
 
     internal fun newSettings(ctx: Context, quest: QuestOptions? = null): SettingsScreen {
         return SettingsScreen(ctx, prefs, version(), { adapterLabel() }, { settingChanged(it) }, { startUsbTest() }, { copyLog(ctx) },
-            { settingsBack() }, quest)
+            { settingsBack() }, quest) { lastRs?.watchMsps ?: 0.0 }
     }
 
     private fun diversityMode() = if (prefs.diversity == "best") Native.DIV_BEST else Native.DIV_COMBINE
@@ -662,12 +662,12 @@ open class MainActivity : Activity() {
         when (key) {
             "diversity" -> { Native.setDiversity(diversityMode()); Native.log("settings: diversity ${prefs.diversity}") }
             "strips" -> { Native.setStrips(prefs.strips); Native.log("settings: strips ${prefs.strips}") }  // (from the next field or frame)
-            "rate40" -> { Native.setWatchRate(if (prefs.rate40) 1 else 2); Native.log("settings: analog at 40 MS/s ${prefs.rate40}") }
+            "analog_rate" -> { Native.setWatchRate(rateSel(prefs.analogRate)); Native.log("settings: analog rate ${prefs.analogRate}") }
             "stabilize" -> { Native.setStabilize(prefs.stabilize); Native.log("settings: stabilize ${prefs.stabilize}") }  // (from the next field)
         }
         // the decoder is rebuilt by a new watch; the readout follows prefs on the next poll
         // (watchingHz outlives the watch: only a watch in the last status is rebuilt)
-        if ((key == "diversity" || key == "rate40") && lastRs?.watch != null && state == AppState.RUNNING) watch(watchingHz)
+        if ((key == "diversity" || key == "analog_rate") && lastRs?.watch != null && state == AppState.RUNNING) watch(watchingHz)
     }
 
     /** Settings' Back. */

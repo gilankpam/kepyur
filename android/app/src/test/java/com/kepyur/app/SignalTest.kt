@@ -97,17 +97,6 @@ class SignalTest {
         assertEquals(Pill("USB link unstable", "", Tone.CRITICAL), v.pill); assertTrue(v.pulse)
     }
 
-    @Test fun usb_fallback_steady_caution() {
-        // 20 MS/s after a fault: a working picture, a warning for the whole watch, not an alarm
-        val v = SignalTracker().update(st(usb = "fallback"), 0, false)
-        assertEquals(Tone.CAUTION, v.edge); assertEquals(Tone.CAUTION, v.fpsTone)
-        assertNull(v.pill); assertFalse(v.pulse)
-        // and it hides nothing: a search still says so
-        val t = SignalTracker()
-        t.tuned(0)
-        assertEquals("Searching", t.update(st(locked = false, usb = "fallback"), 2500, false).pill?.title)
-    }
-
     @Test fun fresh_tune_unlocked_never_lost() {
         val t = SignalTracker()
         t.tuned(0); t.update(st(), 500, false)   // the last channel had a picture

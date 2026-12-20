@@ -18,6 +18,13 @@ class StatusTest {
         assertEquals(1, s.pilots.size); assertEquals(5658.0, s.pilots[0].mhz, 0.0); assertEquals(2L, s.pilots[0].ageS)
     }
 
+    @Test fun parse_rate_in_use() {  // the analog rate: Auto or not, and the rate the watch is at
+        val s = parseStatus("""{"mode":"watch","watch_msps":20,"rate_auto":true,"pilots":[]}""")
+        assertTrue(s.rateAuto); assertEquals(20.0, s.watchMsps, 0.0)
+        val old = parseStatus("""{"mode":"idle","pilots":[]}""")
+        assertFalse(old.rateAuto); assertEquals(0.0, old.watchMsps, 0.0)
+    }
+
     @Test fun picture_poor_parsed() {
         assertTrue(parseStatus("""{"mode":"watch","watch":{"locked":true,"picture":"poor"},"pilots":[]}""").watch!!.poor)
     }

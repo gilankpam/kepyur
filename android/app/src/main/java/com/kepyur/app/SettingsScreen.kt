@@ -15,7 +15,8 @@ import android.widget.TextView
 class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, private val adapter: () -> String,
                      private val onChanged: (key: String) -> Unit, private val onUsbTest: () -> Unit,
                      private val onCopyLog: () -> Unit,
-                     onBack: () -> Unit, quest: QuestOptions? = null) : LinearLayout(ctx) {
+                     onBack: () -> Unit, quest: QuestOptions? = null,
+                     private val rateInUse: () -> Double = { 0.0 }) : LinearLayout(ctx) {
     private val d = { v: Float -> ctx.dpi(v) }
     private val adapterText = label(ctx, adapter(), 13f, 400, K.TEXT2)
     private val ready = LinearLayout(ctx).apply {
@@ -24,6 +25,7 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
         addView(label(ctx, "Ready", 14f, 600, K.ACCENT), LayoutParams(-2, -2).apply { marginStart = d(6f) })
     }
     private val testText = label(ctx, "", 12f, 400, K.TEXT2, mono = true).apply { visibility = View.GONE; maxLines = 3 }
+    private val rateText = label(ctx, "", 13f, 600, K.TEXT2).apply { visibility = View.GONE }  // Auto's rate now
     private val runTest = secondaryButton(ctx, "Run test") { onUsbTest() }
     private val scroll = ScrollView(ctx)
     private val nav = ArrayList<LinearLayout>()
@@ -88,6 +90,9 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
         if (test != null && testText.text != test) testText.text = test
         runTest.isEnabled = test == null
         runTest.alpha = if (test == null) 1f else 0.5f
+        val rate = analogRateLabel(prefs.analogRate, rateInUse())
+        rateText.visibility = if (rate.isEmpty()) View.GONE else View.VISIBLE
+        if (rateText.text != rate) rateText.text = rate
     }
 
     private fun page(title: String, sub: String?): LinearLayout = LinearLayout(context).apply {
@@ -150,8 +155,12 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
         }
         rowLine(row("Diversity", cpu(), "Combine adds both antennas (A and B) together: the steadiest picture through fades, more CPU. Best receives on the better one alone: less CPU.", null)
             .apply { addView(seg, LayoutParams(d(200f), -2).apply { marginStart = d(16f) }) })
-        rowLine(row("Analog at 40 MS/s", cpu(), "Analog only. The adapter receives twice as wide and tunes beside the channel, which keeps its blind spot out of the picture: cleaner at the edge of range. Needs a steady USB 3 link and more CPU; goes back to 20 MS/s by itself if the link cannot keep up.",
-            toggle("Analog at 40 MS/s", prefs.rate40, "rate40") { prefs.rate40 = it }))
+        val rates = listOf("10", "20", "40", "auto")
+        val rateSeg = Segmented(context, listOf("10", "20", "40", "Auto"), rates.indexOf(prefs.analogRate).coerceAtLeast(1), 42f) {
+            prefs.analogRate = rates[it]; onChanged("analog_rate")
+        }
+        rowLine(row("Analog rate", cpu(), "Analog only. How much the adapter sends over USB, MS/s. 10 halves 20's load; 40 doubles it and keeps the adapter's blind spot out of the picture, with more CPU. Auto starts at 40 and steps down while the link drops data, until the adapter is plugged in again.",
+            null, rateText).apply { addView(rateSeg, LayoutParams(d(240f), -2).apply { marginStart = d(16f) }) })
         addView(label(context, "If the readout shows dropped frames, turn these off first.", 13f, 400, K.TEXT3).apply { maxLines = 2 },
             LayoutParams(-2, -2).apply { topMargin = d(12f) })
     }
