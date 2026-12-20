@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <tuple>
 
 #include "log.h"
 #include "radio.h"
@@ -269,8 +270,7 @@ void Radio::watch_analog(Bank &b) {
 
 // A 10 MS/s watch: the chip's 10 MHz channel (flat to +-4.4 MHz, on the 5 MHz grid) placed again where the video
 // lies, once by the stream's own spectrum (the first placement had only the scan's hump, or only the carrier), then
-// once by the decoder's levels after a solid lock: the swing from the sync tip to white (3.5 sync depths NTSC, 10/3
-// PAL). Each moves the chip only where another grid point holds the span better; the carrier watched stays the
+// once by the decoder's levels after a solid lock (rules.h level_swing, levels_trusted). Each moves the chip only where another grid point holds the span better; the carrier watched stays the
 // same, and the decoder is built again for the new shift: one glitch.
 void Radio::place_narrow(double hz) {
   const int64_t t = now_ms();
@@ -284,16 +284,16 @@ void Radio::place_narrow(double hz) {
     if (!_placed_spectrum) {
       if (const CarrierSpan::Span sp = _fe->span(); sp.found()) {
         _placed_spectrum = true;
-        lo = hz + sp.lo * 1e6, hi = hz + sp.hi * 1e6, why = "the spectrum";
+        std::tie(lo, hi) = seen_span(hz + sp.lo * 1e6, hz + sp.hi * 1e6, centre, hz);
+        why = "the spectrum";
       }
     }
     if (!why && !_placed_lock) {
       const DecoderStats &st = _vstats;
-      if (!st.acquiring && st.lock_recent > 0.9f && st.sync_snr >= 6) {
+      if (levels_trusted(st.acquiring, st.lock_recent, st.sync_snr)) {
         _placed_lock = true;
-        const double k = std::strcmp(st.std_name, "PAL") == 0 ? 10.0 / 3 : 3.5;
-        const double a = st.tip, b = st.tip + st.sign * k * std::fabs(st.blank - st.tip);
-        lo = hz + std::min(a, b) * 1e6, hi = hz + std::max(a, b) * 1e6, why = "the picture's levels";
+        const auto [a, b] = level_swing(st.tip, st.blank, st.sign, std::strcmp(st.std_name, "PAL") == 0);
+        lo = hz + a * 1e6, hi = hz + b * 1e6, why = "the picture's levels";
       }
     }
   }

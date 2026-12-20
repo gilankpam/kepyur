@@ -125,6 +125,23 @@ class AutoRate {
 // than 8.8 MHz: the grid point nearest its middle.
 double narrow_centre(double lo_hz, double hi_hz);
 
+// A 10 MS/s watch's spectrum (CarrierSpan) shows only +-4 MHz of the chip's centre (0.4 fs). A span that reaches within
+// 0.5 MHz of one of those edges and not the other runs on past it: taken as kTypicalSwing long from its other end
+// (spot-5765's swing 7.8 MHz, ab-still's 4.3), so narrow_centre can move the chip that way. The watched carrier is in
+// the swing, so the span always holds it: energy at the edge far from it (a strong video folded in from past the
+// channel, 17-20 dB down) does not run the chip off. Absolute Hz.
+inline constexpr double kTypicalSwing = 7e6;
+std::pair<double, double> seen_span(double lo_hz, double hi_hz, double chip_hz, double carrier_hz);
+
+// The video's swing from the decoder's levels (DecoderStats tip, blank, sign: the right way up, as sync_levels.h keeps
+// them), MHz from the carrier: the sync tip to white, 3.5 sync depths NTSC (10/3 PAL), the raw frequency being sign x
+// level. Upside down the tip is the high end. The carrier (0) is always in it, as in seen_span.
+std::pair<double, double> level_swing(double tip, double blank, double sign, bool pal);
+
+// Levels a placement may go by: locked, and the sync as clean as an ok picture (Radio::kOkSyncSnr). A weak signal's
+// levels shrink together and would read the swing narrow.
+bool levels_trusted(bool acquiring, float lock_recent, float sync_snr);
+
 // 1..4 bars from the SNR: 15 dB -> 2, 25 -> 3, 35 -> 4.
 int snr_bars(float snr_db);
 

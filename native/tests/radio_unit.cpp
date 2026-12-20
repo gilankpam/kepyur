@@ -211,6 +211,50 @@ static void test_narrow_centre_on_the_grid() {
   assert(narrow_centre(5750e6, 5770e6) == 5760e6);  // wider than 8.8: the middle's nearest
 }
 
+// The swing from the decoder's levels (the right way up, as sync_levels.h keeps them) in MHz from the carrier.
+static void test_level_swing_both_ways_up() {
+  const auto [lo, hi] = level_swing(-2.0, -0.9, 1, false);  // NTSC upright: tip to 3.5 depths above it
+  assert(std::fabs(lo + 2.0) < 1e-6 && std::fabs(hi - 1.85) < 1e-6);
+  const auto [ilo, ihi] = level_swing(-3.0, -1.86, -1, false);  // upside down: the tip at +3 MHz, white below it
+  assert(std::fabs(ihi - 3.0) < 1e-6 && std::fabs(ilo + 0.99) < 1e-6);
+  const auto [plo, phi] = level_swing(-2.0, -1.0, 1, true);  // PAL: 10/3 depths
+  assert(std::fabs(plo + 2.0) < 1e-6 && std::fabs(phi - 4.0 / 3) < 1e-6);
+  // levels that leave the carrier out (the decoder on a video folded in from past the channel): the carrier kept in
+  const auto [flo, fhi] = level_swing(4.0, 5.6, 1, false);
+  assert(flo == 0 && std::fabs(fhi - 9.6) < 1e-6);
+}
+
+// Levels a placement may go by: locked, and a sync as clean as the app calls an ok picture.
+static void test_levels_trusted_only_when_clean() {
+  assert(levels_trusted(false, 0.95f, 12));
+  assert(!levels_trusted(false, 0.95f, 6));  // below the poor-picture line's neighbourhood: levels pulled in
+  assert(!levels_trusted(true, 0.95f, 12) && !levels_trusted(false, 0.8f, 12));
+}
+
+// At 10 MS/s the spectrum shows only +-4 MHz of the chip's centre. A span that runs to one edge goes on past it: taken
+// as kTypicalSwing long, so a video mostly below the chip moves it down a step; one that fills both edges stays.
+static void test_seen_span_runs_past_an_edge() {
+  {
+    const auto [lo, hi] = seen_span(5766e6, 5770e6, 5770e6, 5768e6);  // the visible edge 5766: the video goes on below
+    assert(lo == 5770e6 - kTypicalSwing && hi == 5770e6);
+    assert(narrow_centre(lo, hi) == 5765e6);
+  }
+  {
+    const auto [lo, hi] = seen_span(5767e6, 5772e6, 5770e6, 5769e6);  // inside: as seen
+    assert(lo == 5767e6 && hi == 5772e6);
+  }
+  {
+    const auto [lo, hi] = seen_span(5766e6, 5774e6, 5770e6, 5769e6);  // both edges: nothing to go by
+    assert(lo == 5766e6 && hi == 5774e6 && narrow_centre(lo, hi) == 5770e6);
+  }
+  {
+    // energy at the edge far from the carrier (a video folded in from beyond the channel): the carrier is in the
+    // swing, so the chip does not run off from it (sim, 2026-12-21: 5775 -> 5780 for a carrier at 5773)
+    const auto [lo, hi] = seen_span(5776.9e6, 5779e6, 5775e6, 5773e6);
+    assert(lo == 5773e6 && narrow_centre(lo, hi) == 5775e6);
+  }
+}
+
 static void test_snr_bars() {
   assert(snr_bars(10) == 1 && snr_bars(15) == 2 && snr_bars(25) == 3 && snr_bars(35) == 4 && snr_bars(60) == 4);
 }
@@ -358,6 +402,9 @@ int main() {
   test_auto_stops_at_ten();
   test_auto_reset_goes_back_to_forty();
   test_narrow_centre_on_the_grid();
+  test_level_swing_both_ways_up();
+  test_levels_trusted_only_when_clean();
+  test_seen_span_runs_past_an_edge();
   test_picture_grade();
   std::puts("radio_unit: ok");
   return 0;
