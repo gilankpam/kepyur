@@ -207,10 +207,7 @@ std::vector<float> passband_out(std::vector<float> db, double fs) {
   return db;
 }
 
-namespace {
-
-}  // namespace
-
+// TimedBins and BandMap below: fpvDROID's, upstream 6f9343c
 namespace {
 constexpr int64_t kAverageMs = 5000;  // a bin seen this recently is averaged with the new value
 constexpr double kBridgeHz = 3e6;     // the widest gap get() fills in

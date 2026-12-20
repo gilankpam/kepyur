@@ -373,7 +373,7 @@ channel list on the right.
 - **Survey and scan.** `Radio::survey(low_band)` (Android only) is a scan that loops: pass after pass until a
   pick, Stop or leaving, each pass dropping the pilots it did not see. `Radio::scan()` is as before, one pass and then
   watch: the web version and the tools use it. The low band is read at the start of each pass.
-- **Steps.** 40 MS/s, 20 MHz apart: 15 steps (5652 to 5932 MHz), 29 with the low band (5370 to 5630 MHz first). On
+- **Steps.** 40 MS/s, 20 MHz apart: 15 steps (5652 to 5932 MHz), 29 with the low band (5370 to 5630 MHz, scanned after the main band; `scan()` for the web and tools always takes it, 29 steps). On
   the simulator a pass takes about 2 s, about 5 s with the low band.
 - **Band picture.** fpvDROID's `BandMap` (upstream 6f9343c, `native/dsp/spectrum.cpp`): 5300 to 6000 MHz in 0.5 MHz
   bins, each step's 12 ms spectrum fed into it. `Radio::spectrum_json` gives it to the app (`Native.spectrum`); the

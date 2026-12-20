@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Scan screen** (phone and Quest, replaces the Channels screen): a live spectrum of the band on the left, the
+- **Scan screen** (phone and Quest, the Channels screen is now a scan screen): a live spectrum of the band on the left, the
   channel list on the right. The scan runs pass after pass until you pick a channel, tap Stop or leave; a transmitter
   that powers on shows up in the list and as a peak you can tap. A pass takes about 2 s; **Low band** adds the
   5370 to 5630 MHz channels and about 5 s. On the Quest, opening the menu does not scan, Scan does; closing the menu

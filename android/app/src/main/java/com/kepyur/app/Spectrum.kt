@@ -31,7 +31,7 @@ fun peakLabels(pilots: List<Pilot>, s: Spectrum, axis: ClosedFloatingPointRange<
         if (p.mhz !in axis) return@mapNotNull null
         val best = s.db.indices.filter { !s.db[it].isNaN() && abs(s.mhzAt(it) - p.mhz) <= 4.0 }
             .maxByOrNull { s.db[it] } ?: return@mapNotNull null
-        val name = nearestChannel(channels, p.mhz)?.name.orEmpty()
+        val name = p.name.ifBlank { nearestChannel(channels, p.mhz)?.name.orEmpty() }   // as the list row names it
         PeakLabel(p, s.mhzAt(best), s.db[best], (if (name.isEmpty()) "" else "$name ") + p.mhz.roundToLong())
     }
 

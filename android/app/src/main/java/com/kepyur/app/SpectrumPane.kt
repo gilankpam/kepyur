@@ -77,9 +77,9 @@ class SpectrumPane(ctx: Context, private val onPick: (Pilot) -> Unit, private va
         val axis = spectrumAxis(lowBand)
         if (s != null) hold = maxHold(hold, s.db)
         chart.set(s, hold, axis)
-        val labels = if (s == null) emptyList() else peakLabels(pilots, s, axis, chart.axisChs)
+        val labels = if (s == null) emptyList() else peakLabels(pilots, s, axis, channels)
         for ((i, l) in labels.withIndex()) {
-            val t = if (i < tags.size) tags[i] else newTag().also { tags.add(it); addView(it, LayoutParams(-2, -2)) }
+            val t = if (i < tags.size) tags[i] else newTag().also { tags.add(it); addView(it, 1, LayoutParams(-2, -2)) }   // below the bar: the Low band chip wins the overlap
             t.tag = l.pilot
             val tv = t.getChildAt(0) as TextView
             val on = accentMhz != null && abs(l.pilot.mhz - accentMhz) <= 4.0
@@ -92,11 +92,19 @@ class SpectrumPane(ctx: Context, private val onPick: (Pilot) -> Unit, private va
                 tv.background = tagBox(on)   // one each: a drawable shared by views of other sizes draws at the wrong bounds
                 tv.setTextColor(if (on) K.ON_ACCENT else K.TEXT)
             }
-            t.translationX = chart.xOf(l.mhz) - t.measuredWidth / 2f
-            t.translationY = chart.yOf(l.db) - t.measuredHeight
             t.visibility = VISIBLE
         }
+        placed = labels; place()
         for (i in labels.size until tags.size) tags[i].visibility = GONE
+    }
+
+    private var placed: List<PeakLabel> = emptyList()
+    private fun place() {
+        for ((i, l) in placed.withIndex()) {
+            val t = tags[i]
+            t.translationX = chart.xOf(l.mhz) - t.measuredWidth / 2f
+            t.translationY = chart.yOf(l.db) - t.measuredHeight
+        }
     }
 
     private fun tagBox(on: Boolean) = if (on) box(K.ACCENT, 5f, context, K.ACCENT) else box(K.RAISED, 5f, context, K.BUTTON_LINE)
@@ -150,7 +158,7 @@ class SpectrumPane(ctx: Context, private val onPick: (Pilot) -> Unit, private va
 
         override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
             l = dp(12f + 40f); t = dp(8f + 44f + 30f); r = w - dp(16f); b = h - dp(6f + 18f + 22f)
-            build()
+            build(); place()   // (the labels sit by the chart's size)
         }
 
         // NaN (never seen, as at the axis ends) breaks a line; the pass under way (left of at) bright and filled
@@ -165,7 +173,7 @@ class SpectrumPane(ctx: Context, private val onPick: (Pilot) -> Unit, private va
                 val mhz = s.mhzAt(i)
                 if (mhz !in lo..hi) continue
                 val x = xOf(mhz); val v = s.db[i]
-                val isLive = at <= 0.0 || mhz <= at
+                val isLive = at <= 0.0 || mhz <= at || (at < 5640.0 && mhz > 5640.0)   // (a pass ends in the low part: the main band is this pass's)
                 if (liveOn && (v.isNaN() || !isLive)) { fill.lineTo(lastX, b); fill.close(); liveOn = false }
                 if (v.isNaN() || isLive) oldOn = false
                 val hv = if (hd != null && i < hd.size) hd[i] else Float.NaN   // (no boxing: this runs per bin)

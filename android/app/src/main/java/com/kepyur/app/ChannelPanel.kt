@@ -26,7 +26,7 @@ fun panelRows(pilots: List<Pilot>, w: Watch?): List<Pilot> =
     if (w == null || pilots.any { abs(it.mhz - w.mhz) < 4 }) pilots
     else listOf(Pilot(w.mhz, w.name, "", w.bars, 0)) + pilots
 
-fun countText(mode: String, n: Int): String = if (mode == "scan") "$n on air" else "paused"
+fun countText(mode: String, n: Int): String = when (mode) { "scan" -> "$n on air"; "idle" -> "paused"; else -> "" }
 
 fun label(ctx: Context, text: String, sp: Float, weight: Int, color: Int, mono: Boolean = false) = TextView(ctx).apply {
     this.text = text

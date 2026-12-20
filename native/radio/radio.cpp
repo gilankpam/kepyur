@@ -276,9 +276,9 @@ void Radio::scan(double prefer_hz) {
 void Radio::survey(bool low_band) {
   std::lock_guard<std::mutex> l(_m);
   _low_band = low_band;
+  _band.forget(5300e6, 6000e6, now_ms() - 60000);  // (as fpvDROID's sweep start; the toggle too, for a stale L picture)
   if (_mode == Mode::Scan && _loop) return;  // (read at the next pass's start)
   _loop = true, _passes = 0;
-  _band.forget(5300e6, 6000e6, now_ms() - 60000);  // (as fpvDROID's sweep start)
   _mode = Mode::Scan;
   _mode_epoch++;
 }

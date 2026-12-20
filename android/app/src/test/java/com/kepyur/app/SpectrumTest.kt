@@ -48,6 +48,15 @@ class SpectrumTest {
         assertEquals("R1 5658", l[0].text)
     }
 
+    @Test fun labels_named_as_the_list_row() {
+        val db = FloatArray(40) { 1f }.also { it[10] = 20f }
+        val s = Spectrum(5800.0, 0.5, 0.0, db)
+        val named = Pilot(5805.0, "A4", "PAL", 3, 0)
+        assertEquals("A4 5805", peakLabels(listOf(named), s, spectrumAxis(false), raceband)[0].text)
+        val blank = Pilot(5806.0, "", "PAL", 3, 0)
+        assertEquals("R5 5806", peakLabels(listOf(blank), s, spectrumAxis(false), raceband)[0].text)
+    }
+
     @Test fun labels_skip_out_of_axis_and_unseen() {
         val s = Spectrum(5630.0, 0.5, 0.0, FloatArray(100) { Float.NaN })
         assertTrue(peakLabels(listOf(pilot(5436.0)), s, spectrumAxis(false), raceband + low).isEmpty())
