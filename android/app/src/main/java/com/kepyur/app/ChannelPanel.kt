@@ -116,7 +116,7 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
         rows.showDividers = SHOW_DIVIDER_MIDDLE or SHOW_DIVIDER_END
         list.addView(rows)
         empty.apply { orientation = VERTICAL; gravity = Gravity.CENTER; setPadding(dp(20f), dp(12f), dp(20f), dp(12f)) }
-        empty.addView(emptyTitle)
+        empty.addView(emptyTitle.apply { gravity = Gravity.CENTER })
         empty.addView(emptyBody.apply {
             maxLines = 3; gravity = Gravity.CENTER; setLineSpacing(0f, 1.45f)
         }, LayoutParams(-2, -2).apply { topMargin = dp(8f) })
