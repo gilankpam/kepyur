@@ -109,3 +109,7 @@ fun sheetFor(state: AppState, mode: String, flying: Boolean): Sheet = when {
     mode == "idle" -> Sheet.PANEL
     else -> Sheet.NONE
 }
+
+// In a scan session the panel can be left when there is a channel to go back to; outside one, while it is the start screen.
+fun panelHeldFor(sheet: Sheet, scanSession: Boolean, canResume: Boolean): Boolean =
+    if (scanSession) !canResume else sheet == Sheet.PANEL

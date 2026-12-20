@@ -39,10 +39,11 @@ import kotlin.math.abs
 
 /**
  * kepyur: one screen. The 4:3 video fills it; over it, signal edges, static, a status pill and the readout.
- * Start-up and errors show a status card, then the last channel watched comes back by itself. The channel panel
- * docks on the right: held open while nothing is watched (Last used, Scan, Tune manually, Settings), and it slides
- * away on a pick. A tap on the picture shows or hides
- * Tune / Stats / Settings; a swipe in from the right edge brings the panel back. Unplugging while watching
+ * Start-up and errors show a status card, then the last channel watched comes back by itself (none: the scan screen).
+ * The scan screen is the channel panel docked on the right with the band's spectrum on the left: opening it starts the
+ * looping scan; a pick watches, leaving without one goes back to the channel watched before (none: idle, the panel
+ * held open as the start screen). A tap on the picture shows or hides Channels / Stats / Settings; a swipe in from the
+ * right edge opens the scan screen. Unplugging while watching
  * keeps the video view (last frame, red edges, "Adapter unplugged"); a replug returns to the last channel.
  *
  * Test mode (for the first hardware check):  adb shell am start -n com.kepyur.app/.MainActivity --es mode usbtest
@@ -82,7 +83,11 @@ open class MainActivity : Activity() {
     private var placement = Placement.LEFT_STACK
     internal lateinit var card: StatusCard
     internal lateinit var panel: ChannelPanel   // the Quest swaps in its window's
-    internal var panelHeld = false   // the panel is the start screen (nothing watched): it can't be closed
+    internal var panelHeld = false   // the panel is the start screen (nothing to go back to): it can't be closed
+    internal lateinit var spectrum: SpectrumPane       // the Quest swaps in its window's
+    internal lateinit var baseSpectrum: SpectrumPane   // the one in root, beside the panel
+    internal var scanSession = false   // the scan screen opened and no pick since: leaving goes back to resumeHz
+    internal var resumeHz: Double? = null   // what was watched when the scan screen opened
     internal var panelShown = false
     private var started = false
     private var flying = false   // watching, until the user leaves the video or the activity stops
@@ -155,7 +160,7 @@ open class MainActivity : Activity() {
         }
         if (i.hasExtra("scan") && state == AppState.RUNNING) {
             Native.log("debug: scan ${i.getStringExtra("scan")}")
-            scan()
+            openScan()
         }
         if (i.hasExtra("watch") && state == AppState.RUNNING) {
             watchingHz = i.getFloatExtra("watch", 5769f) * 1e6
@@ -274,9 +279,9 @@ open class MainActivity : Activity() {
                     else -> {
                         setState(AppState.RUNNING)
                         startWork()
-                        // the radio is up (an app start, a replug): back to the last channel; the start panel
+                        // the radio is up (an app start, a replug): back to the last channel; the scan screen
                         // is for when nothing was ever watched
-                        if (mode != "usbtest") prefs.last?.let { pick(it) }
+                        if (mode != "usbtest") prefs.last?.let { pick(it) } ?: openScan()
                     }
                 }
             }
@@ -362,18 +367,31 @@ open class MainActivity : Activity() {
     // a row or Last used: the user's own choice
     internal fun pick(t: Tuned) {
         if (state != AppState.RUNNING) return
+        scanSession = false; resumeHz = null   // a pick ends the scan session: nothing to go back to
         watch(t.hz)
         watchingHz = t.hz
         prefs.remember(t)
         showPanel(false)
     }
 
-    // no preference: from the start panel nothing is watched; on Rescan the radio keeps what is watched
-    private fun scan() {
+    /** The scan screen: the looping scan, nothing watched. A new session remembers what was watched to go back to. */
+    internal fun openScan() {
         if (state != AppState.RUNNING) return
         endTest()
-        Native.scan(0.0)
+        if (!scanSession) {
+            resumeHz = if (watched != null) watchingHz else null
+            scanSession = true
+            spectrum.resetHold()
+        }
+        Native.survey(prefs.lowBand)
         showPanel(true)
+    }
+
+    /** Back, the panel's close, a tap beside it: no pick, so back to what was watched before the scan (none: idle). */
+    internal fun leaveScan() {
+        if (!scanSession) { showPanel(false); return }
+        scanSession = false
+        resumeHz?.let { pick(Tuned(it)) } ?: Native.stopScan()
     }
 
     internal var tune: TuneScreen? = null
@@ -440,7 +458,7 @@ open class MainActivity : Activity() {
         // the usb test runs idle: the panel stays out of its way
         val sheet = if (testRunning) Sheet.NONE else sheetFor(state, m, flying)
         if (m == "watch") { if (started) flying = true } else if (sheet == Sheet.PANEL) flying = false
-        panelHeld = sheet == Sheet.PANEL
+        panelHeld = panelHeldFor(sheet, scanSession, resumeHz != null)
         panel.closable = !panelHeld
         if (panelHeld && !panelShown) showPanel(true)
         chrome.show(v.pill)
@@ -449,6 +467,11 @@ open class MainActivity : Activity() {
             s.optJSONObject("test")?.let { if (it.optBoolean("done")) { testResults.add(it.toString()); nextTest() } }
         }
         panel.render(rs, watching, channels, prefs.last)
+        if (panelShown) {
+            val axis = spectrumAxis(prefs.lowBand)
+            spectrum.show(parseSpectrum(Native.spectrum(axis.start, axis.endInclusive)), rs.pilots, prefs.lowBand,
+                (resumeHz ?: prefs.last?.hz)?.div(1e6), channels)
+        }
         rendered(rs)
     }
 
@@ -539,11 +562,14 @@ open class MainActivity : Activity() {
             setShadowLayer(dp(2f), 0f, dp(1f), K.VOID); lineHeight = dpi(20f); visibility = View.GONE
         }
         root.addView(stats, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dpi(14f), dpi(14f), 0, 0) })
-        // under the controls, so Tune, Stats and Settings stay reachable while it is up
-        controls = Controls(this, { showPanel(true) }, { statsOn = !statsOn; controls.setStats(statsOn) }, { openSettings() })
+        // under the controls, so Channels, Stats and Settings stay reachable while it is up
+        controls = Controls(this, { openScan() }, { statsOn = !statsOn; controls.setStats(statsOn) }, { openSettings() })
         root.addView(controls, FrameLayout.LayoutParams(-2, -2))
 
-        // width 0 until the first layout sizes it, so it never flashes in
+        // width 0 until the first layout sizes it, so it never flashes in; the spectrum fills what the panel leaves
+        spectrum = newSpectrum(this).apply { visibility = View.GONE; alpha = 0f }
+        baseSpectrum = spectrum
+        root.addView(spectrum, FrameLayout.LayoutParams(0, -1, Gravity.START))
         panel = newPanel(this)
         root.addView(panel, FrameLayout.LayoutParams(0, -1, Gravity.END))
 
@@ -554,9 +580,9 @@ open class MainActivity : Activity() {
                 MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y }
                 MotionEvent.ACTION_UP -> {
                     val dx = e.x - downX; val dy = e.y - downY
-                    if (downX > v.width - dp(48f) && dx < -dp(60f) && abs(dy) < abs(dx)) { if (state == AppState.RUNNING) showPanel(true) }
+                    if (downX > v.width - dp(48f) && dx < -dp(60f) && abs(dy) < abs(dx)) openScan()
                     else if (abs(dx) < dp(10f) && abs(dy) < dp(10f)) {
-                        if (state == AppState.RUNNING) { if (!panelShown) controls.toggle() else if (!panelHeld) showPanel(false) }
+                        if (state == AppState.RUNNING) { if (!panelShown) controls.toggle() else if (!panelHeld) leaveScan() }
                     }
                 }
             }
@@ -605,8 +631,15 @@ open class MainActivity : Activity() {
         if (d.refreshRate != shownHz) { shownHz = d.refreshRate; Native.setRefresh(shownHz) }
     }
 
-    internal fun newPanel(ctx: Context) = ChannelPanel(ctx, { p -> pick(Tuned(p.mhz * 1e6)) }, { scan() }, { Native.stopScan() },
-        { openTune() }, { showPanel(false) }, { pick(it) }, { openSettings() })
+    // Stop pauses the scan and keeps the session (and the screen); Scan starts it again
+    internal fun newPanel(ctx: Context) = ChannelPanel(ctx, { p -> pick(Tuned(p.mhz * 1e6)) }, { openScan() }, { Native.stopScan() },
+        { openTune() }, { leaveScan() }, { pick(it) }, { openSettings() })
+
+    // the low band from the next pass of a running scan; a paused one takes it when Scan starts it again
+    internal fun newSpectrum(ctx: Context) = SpectrumPane(ctx, { p -> pick(Tuned(p.mhz * 1e6)) }, { on ->
+        prefs.lowBand = on
+        if (lastRs?.mode == "scan") Native.survey(on)
+    })
 
     internal val prefs by lazy { Prefs(this) }
 
@@ -619,7 +652,7 @@ open class MainActivity : Activity() {
         when {
             settings != null -> closeSettings()
             tune != null -> { closeTune(); showPanel(true) }
-            panelShown && !panelHeld -> showPanel(false)
+            panelShown && !panelHeld -> leaveScan()
             else -> @Suppress("DEPRECATION") super.onBackPressed()
         }
     }
@@ -708,6 +741,7 @@ open class MainActivity : Activity() {
         val w = panelWidth()
         panel.layoutParams = (panel.layoutParams as FrameLayout.LayoutParams).apply { width = w }
         panel.translationX = if (panelShown) 0f else w.toFloat()
+        baseSpectrum.layoutParams = (baseSpectrum.layoutParams as FrameLayout.LayoutParams).apply { width = root.width - w }
         pictureLayer.translationX = if (panelShown) pictureShift() else 0f
     }
 
@@ -718,6 +752,9 @@ open class MainActivity : Activity() {
         val ip = if (show) decel else accel
         panel.animate().translationX(if (show) 0f else panelWidth().toFloat()).setDuration(ms).setInterpolator(ip).start()
         pictureLayer.animate().translationX(if (show) pictureShift() else 0f).setDuration(ms).setInterpolator(ip).start()
+        if (show) baseSpectrum.visibility = View.VISIBLE
+        baseSpectrum.animate().alpha(if (show) 1f else 0f).setDuration(ms).setInterpolator(ip)
+            .withEndAction { if (!panelShown) baseSpectrum.visibility = View.GONE }.start()
     }
 
     private fun hideSystemBars() {

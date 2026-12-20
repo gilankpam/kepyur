@@ -1,9 +1,6 @@
 package com.kepyur.app
 
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.text.TextUtils
@@ -29,7 +26,7 @@ fun panelRows(pilots: List<Pilot>, w: Watch?): List<Pilot> =
     if (w == null || pilots.any { abs(it.mhz - w.mhz) < 4 }) pilots
     else listOf(Pilot(w.mhz, w.name, "", w.bars, 0)) + pilots
 
-fun countText(mode: String, n: Int): String = if (mode == "scan") "$n found so far" else "$n found"
+fun countText(mode: String, n: Int): String = if (mode == "scan") "$n on air" else "paused"
 
 fun label(ctx: Context, text: String, sp: Float, weight: Int, color: Int, mono: Boolean = false) = TextView(ctx).apply {
     this.text = text
@@ -44,33 +41,15 @@ private fun TextView.put(t: String) { if (!TextUtils.equals(text, t)) text = t }
 fun pilotLabel(p: Pilot, channels: List<Channel>) =
     channelLabel(p.name.ifBlank { nearestChannel(channels, p.mhz)?.name ?: "" }, p.mhz)
 
-/** Right-docked list of what the scan found; scan progress and Stop while scanning. While nothing is watched it is the
- *  start screen: held open, Last used on top, and a "Scan" prompt until the first scan. */
+/** Right-docked list of what the scan found, Stop while scanning and Scan otherwise. While nothing is watched it is
+ *  the start screen: held open, Last used on top. */
 class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: () -> Unit, onStop: () -> Unit,
                    private val onTuneManually: () -> Unit, onClose: () -> Unit, private val onLast: (Tuned) -> Unit,
                    onSettings: () -> Unit) : LinearLayout(ctx) {
-    private class Progress(ctx: Context) : View(ctx) {
-        var f = 0f
-            set(v) { if (field != v) { field = v; invalidate() } }
-        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val r = RectF()
-        override fun onDraw(c: Canvas) {
-            val rad = height / 2f
-            r.set(0f, 0f, width.toFloat(), height.toFloat()); p.color = 0xFF26303A.toInt(); c.drawRoundRect(r, rad, rad, p)
-            r.right = width * f; p.color = K.ACCENT; c.drawRoundRect(r, rad, rad, p)
-        }
-    }
-
     private class Row(val p: Pilot, val view: LinearLayout, val bar: View, val name: TextView, val state: TextView,
                       val bars: SignalBars) { var tone: Tone? = null }
 
     private val count = label(ctx, "", 12f, 500, K.TEXT3, mono = true)
-    private val idleBar = LinearLayout(ctx)
-    private val scanBar = LinearLayout(ctx)
-    private val scanTitle = label(ctx, "", 12f, 600, K.TEXT, mono = true)
-    private val step = label(ctx, "", 12f, 500, K.TEXT2, mono = true)
-    private val progress = Progress(ctx)
-    private val listening = label(ctx, "", 11f, 400, K.TEXT3, mono = true)
     private val rows = LinearLayout(ctx)
     private val list = ScrollView(ctx)
     private val empty = LinearLayout(ctx)
@@ -80,11 +59,10 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
     private val lastName = label(ctx, "", 14f, 600, K.ACCENT, mono = true)
     private val lastBadge = FrameLayout(ctx)
     private var last: Tuned? = null
-    private var scanned = false   // a scan has run since the app started: until then the empty list asks for one
-    private val rescan = small(secondaryButton(ctx, "Scan", R.drawable.ic_refresh) { onRescan() })
-    private val emptyTitle = label(ctx, "Scan to find your video", 18f, 600, K.TEXT)
-    private val emptyBody = label(ctx, "Scan looks across the 5.8 GHz bands.", 13f, 400, K.TEXT2)
-    private val emptyScan = small(primaryButton(ctx, "Scan", R.drawable.ic_refresh) { onRescan() })
+    private val stop = small(secondaryButton(ctx, "Stop") { onStop() })
+    private val scan = small(primaryButton(ctx, "Scan", R.drawable.ic_refresh) { onRescan() })
+    private val emptyTitle = label(ctx, "", 18f, 600, K.TEXT)
+    private val emptyBody = label(ctx, "", 13f, 400, K.TEXT2)
 
     /** False while the panel is the start screen: no X, nothing behind it to go back to. */
     var closable = true
@@ -118,22 +96,6 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
         }, LayoutParams(dp(48f), dp(48f)))
         addView(header)
 
-        idleBar.apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12f), 0, dp(12f), dp(10f)) }
-        idleBar.addView(rescan, LayoutParams(0, dp(48f), 1f))
-        addView(idleBar)
-
-        scanBar.apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16f), 0, dp(12f), dp(12f)) }
-        val col = LinearLayout(ctx).apply { orientation = VERTICAL }
-        col.addView(LinearLayout(ctx).apply {
-            addView(scanTitle, LayoutParams(0, -2, 1f))
-            addView(step)
-        })
-        col.addView(progress, LayoutParams(-1, dp(6f)).apply { topMargin = dp(7f) })
-        col.addView(listening, LayoutParams(-1, -2).apply { topMargin = dp(7f) })
-        scanBar.addView(col, LayoutParams(0, -2, 1f))
-        scanBar.addView(small(secondaryButton(ctx, "Stop") { onStop() }), LayoutParams(-2, dp(48f)).apply { marginStart = dp(10f) })
-        addView(scanBar)
-
         addView(line(), LayoutParams(-1, dp(1f)))
         lastRow.apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16f), 0, dp(16f), 0)
@@ -158,26 +120,22 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
         empty.addView(emptyBody.apply {
             maxLines = 3; gravity = Gravity.CENTER; setLineSpacing(0f, 1.45f)
         }, LayoutParams(-2, -2).apply { topMargin = dp(8f) })
-        empty.addView(emptyScan, LayoutParams(-2, dp(48f)).apply { topMargin = dp(14f) })
         addView(FrameLayout(ctx).apply {
             addView(list, FrameLayout.LayoutParams(-1, -1))
             addView(empty, FrameLayout.LayoutParams(-1, -1))
         }, LayoutParams(-1, 0, 1f))
 
         addView(line(), LayoutParams(-1, dp(1f)))
-        addView(FrameLayout(ctx).apply {
+        addView(LinearLayout(ctx).apply {
             setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
-            addView(small(secondaryButton(ctx, "Tune manually", R.drawable.ic_grid) { onTuneManually() }), FrameLayout.LayoutParams(-1, dp(48f)))
+            addView(stop, LayoutParams(-2, dp(48f)).apply { marginEnd = dp(8f) })
+            addView(scan, LayoutParams(-2, dp(48f)).apply { marginEnd = dp(8f) })
+            addView(small(secondaryButton(ctx, "Tune manually", R.drawable.ic_grid) { onTuneManually() }), LayoutParams(0, dp(48f), 1f))
         })
     }
 
     fun render(s: RadioStatus, watching: Tuned?, channels: List<Channel>, last: Tuned?) {
         val scanning = s.mode == "scan"
-        if (scanning && !scanned) {
-            scanned = true
-            rescan.text = "Rescan"; emptyScan.text = "Rescan"
-            emptyTitle.put("Nothing found"); emptyBody.put("Is the drone powered, and its video transmitter on?")
-        }
         // Last used: one tap back to it while nothing is watched
         val showLast = watching == null && last != null
         lastRow.visibility = if (showLast) VISIBLE else GONE
@@ -187,17 +145,15 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
             lastBadge.removeAllViews(); lastBadge.addView(sourceBadge(context, "Analog"))
         }
         count.put(countText(s.mode, s.pilots.size))
-        idleBar.visibility = if (scanning) GONE else VISIBLE
-        scanBar.visibility = if (scanning) VISIBLE else GONE
-        if (scanning) {
-            scanTitle.put("Scanning")
-            step.put("step ${s.scanStep} of ${s.scanSteps}")
-            progress.f = if (s.scanSteps > 0) s.scanStep.toFloat() / s.scanSteps else 0f
-            val mhz = s.freqHz / 1e6
-            listening.put("listening on " + channelLabel(nearestChannel(channels, mhz)?.name ?: "", mhz))
-        }
+        stop.visibility = if (scanning) VISIBLE else GONE
+        scan.visibility = if (scanning) GONE else VISIBLE
         val ps = panelRows(s.pilots, if (watching != null) s.watch else null)
-        val nothing = !scanning && ps.isEmpty()
+        val nothing = ps.isEmpty()
+        if (nothing) {
+            emptyTitle.put(if (scanning) "Nothing on air yet" else "Scan paused")
+            emptyBody.put(if (scanning) "Still scanning. A channel shows up here as soon as a video transmitter powers on."
+                          else "Tap Scan to look again.")
+        }
         empty.visibility = if (nothing) VISIBLE else GONE
         list.visibility = if (nothing) GONE else VISIBLE
 

@@ -31,6 +31,10 @@ class Prefs(ctx: Context) {
     var diversity: String
         get() = diversityFrom(p.getString("diversity", null), if (p.contains("antennas2")) p.getBoolean("antennas2", true) else null)
         set(v) = p.edit().putString("diversity", v).apply()
+    /** The scan takes the low band (L, 5340..5630 MHz) too, from its next pass */
+    var lowBand: Boolean
+        get() = p.getBoolean("low_band", false)
+        set(v) = p.edit().putBoolean("low_band", v).apply()
     var readout: Boolean
         get() = p.getBoolean("readout", true)
         set(v) = p.edit().putBoolean("readout", v).apply()

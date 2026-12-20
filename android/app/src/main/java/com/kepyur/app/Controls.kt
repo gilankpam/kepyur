@@ -8,9 +8,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** Tune / Stats / Settings, shown by a tap on the picture: fade in, stay 4 s (restarted by reveal), fade out;
+/** Channels / Stats / Settings, shown by a tap on the picture: fade in, stay 4 s (restarted by reveal), fade out;
  *  a second tap fades them out at once. */
-class Controls(ctx: Context, private val onTune: () -> Unit, private val onStats: () -> Unit,
+class Controls(ctx: Context, private val onChannels: () -> Unit, private val onStats: () -> Unit,
                private val onSettings: () -> Unit) : LinearLayout(ctx) {
     private val channel = TextView(ctx).apply {
         typeface = Fonts.mono(ctx, 600); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f); setTextColor(K.TEXT); maxLines = 1
@@ -41,11 +41,11 @@ class Controls(ctx: Context, private val onTune: () -> Unit, private val onStats
     init {
         orientation = VERTICAL
         visibility = GONE; alpha = 0f
-        item(R.drawable.ic_grid, 60f, "Tune", onTune) {
+        item(R.drawable.ic_grid, 60f, "Channels", onChannels) {
             LinearLayout(context).apply {
                 orientation = VERTICAL
                 addView(TextView(context).apply {
-                    text = "Tune"; typeface = Fonts.sans(context, 500); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f); setTextColor(K.TEXT3)
+                    text = "Channels"; typeface = Fonts.sans(context, 500); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f); setTextColor(K.TEXT3)
                 })
                 addView(channel)
             }

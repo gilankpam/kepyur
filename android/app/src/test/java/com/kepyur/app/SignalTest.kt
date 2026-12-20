@@ -229,4 +229,13 @@ class SignalTest {
         assertEquals(Sheet.STATUS_CARD, sheetFor(AppState.NO_ADAPTER, "idle", false))
         assertEquals(Sheet.STATUS_CARD, sheetFor(AppState.SWITCHING, "watch", true))
     }
+
+    // a scan session holds the panel only when leaving would have nothing to go back to
+    @Test fun panel_held_in_scan_session() {
+        assertFalse(panelHeldFor(Sheet.PANEL, true, true))
+        assertTrue(panelHeldFor(Sheet.PANEL, true, false))
+        assertTrue(panelHeldFor(Sheet.NONE, true, false))
+        assertTrue(panelHeldFor(Sheet.PANEL, false, true))
+        assertFalse(panelHeldFor(Sheet.NONE, false, false))
+    }
 }

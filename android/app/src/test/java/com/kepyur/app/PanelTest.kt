@@ -42,8 +42,9 @@ class PanelTest {
     }
 
     @Test fun count_text() {
-        assertEquals("3 found so far", countText("scan", 3))
-        assertEquals("5 found", countText("watch", 5))
-        assertEquals("0 found", countText("idle", 0))
+        assertEquals("3 on air", countText("scan", 3))
+        assertEquals("0 on air", countText("scan", 0))
+        assertEquals("paused", countText("watch", 5))
+        assertEquals("paused", countText("idle", 0))
     }
 }
