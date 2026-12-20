@@ -498,14 +498,11 @@ void Radio::handle_scan(Bank &b) {
 }
 
 void Radio::plan_pass() {
-  bool low;
-  {
-    std::lock_guard<std::mutex> l(_m);
-    low = !_loop || _low_band;
-  }
-  _plan.clear();
+  std::vector<ScanStep> plan;
+  std::lock_guard<std::mutex> l(_m);  // (status_json and stop_scan read _plan and _step)
   // the common bands first (A, B, E, F, R: 5645..5945), then the low band (L: 5362..5621)
-  for (double hz : scan_centres(low)) _plan.push_back({hz});
+  for (double hz : scan_centres(!_loop || _low_band)) plan.push_back({hz});
+  _plan.swap(plan);
   _step = 0;
 }
 

@@ -62,6 +62,8 @@ def analog(sim):
     first = next((i for i, s in enumerate(LINES) if s['pilots']), len(LINES))
     check(passes == sorted(passes) and all('R4' in [q['name'] for q in s['pilots']] for s in LINES[first:]),
           'survey: passes never go down (%s), R4 listed from line %d on' % (passes, first), st)
+    check(LINES[0].get('scan_steps') == 15 and any(s.get('scan_steps') == 29 for s in LINES),
+          'survey: 15 steps a pass, 29 once the low band is on (%s)' % [s.get('scan_steps') for s in LINES], st)
     sp = json.loads(next((l for l in ERR if l.startswith('spectrum ')), 'spectrum {}')[9:])
     near = [d for i, d in enumerate(sp.get('db', [])) if d is not None and abs(sp['first_mhz'] + i * sp['bin_mhz'] - 5769) <= 4]
     check(near and max(near) >= 10, 'survey: the band picture peaks at %.1f dB by R4' % max(near or [0]), sp)
