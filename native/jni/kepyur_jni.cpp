@@ -250,6 +250,11 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_Native_scan(JNIEnv *, jclass, jdouble
   if (g_radio && g_radio->is_open()) g_radio->scan(prefer_hz);
 }
 
+JNIEXPORT void JNICALL Java_com_kepyur_app_Native_survey(JNIEnv *, jclass, jboolean low_band) {
+  std::lock_guard<std::mutex> l(g_api);
+  if (g_radio && g_radio->is_open()) g_radio->survey(low_band);
+}
+
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_stopScan(JNIEnv *, jclass) {
   std::lock_guard<std::mutex> l(g_api);
   if (g_radio && g_radio->is_open()) g_radio->stop_scan();
@@ -301,6 +306,12 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_Native_record(JNIEnv *env, jclass, jd
 
 JNIEXPORT jstring JNICALL Java_com_kepyur_app_Native_status(JNIEnv *env, jclass) {
   const std::string s = g_radio ? g_radio->status_json() : std::string("{\"open\":false}");
+  return env->NewStringUTF(s.c_str());
+}
+
+// The band picture lo..hi MHz (radio.h spectrum_json), "{}" when the radio is not open.
+JNIEXPORT jstring JNICALL Java_com_kepyur_app_Native_spectrum(JNIEnv *env, jclass, jdouble lo_mhz, jdouble hi_mhz) {
+  const std::string s = g_radio && g_radio->is_open() ? g_radio->spectrum_json(lo_mhz * 1e6, hi_mhz * 1e6) : std::string("{}");
   return env->NewStringUTF(s.c_str());
 }
 

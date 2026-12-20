@@ -22,6 +22,9 @@ object Native {
     @JvmStatic external fun scan(preferHz: Double)
     /** End a scan now: watch what it has found so far, else idle. Does nothing outside a scan. */
     @JvmStatic external fun stopScan()
+    /** The looping scan (the Scan screen): pass after pass over the bands, nothing watched; the pass takes the low band
+     *  when [lowBand], from the next pass on. scan(), watch() and stopScan() end it. */
+    @JvmStatic external fun survey(lowBand: Boolean)
     /** Tune to [hz] and decode it, whether or not a scan found anything there. */
     @JvmStatic external fun watch(hz: Double)
     /** The standard 5.8 GHz channels as JSON, [{"name":"R1","mhz":5658}, ...]: for tuning to one by name. */
@@ -46,6 +49,9 @@ object Native {
     /** JSON. "watch" (while watching): mhz, name, locked, fps, bars, antennas, latency_ms, load, dropped, usb, picture.
      *  The rest is the decoder's and the pipeline's detail (native/radio/radio.h). */
     @JvmStatic external fun status(): String
+    /** The band picture lo..hi MHz as JSON: {"first_mhz","bin_mhz","at_mhz","db":[F|null,...]} (dB over the floor, null:
+     *  not seen); "{}" when the radio is not open. */
+    @JvmStatic external fun spectrum(loMhz: Double, hiMhz: Double): String
     /** front: draw straight into the display's buffer where the phone can (no compositor queue, some tearing). */
     @JvmStatic external fun setSurface(surface: Surface?, front: Boolean)
     /** Settings' Low latency: the picture in strips where the front buffer is drawn into (the default), or whole. */
