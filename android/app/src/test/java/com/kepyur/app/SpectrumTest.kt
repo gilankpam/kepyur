@@ -27,6 +27,15 @@ class SpectrumTest {
         assertNull(parseSpectrum("x"))
     }
 
+    @Test fun live_part_of_the_pass() {
+        assertTrue(isLive(5500.0, 0.0))                         // no sweep: all live
+        assertTrue(isLive(5635.0, 5700.0)); assertFalse(isLive(5750.0, 5700.0))
+        assertFalse(isLive(5500.0, 5700.0))                     // low band, sweep in the main band: last pass's
+        assertTrue(isLive(5400.0, 5450.0)); assertFalse(isLive(5500.0, 5450.0))
+        assertTrue(isLive(5800.0, 5450.0))                      // sweep in the low band: the main band is done
+        assertTrue(isLive(5620.0, 5630.0)); assertTrue(isLive(5900.0, 5630.0))
+    }
+
     @Test fun axis_ranges() {
         assertEquals(5630.0..5955.0, spectrumAxis(false))
         assertEquals(5340.0..5955.0, spectrumAxis(true))

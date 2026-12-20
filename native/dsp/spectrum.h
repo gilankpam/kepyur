@@ -89,8 +89,7 @@ float carrier_snr(const std::vector<float> &db, double fs, double span_hz);
 std::vector<float> passband_out(std::vector<float> db, double fs);
 
 // A stretch of the band in bins of bin_hz from lo_hz, each with the time it was last written (0: never, or forgotten):
-// the grid that the band picture (BandMap) and the Wi-Fi networks' bursts (wifi.cpp) lay their retunes on, and what
-// they do with it alike: which bins a span holds, and forgetting the old ones.
+// the grid that the band picture (BandMap) lays its retunes on: which bins a span holds, and forgetting the old ones.
 class TimedBins {
 public:
   TimedBins(double lo_hz, double hi_hz, double bin_hz);

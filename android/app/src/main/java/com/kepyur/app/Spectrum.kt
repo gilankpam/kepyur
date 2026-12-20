@@ -20,6 +20,13 @@ fun parseSpectrum(json: String): Spectrum? = try {
 fun spectrumAxis(lowBand: Boolean): ClosedFloatingPointRange<Double> =
     if (lowBand) 5340.0..5955.0 else 5630.0..5955.0
 
+/** Whether the bin at mhz holds this pass's data (drawn bright) with the sweep at at: a pass runs the main band up from
+ *  its axis edge, then the low band up to 5630; at <= 0 means no sweep. */
+fun isLive(mhz: Double, at: Double): Boolean {
+    val main = spectrumAxis(false).start
+    return at <= 0.0 || if (at < 5640.0) mhz <= at || mhz >= main else mhz in main..at
+}
+
 data class PeakLabel(val pilot: Pilot, val mhz: Double, val db: Float, val text: String)
 
 fun peakLabels(pilots: List<Pilot>, s: Spectrum, axis: ClosedFloatingPointRange<Double>, channels: List<Channel>): List<PeakLabel> =

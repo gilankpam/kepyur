@@ -168,7 +168,7 @@ class SpectrumPane(ctx: Context, private val onPick: (Pilot) -> Unit, private va
                 val mhz = s.mhzAt(i)
                 if (mhz !in lo..hi) continue
                 val x = xOf(mhz); val v = s.db[i]
-                val isLive = at <= 0.0 || mhz <= at || (at < 5640.0 && mhz > 5640.0)   // (a pass ends in the low part: the main band is this pass's)
+                val isLive = isLive(mhz, at)
                 if (liveOn && (v.isNaN() || !isLive)) { fill.lineTo(lastX, b); fill.close(); liveOn = false }
                 if (v.isNaN() || isLive) oldOn = false
                 if (v.isNaN()) continue
