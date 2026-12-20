@@ -49,6 +49,10 @@ double analog_centre(double hz, double fs) {
   return best;
 }
 
+uint32_t gap_fill(bool watch, double bank_s) {
+  return watch ? static_cast<uint32_t>(kGapFillS / bank_s) : 250;
+}
+
 void FaultWindow::add(int64_t now_ms) {
   t_.push_back(now_ms);
   while (t_.size() > 3) t_.pop_front();

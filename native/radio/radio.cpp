@@ -125,11 +125,15 @@ void Radio::open(int fd) {
 void Radio::start_stream() {
   _rx->start([this](const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
     // Banks wifi-sdr dropped just before this one (the host collected them too late: BankMeta::gap) go on as zeros,
-    // so the decoders stay in step with the signal. More than kGapFill in a row (51 ms at 40 MS/s) are left out, as
+    // so the decoders stay in step with the signal. More than a few in a row (rules.h gap_fill) are left out, as
     // banks the queue drops are: the decoders find the signal again.
-    constexpr uint32_t kGapFill = 250;
     static const std::vector<uint8_t> zeros(wsdr::Stream8822b::kBankSamples * 8);
-    if (m.gap && m.gap <= kGapFill)
+    uint32_t fill = 0;
+    if (m.gap) {
+      std::lock_guard<std::mutex> l(_m);
+      fill = gap_fill(_mode == Mode::Watch, wsdr::Stream8822b::kBankSamples / m.fs);
+    }
+    if (m.gap <= fill)
       for (uint32_t g = m.gap; g && n <= zeros.size(); g--)
         on_bank(zeros.data(), n, m.seq - g, m.gen, m.fs, m.centre_hz, m.shift_hz + _beside, -1);
     // a stale bank (BankMeta::stale) partly holds an older bank and the chip's own words: zeros too, as for a gap
