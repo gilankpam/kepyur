@@ -469,9 +469,10 @@ static std::vector<cf> on_a_carrier(const Signal &s, double cnr_db, double above
 }
 
 // The stream through a whole front end (the discriminator too), the carrier `above` MHz over its middle
-static Watched watch(const std::vector<cf> &x, double above, const DecoderOpts &o = DecoderOpts{}, PictureOpts p = {}) {
+static Watched watch(const std::vector<cf> &x, double above, const DecoderOpts &o = DecoderOpts{}, PictureOpts p = {},
+                     double fs = kFs) {
   Watched w;
-  FrontEnd fe(kFs, above * 1e6, [&](const Frame &f) {
+  FrontEnd fe(fs, above * 1e6, [&](const Frame &f) {
     if (!f.finished()) return;
     const size_t bytes = static_cast<size_t>(f.width) * f.height * 4;
     w.pics.push_back(Picture{std::vector<uint8_t>(f.data, f.data + bytes), f.times});
@@ -480,7 +481,7 @@ static Watched watch(const std::vector<cf> &x, double above, const DecoderOpts &
   for (size_t at = 0; at < x.size(); at += 4096) {
     const size_t n = std::min<size_t>(4096, x.size() - at);
     fe.demod(x.data() + at, n, d);
-    fe.decode(d, kT0 + static_cast<double>(at + n - 1) / kFs);
+    fe.decode(d, kT0 + static_cast<double>(at + n - 1) / fs);
     w.widest = std::max(w.widest, fe.stats().filter_mhz);
   }
   w.st = fe.stats();
@@ -814,6 +815,56 @@ static void acquired_upside_down_then_upright() {
 }
 
 // Every case, in the order they are run in (cases.h; ctest has an entry for each: native/CMakeLists.txt).
+// The adapter's 10 MHz channel at 10 MS/s (the analog rate setting's 10): the stream low-passed to +-4.4 MHz and every
+// other sample kept. The front end brings it up to 20 MS/s before its mixer: the decoder locks and reads the same
+// levels as from the same signal at 20 MS/s, with the carrier off the chip's centre too, and draws as many pictures.
+// Where the whole swing (here -2..+4 MHz of the carrier) fits the channel, the pictures' brightness is 20 MS/s's
+// (within 3.5 levels a pixel on average; at 10 MS/s straight through: 4.6 clean, 19 with noise). The colour is not
+// compared: the narrow channel changes it (FilterColour::set_chip).
+static void ten_msps_decodes_as_twenty() {
+  const Signal s = moving_stripes(0.8);
+  // (63 taps, Hann-windowed sinc, its -6 dB at 4.7 MHz)
+  constexpr int kTaps = 63;
+  std::vector<float> h(kTaps);
+  for (int i = 0; i < kTaps; i++) {
+    const double k = i - kTaps / 2, fc = 4.7e6 / kFs;
+    const double w = 0.5 - 0.5 * std::cos(2 * M_PI * (i + 0.5) / kTaps);
+    h[i] = static_cast<float>((k == 0 ? 2 * fc : std::sin(2 * M_PI * fc * k) / (M_PI * k)) * w);
+  }
+  for (const double cnr : {99.0, 6.0}) {
+    for (const double above : {0.0, 1.0, -1.5}) {
+      const std::vector<cf> x = on_a_carrier(s, cnr, above);
+      std::vector<cf> x10(x.size() / 2);
+      for (size_t j = 0; j < x10.size(); j++) {
+        cf a{};
+        for (int i = 0; i < kTaps; i++) {
+          const long at = static_cast<long>(2 * j) - i;
+          if (at >= 0) a += h[i] * x[static_cast<size_t>(at)];
+        }
+        x10[j] = a;
+      }
+      const Watched w20 = watch(x, above), w10 = watch(x10, above, DecoderOpts{}, PictureOpts{}, 10e6);
+      double diff = 0;  // the last 10 pictures' brightness, mean difference a pixel
+      size_t nd = 0;
+      for (size_t i = 1; i <= 10 && i <= std::min(w10.pics.size(), w20.pics.size()); i++) {
+        const std::vector<uint8_t> &a = w10.pics[w10.pics.size() - i].px, &b = w20.pics[w20.pics.size() - i].px;
+        for (size_t k = 0; k + 3 < a.size(); k += 4)
+          diff += std::abs((a[k] + a[k + 1] + a[k + 2]) - (b[k] + b[k + 1] + b[k + 2])) / 3.0, nd++;
+      }
+      diff /= static_cast<double>(std::max<size_t>(nd, 1));
+      const bool ok = w10.st.losses == 0 && w10.st.lock_recent > 0.95f && std::fabs(w10.st.tip - w20.st.tip) < 0.1f &&
+                      std::fabs(w10.st.blank - w20.st.blank) < 0.1f && w10.pics.size() + 1 >= w20.pics.size() &&
+                      w10.pics.size() <= w20.pics.size() + 1 && nd > 0 && (above != -1.5 || diff < 3.5);
+      CHECK(ok);
+      if (shown(ok))
+        std::fprintf(stderr, "  carrier %.0f dB over the noise, %+.1f MHz: 10 MS/s lock %.2f tip %.2f blank %.2f, %zu "
+                     "pictures, %llu losses, brightness %.1f levels off; 20 MS/s tip %.2f blank %.2f, %zu pictures\n", cnr,
+                     above, w10.st.lock_recent, w10.st.tip, w10.st.blank, w10.pics.size(),
+                     (unsigned long long)w10.st.losses, diff, w20.st.tip, w20.st.blank, w20.pics.size());
+    }
+  }
+}
+
 static const TestCase kCases[] = {
     KP_CASE(the_fold_finds_the_hsync),
     KP_CASE(noisy_by_how_much_of_the_time),
@@ -835,6 +886,7 @@ static const TestCase kCases[] = {
     KP_CASE(the_colour_is_evened_out_behind_the_filter),
     KP_CASE(a_signal_upside_down_is_the_same_picture),
     KP_CASE(acquired_upside_down_then_upright),
+    KP_CASE(ten_msps_decodes_as_twenty),
 };
 
 int main(int argc, char **argv) {

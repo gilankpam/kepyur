@@ -142,8 +142,10 @@ constexpr int kStripRows = 32;
 class Decoder;
 class ChannelFilter;
 
-// IQ (at fs_in) -> DC removal -> NCO -> [halfband /2 when fs_in >= 40e6] -> [channel filter, while the sync is
-// noisy] -> FM discriminator -> Decoder.
+// IQ (at fs_in) -> [halfband x2 when fs_in < 20e6] -> DC removal -> NCO -> [halfband /2 when fs_in >= 40e6] ->
+// [channel filter, while the sync is noisy] -> FM discriminator -> Decoder. The decoder runs at 20 MS/s either way: the
+// 10 MS/s stream (the adapter's 10 MHz channel) is brought up first, before the mixer, which at 10 MS/s would fold
+// what lies beyond 5 MHz of the carrier onto its other side, and the discriminator would wrap at 5 MHz.
 class FrontEnd {
 public:
   FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderOpts &o = {}, const PictureOpts &p = {});
@@ -162,7 +164,8 @@ public:
 
 private:
   double _fs_in, _fs_out, _shift = 0;
-  bool _decimate;
+  double _fs_mix;                  // the mixer's rate: fs_in, or twice it when brought up
+  bool _decimate, _interpolate;
   static constexpr int kHb = 23;   // halfband taps
   static constexpr int kTab = 4096;  // mixer table / chunk length
   float _h[kHb];
@@ -173,6 +176,8 @@ private:
   std::vector<float> _cr, _ci;
   std::vector<float> _yr, _yi;     // decimated, with room in front for the channel filter's history
   int _phase = 0;                  // start of the next halfband window in the next chunk (0 or 1)
+  std::vector<cf> _ux, _up;        // bringing up: the input with kHb / 2 of history in front, and the output
+  void bring_up(const cf *x, size_t n);
   std::vector<float> _dbuf;
   std::atomic<PictureOpts> _picture;  // set_picture(): read by the decoder at each line
   // The carrier's offset from the stream centre (Hz), to bring to 0: the constructor's, for the front end's life (the
