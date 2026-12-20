@@ -1,6 +1,6 @@
 // Prefs.kt's keys and defaults over localStorage (kepyur.<key>), plus what a browser's storage can throw at it
 import { test, expect } from 'vitest';
-import { makePrefs } from './prefs.js';
+import { makePrefs, analogRateFrom, rateSel, analogRateLabel } from './prefs.js';
 
 function memory(init = {}) {
   const m = new Map(Object.entries(init));
@@ -72,4 +72,32 @@ test('blocked_storage_property_is_no_storage', async () => {
   expect(makePrefs(browserStorage(g)).readout).toBe(true);
   const ls = { getItem: () => null };
   expect(browserStorage({ localStorage: ls })).toBe(ls);
+});
+
+// Analog rate: what was stored wins; before it was ever stored, the old "Analog at 40 MS/s" on means Auto, off 20
+test('analog_rate_from_old_switch', () => {
+  expect(analogRateFrom(null, null)).toBe('20');
+  expect(analogRateFrom(null, false)).toBe('20');
+  expect(analogRateFrom(null, true)).toBe('auto');
+  expect(analogRateFrom('10', true)).toBe('10');
+  expect(analogRateFrom('bogus', null)).toBe('20');
+});
+
+test('rate_sel_of_each_choice', () => {
+  expect(['10', '20', '40', 'auto'].map(rateSel)).toEqual([3, 2, 1, -1]);
+});
+
+test('auto_shows_the_rate_in_use', () => {
+  expect(analogRateLabel('auto', 20)).toBe('Auto (20 MS/s)');
+  expect(analogRateLabel('auto', 0)).toBe('');
+  expect(analogRateLabel('40', 40)).toBe('');
+});
+
+test('analog_rate_migrates_rate40', () => {
+  expect(makePrefs(memory()).analogRate).toBe('20');
+  const s = memory({ 'kepyur.rate40': 'true' });
+  const p = makePrefs(s);
+  expect(p.analogRate).toBe('auto');
+  p.analogRate = '10';
+  expect(makePrefs(s).analogRate).toBe('10');
 });

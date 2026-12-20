@@ -96,17 +96,6 @@ test('usb_unstable_critical', () => {
   expect(v.pill).toEqual(pill('USB link unstable', '', Tone.CRITICAL)); expect(v.pulse).toBe(true);
 });
 
-test('usb_fallback_steady_caution', () => {
-  // 20 MS/s after a fault: a working picture, a warning for the whole watch, not an alarm
-  const v = new SignalTracker().update(st({ usb: 'fallback' }), 0, false);
-  expect(v.edge).toBe(Tone.CAUTION); expect(v.fpsTone).toBe(Tone.CAUTION);
-  expect(v.pill).toBeNull(); expect(v.pulse).toBe(false);
-  // and it hides nothing: a search still says so
-  const t = new SignalTracker();
-  t.tuned(0);
-  expect(t.update(st({ locked: false, usb: 'fallback' }), 2500, false).pill?.title).toBe('Searching');
-});
-
 test('fresh_tune_unlocked_never_lost', () => {
   const t = new SignalTracker();
   t.tuned(0); t.update(st(), 500, false); // the last channel had a picture

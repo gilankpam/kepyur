@@ -73,10 +73,9 @@ export class SignalTracker {
       if (fpsDrop || latTone === Tone.CAUTION) both(Tone.CAUTION);
       if (nowMs < this.#backUntil) both(Tone.ACCENT);
     }
-    // "fallback": a watch at 20 MS/s after faults, steady for the rest of it (a warning); "unstable": faulting now
+    // "unstable": faulting now
     const usbBad = w != null && w.usb === 'unstable' && !unplugged;
     if (usbBad) { both(Tone.CRITICAL); fpsTone = Tone.CAUTION; }
-    if (w != null && w.usb === 'fallback' && !unplugged) { both(Tone.CAUTION); fpsTone = Tone.CAUTION; }
     if (lost || unplugged) both(Tone.CRITICAL);
 
     const ch = w ? channelLabel(w.name, w.mhz) : '';

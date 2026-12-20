@@ -4,6 +4,7 @@ import { parseChannels } from './channels.js';
 import { SignalTracker, AppState, Sheet, sheetFor } from './signal.js';
 import { DIV_BEST, DIV_COMBINE } from './kinds.js';
 import { cutLog, reportText } from './report.js';
+import { rateSel } from './prefs.js';
 
 // T4U v3, T3U, T3U Plus; Realtek's own 8812BU id
 export const ADAPTERS = [0x0115, 0x012d, 0x0138].map((productId) => ({ vendorId: 0x2357, productId }))
@@ -36,7 +37,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     channels: [],
     testLine: null, statsOn: false, logTick: 0,
     needsPick: false, // replugged, but the browser no longer lists it: Connect (a click) picks it again
-    settings: { stabilize: prefs.stabilize, rate40: prefs.rate40, diversity: prefs.diversity, readout: prefs.readout, readoutPos: prefs.readoutPos },
+    settings: { stabilize: prefs.stabilize, analogRate: prefs.analogRate, diversity: prefs.diversity, readout: prefs.readout, readoutPos: prefs.readoutPos },
     recent: prefs.recent, last: prefs.last,
     letterbox: 0, placement: null, // set by the video stage
     aspect: 4 / 3, // the picture's shape
@@ -147,7 +148,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
       }
       await cmd(`diversity ${prefs.diversity === 'best' ? DIV_BEST : DIV_COMBINE}`);
       await cmd(`stabilize ${prefs.stabilize ? 1 : 0}`);
-      await cmd(`watchrate ${prefs.rate40 ? 1 : 2}`);
+      await cmd(`watchrate ${rateSel(prefs.analogRate)}`);
       if (stale()) return;
       const ch = await cmd('channels');
       if (stale()) return;
@@ -261,7 +262,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     app.settings[key] = prefs[key];
     if (key === 'stabilize') return void (await cmd(`stabilize ${v ? 1 : 0}`));  // from the next field: no new watch
     if (key === 'diversity') await cmd(`diversity ${v === 'best' ? DIV_BEST : DIV_COMBINE}`);
-    else if (key === 'rate40') await cmd(`watchrate ${v ? 1 : 2}`);
+    else if (key === 'analogRate') await cmd(`watchrate ${rateSel(prefs.analogRate)}`);
     else return;
     // the decoder is rebuilt by a new watch (only a watch in the last status)
     if (app.status?.watch && app.state === AppState.RUNNING) await watch(watchingHz);

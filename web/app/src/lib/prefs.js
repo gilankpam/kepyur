@@ -5,6 +5,17 @@ import { pushRecent, encodeRecent, decodeRecent } from './channels.js';
 /** Diversity as stored (anything unknown: combine); antennas2 is v0.0.1's Android switch (on = combine, off = best). */
 export const diversityFrom = (stored, antennas2) => (stored === 'best' || (stored == null && antennas2 === false) ? 'best' : 'combine');
 
+/** The analog rate as stored ('10' | '20' | '40' | 'auto'; anything unknown: 20), or before it was ever stored what
+ *  the "Analog at 40 MS/s" switch (rate40) meant: on = Auto (40, down by itself when the link cannot keep up), off = 20. */
+export const analogRateFrom = (stored, rate40) =>
+  ['10', '20', '40', 'auto'].includes(stored) ? stored : stored == null && rate40 === true ? 'auto' : '20';
+
+/** The radio's watch rate (the watchrate command) for an analog rate: rate_sel 3 / 2 / 1, Auto -1. */
+export const rateSel = (rate) => ({ 10: 3, 40: 1, auto: -1 })[rate] ?? 2;
+
+/** Under the setting in Auto: the rate it is at now ('' when not Auto or not watching). */
+export const analogRateLabel = (rate, inUseMsps) => (rate === 'auto' && inUseMsps > 0 ? `Auto (${Math.round(inUseMsps)} MS/s)` : '');
+
 /** The browser's localStorage, or null: with site data blocked, even reading the property throws. */
 export function browserStorage(g = globalThis) {
   try {
@@ -41,9 +52,9 @@ export function makePrefs(storage) {
     /** Stabilize: a shaking picture (wing, ground vehicle) steadied */
     get stabilize() { return bool('stabilize', false); },
     set stabilize(v) { write('stabilize', !!v); },
-    /** Analog at 40 MS/s, the chip tuned beside the channel (off: 20 MS/s) */
-    get rate40() { return bool('rate40', false); },
-    set rate40(v) { write('rate40', !!v); },
+    /** '10' | '20' | '40' | 'auto': the analog watch's rate, MS/s (Auto: 40, down while the link drops data) */
+    get analogRate() { const old = read('rate40'); return analogRateFrom(read('analog_rate') ?? null, typeof old === 'boolean' ? old : null); },
+    set analogRate(v) { write('analog_rate', v); },
     /** "combine" | "best" */
     get diversity() { return diversityFrom(read('diversity') ?? null, null); },
     set diversity(v) { write('diversity', v); },

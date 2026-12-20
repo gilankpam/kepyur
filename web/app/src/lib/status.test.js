@@ -40,3 +40,10 @@ test('parse_accepts_an_object', () => {
   // the page gets status already parsed from the worker's event
   expect(parseStatus({ mode: 'scan', scan_step: 3, scan_steps: 9 }).scanStep).toBe(3);
 });
+
+test('parse_rate_in_use', () => { // the analog rate: Auto or not, and the rate the watch is at
+  const s = parseStatus('{"mode":"watch","watch_msps":20,"rate_auto":true,"pilots":[]}');
+  expect([s.rateAuto, s.watchMsps]).toEqual([true, 20]);
+  const old = parseStatus('{"mode":"idle","pilots":[]}');
+  expect([old.rateAuto, old.watchMsps]).toEqual([false, 0]);
+});

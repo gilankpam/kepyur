@@ -6,6 +6,7 @@
   import Button from './widgets/Button.svelte';
   import Icon from './widgets/Icon.svelte';
   import { AppState } from './lib/signal.js';
+  import { analogRateLabel } from './lib/prefs.js';
   let { app, debug = false, onback } = $props();
 
   let page = $state(0);
@@ -13,6 +14,8 @@
   const PAGES = ['Video', 'Link status', 'About'];
   const modes = ['combine', 'best'];
   const positions = ['left', 'right', 'top', 'bottom'];
+  const rates = ['10', '20', '40', 'auto'];
+  const rateNow = $derived(analogRateLabel(app.settings.analogRate, app.status?.watchMsps ?? 0));
   const adapter = $derived(app.status ? `${app.status.chip || 'Adapter'} · USB ${app.status.usb3 ? 3 : 2}` : '');
   const build = typeof __BUILD__ === 'string' ? __BUILD__ : 'dev';
   let copied = $state(false);
@@ -46,9 +49,11 @@
           onselect={(i) => app.setPref('diversity', modes[i])} /></div>
       </div>
       <div class="row">
-        <div class="col"><div class="head"><b>Analog at 40 MS/s</b><span class="tag"><Icon name="chip" size={12} />More CPU</span></div>
-          <p>Analog only. The adapter receives twice as wide and tunes beside the channel, which keeps its blind spot out of the picture: cleaner at the edge of range. Needs a steady USB 3 link and more CPU; goes back to 20 MS/s by itself if the link cannot keep up.</p></div>
-        <Toggle label="Analog at 40 MS/s" checked={app.settings.rate40} onchange={(v) => app.setPref('rate40', v)} />
+        <div class="col"><div class="head"><b>Analog rate</b><span class="tag"><Icon name="chip" size={12} />More CPU</span></div>
+          <p>Analog only. How much the adapter sends over USB, MS/s. 10 halves 20's load; 40 doubles it and keeps the adapter's blind spot out of the picture, with more CPU. Auto starts at 40 and steps down while the link drops data, until the adapter is plugged in again.</p>
+          {#if rateNow}<p class="now">{rateNow}</p>{/if}</div>
+        <div class="w240"><Segmented options={['10', '20', '40', 'Auto']} selected={Math.max(rates.indexOf(app.settings.analogRate), 1)}
+          label="Analog rate" onselect={(i) => app.setPref('analogRate', rates[i])} /></div>
       </div>
       <p class="sub foot">If the readout shows dropped frames, turn these off first.</p>
     {:else if page === 1}
@@ -112,6 +117,8 @@
     color: var(--caution); font: 600 11px var(--mono); }
   .w200 { width: 200px; flex: none; }
   .w300 { width: 300px; flex: none; }
+  .w240 { width: 240px; flex: none; }
+  .now { font-weight: 600; }
   .mono { font: 600 15px var(--mono); color: var(--text2); }
   .mono2 { font: 400 12px var(--mono) !important; color: var(--text2); }
   .ready { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font: 600 14px var(--sans); }

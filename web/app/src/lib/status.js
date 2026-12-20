@@ -18,5 +18,6 @@ export function parseStatus(json) {
     dspLoad: num(o.dsp_load), dropped: num(o.dropped), decodeDropped: num(o.decode_dropped), gainDb: num(o.gain_db),
     latency: o.latency ?? {}, chip: o.chip ?? '', usb3: o.usb3 === true,
     antActive: typeof o.ant_active === 'number' ? o.ant_active : null, // Diversity "Best": the antenna receiving now (0 = A)
+    rateAuto: o.rate_auto === true, watchMsps: num(o.watch_msps), // the analog rate: Auto, and the watch's now
   };
 }
