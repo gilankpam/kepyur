@@ -48,6 +48,19 @@ static void test_scan_merge_rule() {
   assert(an.size() == 2);
 }
 
+// The hump's width (a 10 MS/s watch places the chip by it) comes with the sighting the list keeps.
+static void test_merge_keeps_the_hump_width() {
+  std::vector<Pilot> list;
+  Pilot p = A(5769e6, 30, 1000);
+  p.width_hz = 7e6;
+  merge_pilots(list, {p});
+  assert(list.size() == 1 && list[0].width_hz == 7e6);
+  Pilot q = A(5770e6, 29, 2000);
+  q.width_hz = 6e6;
+  merge_pilots(list, {q});
+  assert(list.size() == 1 && list[0].width_hz == 6e6);
+}
+
 static void test_scan_prefers_watched_over_best() {
   std::vector<Pilot> list;
   merge_pilots(list, {A(5658e6, 40, kNow), A(5769e6, 20, kNow)});
@@ -328,6 +341,7 @@ int main() {
   test_scan_nothing_keeps_watched_channel();
   test_scan_best_first();
   test_scan_merge_rule();
+  test_merge_keeps_the_hump_width();
   test_scan_prefers_watched_over_best();
   test_scan_old_pilots_not_auto_watched();
   test_scan_back_to_blind_watch();

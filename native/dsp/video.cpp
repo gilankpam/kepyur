@@ -834,6 +834,8 @@ FrontEnd::~FrontEnd() {
   delete _dec;
 }
 
+CarrierSpan::Span FrontEnd::span() const { return _chan ? _chan->span() : CarrierSpan::Span{}; }
+
 DecoderStats FrontEnd::stats() const {
   DecoderStats s = _dec->stats();
   if (_chan) {

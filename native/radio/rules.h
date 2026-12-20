@@ -21,6 +21,7 @@ struct Pilot {
   std::string name;      // nearest standard channel ("R4"), "" if none
   std::string std_name;  // NTSC / PAL
   float snr_db = 0;      // the hump over the noise floor
+  double width_hz = 0;   // the hump's width: where the video's energy lies (a 10 MS/s watch places the chip by it)
   int64_t seen_ms = 0;   // steady-clock ms of the last scan that saw it
   int bars() const;      // 1..4
 };

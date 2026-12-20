@@ -278,6 +278,7 @@ private:
   void on_frame(const Frame &f);
   bool watch_fault(double hz);
   void auto_step(double hz);     // DSP thread: Auto stepped down: log it and watch on at its rate
+  void place_narrow(double hz);  // DSP thread: a 10 MS/s watch's chip moved where the video lies, at most twice
   void measure_snr(const std::vector<cf> &iq, double fs);
   void watch_gain_analog(const Bank &b);  // DSP thread: Auto gain, from the bank just unpacked
   void scan_analog(Bank &b);
@@ -286,6 +287,11 @@ private:
 
   int _watch_rate = 2;
   AutoRate _auto;  // the rate Auto has come down to, until open() / a set_watch_rate() change
+  // A 10 MS/s watch (place_narrow): the chip's centre a placement chose (Hz; 0: none yet, tune() places it by the
+  // scan's hump or the carrier); whether the spectrum and the picture's levels have had their say in this watch.
+  double _narrow_centre = 0;
+  bool _placed_spectrum = false, _placed_lock = false;
+  int64_t _place_t_ms = 0;
   float _ant_snr[2] = {};    // each antenna's carrier over noise as the combiner sees it, dB
   // decode thread: watch mode runs demod on the DSP thread and the video decoder here (two cores)
   struct DBlock {

@@ -13,6 +13,7 @@
 #include <functional>
 #include <vector>
 
+#include "carrier_span.h"
 #include "video_std.h"
 
 namespace kp {
@@ -161,6 +162,9 @@ public:
   void decode(const std::vector<float> &d, double t_end = 0);
   DecoderStats stats() const;
   double fs_demod() const { return _fs_out; }
+  // Where the video's energy lies, MHz from the carrier, as the stream's spectrum shows it (ChannelFilter::span;
+  // not found without the channel filter). Any thread.
+  CarrierSpan::Span span() const;
 
 private:
   double _fs_in, _fs_out, _shift = 0;

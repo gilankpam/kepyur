@@ -244,7 +244,22 @@ void Radio::tune(double hz, int rate_sel) {
     // the frequency itself, and how far the carrier lies from it goes onto every bank's shift (start_stream). Only
     // where the chip has a 40 MHz channel at that centre (5090 to 6155 MHz: wifi-sdr Receiver::channel_for).
     _req_centre = 0;
-    if (_mode == Mode::Watch) {
+    if (_mode == Mode::Watch && rate_sel == 3) {
+      // 10 MS/s: the chip's 10 MHz channel on the 5 MHz grid where it best holds the video (rules.h narrow_centre):
+      // a later placement's (place_narrow), else by the hump the scan saw of it, else the carrier's nearest.
+      _auto.tuned(now_ms());
+      double c = _narrow_centre;
+      if (c == 0) {
+        const Pilot *p = nullptr;
+        for (const Pilot &q : _pilots)
+          if (std::fabs(q.hz - hz) <= 4e6 && (!p || std::fabs(q.hz - hz) < std::fabs(p->hz - hz))) p = &q;
+        const double w = p ? p->width_hz : 0, lo = (p ? p->hz : hz) - w / 2, hi = (p ? p->hz : hz) + w / 2;
+        c = narrow_centre(lo, hi);
+        KP_LOGI("radio: 10 MS/s: the chip at %.0f MHz for %.1f..%.1f MHz (%s)", c / 1e6, lo / 1e6, hi / 1e6,
+                p && w > 0 ? "scan" : "carrier");
+      }
+      s.freq = _req_centre = c;
+    } else if (_mode == Mode::Watch) {
       _auto.tuned(now_ms());  // (a stream's start drops a few banks)
       const double c = analog_centre(hz, wsdr::Receiver::rate_of(rate_sel));
       if (c != analog_centre(hz, 20e6) && c >= 5090e6 && c <= 6155e6) {
