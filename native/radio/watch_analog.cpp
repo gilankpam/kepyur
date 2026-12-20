@@ -351,6 +351,8 @@ void Radio::scan_analog(Bank &b) {
     _cap.clear();
     _cap_need = static_cast<size_t>(kPsdSpan * kFs);  // first just enough for the spectrum
     _humps.clear();
+    std::lock_guard<std::mutex> l(_m);
+    _at_hz = b.centre_hz;
   }
   if (_settle > 0) {
     _settle--;
@@ -374,7 +376,13 @@ void Radio::scan_analog(Bank &b) {
     for (size_t i = 0; i < _cap.size(); i++) x[i] = cf(_cap[i].real(), _cap[i].imag());
     Psd psd(1024);
     psd.add(x.data(), x.size());
-    _humps = find_humps(psd.db(), kFs, kEdge);
+    const auto db = psd.db();
+    const auto smoothed = smooth_db(db, kFs / db.size());
+    {
+      std::lock_guard<std::mutex> l(_m);
+      _band.add(smoothed, kFs, _cap_centre, kEdge, now_ms());
+    }
+    _humps = find_humps(db, kFs, kEdge);
     if (!_humps.empty()) {
       _cap_need = static_cast<size_t>(kCapture * kFs);
       return;
@@ -385,7 +393,7 @@ void Radio::scan_analog(Bank &b) {
 
 void Radio::scan_analog_done() {
   const double centre = _cap_centre;  // the samples are centred on the hardware centre, not the request
-  scan_next();
+  const bool last = scan_next();
   std::vector<cf> x(_humps.empty() ? 0 : _cap.size());
   for (size_t i = 0; i < x.size(); i++) x[i] = cf(_cap[i].real(), _cap[i].imag());
   std::vector<Pilot> found;
@@ -405,7 +413,7 @@ void Radio::scan_analog_done() {
     found.push_back(pl);
   }
   _cap.clear();
-  scan_found(found);
+  scan_found(found, last);
 }
 
 void Radio::tick_analog() {

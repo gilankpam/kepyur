@@ -7,6 +7,7 @@ import json, os, select, subprocess, sys, time
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 AREC = os.environ.get('KEPYUR_REC') or os.path.join(ROOT, 'rec')
 LINES = []  # every status line of the last run
+ERR = []  # every stderr line of the last run
 
 
 def run(sim, args, seconds, **more_env):
@@ -22,7 +23,8 @@ def run(sim, args, seconds, **more_env):
     p.terminate()
     rest, err = p.communicate(timeout=10)
     out += rest or b''
-    lines = [l for l in err.decode(errors='replace').splitlines() if l.startswith('{')]
+    ERR[:] = err.decode(errors='replace').splitlines()
+    lines = [l for l in ERR if l.startswith('{')]
     LINES[:] = [json.loads(l) for l in lines]
     if not lines:
         sys.exit('FAIL %s: no status line\n%s' % (args, err.decode(errors='replace')[-2000:]))
@@ -51,6 +53,18 @@ def analog(sim):
     st, out = run(sim, ['--scan', '--frames'], 14, **env)
     check(len(st['pilots']) == 1 and st['video']['locked'] and len(out) > 100 * 720 * 480 * 4,
           '%s scan with --frames: R4 watched, %d MB of frames' % (name, len(out) >> 20), st)
+    # the looping scan (survey): pass after pass and nothing watched; the low band turned on 4 s in, from the next
+    # pass on (no restart: the passes go on counting, the list is kept)
+    st, _ = run(sim, ['--survey', '--low-band-at', '4'], 14, **env)
+    check(st['mode'] == 'scan' and st.get('passes', 0) >= 2 and [q['name'] for q in st['pilots']] == ['R4'],
+          '%s survey: still scanning after %d passes, R4 listed' % (name, st.get('passes', 0)), st)
+    passes = [s.get('passes', 0) for s in LINES]
+    first = next((i for i, s in enumerate(LINES) if s['pilots']), len(LINES))
+    check(passes == sorted(passes) and all('R4' in [q['name'] for q in s['pilots']] for s in LINES[first:]),
+          'survey: passes never go down (%s), R4 listed from line %d on' % (passes, first), st)
+    sp = json.loads(next((l for l in ERR if l.startswith('spectrum ')), 'spectrum {}')[9:])
+    near = [d for i, d in enumerate(sp.get('db', [])) if d is not None and abs(sp['first_mhz'] + i * sp['bin_mhz'] - 5769) <= 4]
+    check(near and max(near) >= 10, 'survey: the band picture peaks at %.1f dB by R4' % max(near or [0]), sp)
     st, _ = run(sim, ['--watch', '%.1f' % p[0]['mhz'], '--antennas', '2'], 6, **env)
     check(st['antennas'] == 2 and st['video']['locked'] and len(st.get('ant_snr_db', [])) == 2,
           'two antennas: locked, per-antenna SNR %s' % st.get('ant_snr_db'), st)

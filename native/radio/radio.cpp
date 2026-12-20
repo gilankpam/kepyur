@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 #include <ctime>
+#include <iomanip>
 #include <sstream>
 #include <stdexcept>
 
@@ -267,12 +268,24 @@ void Radio::scan(double prefer_hz) {
   if (prefer_hz > 0) _resume_hz = prefer_hz;
   else if (_mode == Mode::Watch) _resume_hz = _watch_hz;
   else _resume_hz = 0;
+  _loop = false, _passes = 0;
+  _mode = Mode::Scan;
+  _mode_epoch++;
+}
+
+void Radio::survey(bool low_band) {
+  std::lock_guard<std::mutex> l(_m);
+  _low_band = low_band;
+  if (_mode == Mode::Scan && _loop) return;  // (read at the next pass's start)
+  _loop = true, _passes = 0;
+  _band.forget(5300e6, 6000e6, now_ms() - 60000);  // (as fpvDROID's sweep start)
   _mode = Mode::Scan;
   _mode_epoch++;
 }
 
 void Radio::watch(double hz) {
   std::lock_guard<std::mutex> l(_m);
+  _loop = false, _passes = 0;
   _watch_hz = hz;
   _mode = Mode::Watch;
   _mode_epoch++;
@@ -295,8 +308,9 @@ void Radio::idle() {
 void Radio::stop_scan() {
   std::lock_guard<std::mutex> l(_m);
   if (_mode != Mode::Scan) return;
-  const double hz = next_watch(_pilots, _resume_hz, _scan_t0_ms);
+  const double hz = _loop ? 0 : next_watch(_pilots, _resume_hz, _scan_t0_ms);
   KP_LOGI("scan: stopped at step %zu of %zu, %zu pilot(s) listed", _step, _plan.size(), _pilots.size());
+  _loop = false;
   if (hz > 0) {
     _watch_hz = hz;
     _mode = Mode::Watch;
@@ -431,10 +445,7 @@ void Radio::dsp_loop() {
         tune(hz, rate);
         _live = true;
       } else if (mode == Mode::Scan) {
-        _plan.clear();
-        // the common bands first (A, B, E, F, R: 5645..5945), then the low band (L: 5362..5621)
-        for (double hz : scan_centres(true)) _plan.push_back({hz});
-        _step = 0;
+        plan_pass();
         _settle = -1;
         _scan_t0_ms = now_ms();
         KP_LOGI("radio: scan, %zu steps", _plan.size());
@@ -486,20 +497,48 @@ void Radio::handle_scan(Bank &b) {
   scan_analog(b);
 }
 
-Radio::ScanStep Radio::scan_next() {
-  const ScanStep cur = _plan[_step++];
+void Radio::plan_pass() {
+  bool low;
+  {
+    std::lock_guard<std::mutex> l(_m);
+    low = !_loop || _low_band;
+  }
+  _plan.clear();
+  // the common bands first (A, B, E, F, R: 5645..5945), then the low band (L: 5362..5621)
+  for (double hz : scan_centres(low)) _plan.push_back({hz});
+  _step = 0;
+}
+
+bool Radio::scan_next() {
+  _step++;
+  const bool last = _step == _plan.size();
+  if (last) {
+    bool loop;
+    {
+      std::lock_guard<std::mutex> l(_m);
+      loop = _loop;
+    }
+    if (loop) plan_pass();  // the next pass at once, the low band as it is asked for now
+  }
   // start the next retune now; the chip settles while this step is analysed
   if (_step < _plan.size()) {
     tune(_plan[_step].hz, 1);
     _settle = -1;
   }
-  return cur;
+  return last;
 }
 
-void Radio::scan_found(const std::vector<Pilot> &found) {
+void Radio::scan_found(const std::vector<Pilot> &found, bool last) {
   std::lock_guard<std::mutex> l(_m);
   merge_pilots(_pilots, found);
-  if (_step < _plan.size() || _mode_epoch != _epoch_seen) return;  // (a mode asked for meanwhile stands)
+  if (!last || _mode_epoch != _epoch_seen) return;  // (a mode asked for meanwhile stands)
+  if (_loop) {  // (scan_next has started the next pass: _loop changes only with a new mode)
+    drop_unseen(_pilots, _scan_t0_ms);
+    _passes++;
+    _scan_t0_ms = now_ms();
+    KP_LOGI("scan: pass %llu done, %zu pilot(s) listed", (unsigned long long)_passes, _pilots.size());
+    return;
+  }
   // the channel watched before the scan, not seen in it: off the air, not listed or resumed (a Stop keeps it)
   if (drop_gone(_pilots, _resume_hz, _scan_t0_ms)) {
     KP_LOGI("scan: %.0f MHz not seen again, dropped", _resume_hz / 1e6);
@@ -630,6 +669,7 @@ std::string Radio::status_json() {
     << ",\"fallback\":" << (_fallback ? "true" : "false");
   if (const int act = _ant_active; _mode == Mode::Watch && act >= 0) o << ",\"ant_active\":" << act;
   if (_mode == Mode::Scan) o << ",\"scan_step\":" << _step << ",\"scan_steps\":" << _plan.size();
+  if (_loop || _passes) o << ",\"passes\":" << _passes;
   if (_mode == Mode::Watch) {
     const WatchNow w = now_analog();
     const auto *ch = nearest_channel(_watch_hz / 1e6);
@@ -649,6 +689,26 @@ std::string Radio::status_json() {
       << ",\"name\":" << jstr(p.name) << ",\"std\":" << jstr(p.std_name) << ",\"bars\":" << p.bars();
     o << ",\"snr\":" << p.snr_db;
     o << ",\"age_s\":" << (t - p.seen_ms) / 1000 << "}";
+  }
+  o << "]}";
+  return o.str();
+}
+
+std::string Radio::spectrum_json(double lo_hz, double hi_hz) {
+  double first = 0, at;
+  std::vector<float> db;
+  {
+    std::lock_guard<std::mutex> l(_m);
+    db = _band.get(lo_hz, hi_hz, &first);
+    at = _mode == Mode::Scan ? _at_hz : 0;
+  }
+  std::ostringstream o;
+  o << std::fixed << std::setprecision(1) << "{\"first_mhz\":" << first / 1e6 << ",\"bin_mhz\":" << _band.bin_hz() / 1e6
+    << ",\"at_mhz\":" << at / 1e6 << ",\"db\":[";
+  for (size_t i = 0; i < db.size(); i++) {
+    o << (i ? "," : "");
+    if (db[i] == BandMap::kNone) o << "null";
+    else o << db[i];
   }
   o << "]}";
   return o.str();

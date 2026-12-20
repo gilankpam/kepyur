@@ -1,6 +1,8 @@
 // kp_live: kepyur's radio (scan / watch / stream test) on the desktop with the adapter plugged in; kp_sim is the
 // same program against a recording played back as a tunable adapter (tools/sim_receiver.cpp).
 //   kp_live --scan                          scan, then watch the best pilot
+//   kp_live --survey                        the looping scan (Radio::survey: pass after pass, nothing watched)
+//   ... --low-band-at S                     after S seconds, the looping scan takes the low band too
 //   kp_live --watch 5769                    watch one frequency (MHz), whether or not anything is there
 //   kp_live --test 1 60                     stream test: rate_sel (1 = 40 MS/s, 2 = 20 MS/s), seconds
 //   ... --antennas 2|best                   both of the adapter's antennas: combined, or the better one at a
@@ -16,7 +18,7 @@
 //   ... --stabilize                         the watched picture steadied (Radio::set_stabilize: Settings' Stabilize)
 //   ... --frames | ffplay -f rawvideo -pixel_format rgb0 -video_size 720x484 -framerate 60 -fflags nobuffer -i -
 //                                           (PAL: 720x576)
-// Status JSON goes to stderr once a second.
+// Status JSON goes to stderr once a second; on exit, `spectrum ` and the band picture's JSON (5630..5955 MHz).
 #include <map>
 #include <atomic>
 #include <chrono>
@@ -36,7 +38,7 @@ static std::atomic<bool> g_stop{false};
 
 int main(int argc, char **argv) {
   std::string mode = "scan";
-  double mhz = 5769, secs = 60, rec_secs = 0, stop_after = -1, retune_s = -1, retune_mhz = 0, gain = Radio::kGainAuto;
+  double mhz = 5769, secs = 60, rec_secs = 0, stop_after = -1, retune_s = -1, retune_mhz = 0, low_band_at = -1, gain = Radio::kGainAuto;
   std::string rec_prefix;
   int rate = 1, watch_rate = 2;
   Diversity diversity = Diversity::One;
@@ -44,6 +46,8 @@ int main(int argc, char **argv) {
   for (int i = 1; i < argc; i++) {
     const std::string k = argv[i];
     if (k == "--scan") mode = "scan";
+    else if (k == "--survey") mode = "survey";
+    else if (k == "--low-band-at" && i + 1 < argc) low_band_at = std::atof(argv[++i]);
     else if (k == "--gain" && i + 1 < argc) gain = std::string(argv[++i]) == "auto" ? Radio::kGainAuto : std::atof(argv[i]);
     else if (k == "--watch" && i + 1 < argc) { mode = "watch"; mhz = std::atof(argv[++i]); }
     else if (k == "--test" && i + 2 < argc) { mode = "test"; rate = std::atoi(argv[++i]); secs = std::atof(argv[++i]); }
@@ -61,7 +65,7 @@ int main(int argc, char **argv) {
     else if (k == "--record" && i + 2 < argc) { rec_secs = std::atof(argv[++i]); rec_prefix = argv[++i]; }
     else if (k == "-v") set_log_debug(true);
     else {
-      std::fprintf(stderr, "usage: kp_live [--scan [--stop-after SECONDS] | --watch MHZ [--retune SECONDS MHZ] | --test RATE_SEL SECONDS] "
+      std::fprintf(stderr, "usage: kp_live [--scan [--stop-after SECONDS] | --survey [--low-band-at SECONDS] | --watch MHZ [--retune SECONDS MHZ] | --test RATE_SEL SECONDS] "
                            "[--antennas 1|2|best] [--rate 40|20] [--gain DB|auto] [--record SECONDS PREFIX] [--frames] [--strips] [--stabilize] [-v]\n");
       return 2;
     }
@@ -95,6 +99,7 @@ int main(int argc, char **argv) {
   radio.set_blind_spot_repair(undc);
   if (rec_secs > 0) radio.record(rec_secs, rec_prefix);
   if (mode == "scan") radio.scan();
+  else if (mode == "survey") radio.survey(false);
   else if (mode == "watch") radio.watch(mhz * 1e6);
   else radio.stream_test(rate, secs);
   const auto t0 = std::chrono::steady_clock::now();
@@ -108,6 +113,10 @@ int main(int argc, char **argv) {
       radio.watch(retune_mhz * 1e6);
       retune_s = -1;
     }
+    if (low_band_at >= 0 && std::chrono::steady_clock::now() - t0 > std::chrono::duration<double>(low_band_at)) {
+      radio.survey(true);
+      low_band_at = -1;
+    }
     if (tick % 10) continue;
     const std::string st = radio.status_json();
     std::fprintf(stderr, "%s\n", st.c_str());
@@ -120,6 +129,7 @@ int main(int argc, char **argv) {
       }
     if (mode == "test" && std::chrono::steady_clock::now() - t0 > std::chrono::duration<double>(secs + 30)) break;
   }
+  std::fprintf(stderr, "spectrum %s\n", radio.spectrum_json(5630e6, 5955e6).c_str());
   radio.close();
   for (const auto &[size, n] : written) std::fprintf(stderr, "pictures %dx%d %ld\n", size.first, size.second, n);
   return 0;

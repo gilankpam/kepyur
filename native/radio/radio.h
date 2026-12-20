@@ -59,11 +59,17 @@ public:
   // scans found, except that pilot when a whole scan no longer sees it (rules.h drop_gone): then it is dropped and
   // not watched.
   void scan(double prefer_hz = 0);
+  // The looping scan (the Android apps): pass after pass over the bands, nothing watched, each pass's spectrum into
+  // the band picture (spectrum_json). A pass is the common bands, then the low band when low_band; after each pass the
+  // pilots it did not see are dropped (rules.h drop_unseen). Called while one runs: only the flag changes, from the
+  // next pass on (no new pass, the list kept). scan(), watch() and stop_scan() end it.
+  void survey(bool low_band);
   // Tune to hz and decode it. Needs no scan and nothing has to be there.
   void watch(double hz);
   void stream_test(int rate_sel, double seconds);
   void idle();
-  // End a scan now: watch what it has found so far (as when it finishes), else idle. No-op outside a scan.
+  // End a scan now: watch what it has found so far (as when it finishes), else idle. A looping scan: idle, the list
+  // and the band picture kept. No-op outside a scan.
   void stop_scan();
   // The rate watch uses (2 = 20 MS/s, the default; 1 = 40 MS/s, the chip tuned beside the carrier: rules.h
   // analog_centre; 20 all the same on USB 2); takes effect on the next watch(). Also clears a 20 MS/s fallback.
@@ -123,7 +129,11 @@ public:
   // For the UI (polled). "watch" (while watching) is what the apps show; "video" and the rest the decoder's and the
   // pipeline's detail. watch.locked means a picture is coming: the decoder is locked and delivered frames in the last
   // second ("video".locked is the decoder's own flag).
+  // ("passes": the looping scan's finished passes, while it runs and after its stop.)
   std::string status_json();
+  // The band picture lo..hi: {"first_mhz":F,"bin_mhz":0.5,"at_mhz":F,"db":[F|null,...]}, dB over the floor (null: not
+  // seen), at_mhz the hardware centre of the scan step being taken (0: not scanning).
+  std::string spectrum_json(double lo_hz, double hi_hz);
   std::vector<Pilot> pilots();
 
 private:
@@ -146,8 +156,12 @@ private:
                double gain_db);
   void tune(double hz, int rate_sel);
   void handle_scan(Bank &b);
-  ScanStep scan_next();  // the step in hand, done capturing; starts the retune to the one after it
-  void scan_found(const std::vector<Pilot> &found);  // a step's sightings into the list; after the last step, what next
+  void plan_pass();  // _plan: one pass's steps, from step 0
+  // The step in hand is done capturing: start the retune to the one after it (a looping scan's last step: the next
+  // pass's first). True when it was its pass's last.
+  bool scan_next();
+  // A step's sightings into the list; after a pass's last step (last), what next.
+  void scan_found(const std::vector<Pilot> &found, bool last);
   void handle_test(Bank &b);
   // Debug recording, by the watch in hand: record_begin gives how many of this bank's ns samples to write to
   // _rec (and _rec_b), 0 when none; record_wrote closes the take when it is complete.
@@ -195,6 +209,10 @@ private:
   uint64_t _rec_left = 0, _rec_samples = 0;
   double _rec_fs = 0, _rec_centre = 0, _rec_shift = 0;
   std::vector<Pilot> _pilots;
+  bool _loop = false, _low_band = false;  // survey(): a looping scan; its pass takes the low band
+  uint64_t _passes = 0;                   // the looping scan's finished passes
+  double _at_hz = 0;                      // the hardware centre of the scan step being taken
+  BandMap _band{5300e6, 6000e6, 0.5e6};   // every scan step's spectrum
   bool _superspeed = false, _open = false;
   std::string _chip;
 
