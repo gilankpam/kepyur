@@ -1,7 +1,7 @@
 // kp_replay: run kepyur's scanner DSP and video decoder over a recording (.cs16 + .json from wsdr_probe,
 // or .sigmf-data + .sigmf-meta) and print lock numbers. The bench for lock robustness.
 //
-//   kp_replay REC.cs16 [--offset HZ] [--start S] [--seconds S] [--cnr DB] [--frames] [--woven] [--comb] [--stabilize] [-v]
+//   kp_replay REC.cs16 [--offset HZ] [--start S] [--seconds S] [--cnr DB] [--frames] [--woven] [--stabilize] [-v]
 //       [--no-levels] [--no-flywheel] [--no-hold] [--no-coast] [--no-filter]
 //       the last five: what the decoder does to keep a weak signal's picture, each off to see the others by
 //       themselves (DecoderOpts)
@@ -43,7 +43,7 @@ static double json_number(const std::string &txt, const char *key) {
 int main(int argc, char **argv) {
   std::string file, file_b;
   double offset = NAN, start = 0, seconds = 0, cnr = 0, fs = 40e6, mix = 0;
-  bool frames = false, woven = false, as20 = false, comb = false, stabilize = false, only_b = false, select = false, undc = false;
+  bool frames = false, woven = false, as20 = false, stabilize = false, only_b = false, select = false, undc = false;
   int skew = -1;
   DecoderOpts o;
   for (int i = 1; i < argc; i++) {
@@ -58,7 +58,6 @@ int main(int argc, char **argv) {
     else if (k == "--as20") as20 = true;  // emulate the adapter at 20 MS/s: ~18.4 MHz filter, decimate by 2  // shift the recording by HZ (scanner edge tests)
     else if (k == "--frames") frames = true;
     else if (k == "--woven") woven = true;
-    else if (k == "--comb") comb = true;
     else if (k == "--stabilize") stabilize = true;  // the picture steadied (dsp/stabilize.h), as Settings' Stabilize
     else if (k == "--no-levels") o.follow_levels = false;
     else if (k == "--no-flywheel") o.flywheel = false;
@@ -73,7 +72,7 @@ int main(int argc, char **argv) {
     else if (k == "-v") set_log_debug(true);
     else if (k[0] != '-') file = k;
     else {
-      std::fprintf(stderr, "usage: kp_replay REC.cs16 [--offset HZ] [--start S] [--seconds S] [--cnr DB] [--frames] [--woven] [--comb] [-v]\n"
+      std::fprintf(stderr, "usage: kp_replay REC.cs16 [--offset HZ] [--start S] [--seconds S] [--cnr DB] [--frames] [--woven] [-v]\n"
                            "       [--no-levels] [--no-flywheel] [--no-hold] [--no-coast] [--no-filter]\n");
       return 2;
     }
@@ -216,7 +215,6 @@ int main(int argc, char **argv) {
   const double fs_dec = as20 ? fs / 2 : fs;
   o.fields = !woven;
   PictureOpts pic;
-  pic.comb = comb;
   int fw = 0, fh = 0;
   Stabilizer steady;
   double steady_s = 0;

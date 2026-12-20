@@ -36,7 +36,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     channels: [],
     testLine: null, statsOn: false, logTick: 0,
     needsPick: false, // replugged, but the browser no longer lists it: Connect (a click) picks it again
-    settings: { comb: prefs.comb, stabilize: prefs.stabilize, rate40: prefs.rate40, diversity: prefs.diversity, readout: prefs.readout, readoutPos: prefs.readoutPos },
+    settings: { stabilize: prefs.stabilize, rate40: prefs.rate40, diversity: prefs.diversity, readout: prefs.readout, readoutPos: prefs.readoutPos },
     recent: prefs.recent, last: prefs.last,
     letterbox: 0, placement: null, // set by the video stage
     aspect: 4 / 3, // the picture's shape
@@ -146,7 +146,6 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
         return setState(AppState.USB2);
       }
       await cmd(`diversity ${prefs.diversity === 'best' ? DIV_BEST : DIV_COMBINE}`);
-      await cmd(`comb ${prefs.comb ? 1 : 0}`);
       await cmd(`stabilize ${prefs.stabilize ? 1 : 0}`);
       await cmd(`watchrate ${prefs.rate40 ? 1 : 2}`);
       if (stale()) return;
@@ -261,8 +260,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     prefs[key] = v;
     app.settings[key] = prefs[key];
     if (key === 'stabilize') return void (await cmd(`stabilize ${v ? 1 : 0}`));  // from the next field: no new watch
-    if (key === 'comb') await cmd(`comb ${v ? 1 : 0}`);
-    else if (key === 'diversity') await cmd(`diversity ${v === 'best' ? DIV_BEST : DIV_COMBINE}`);
+    if (key === 'diversity') await cmd(`diversity ${v === 'best' ? DIV_BEST : DIV_COMBINE}`);
     else if (key === 'rate40') await cmd(`watchrate ${v ? 1 : 2}`);
     else return;
     // the decoder is rebuilt by a new watch (only a watch in the last status)

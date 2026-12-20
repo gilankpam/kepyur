@@ -35,8 +35,6 @@ object Native {
     /** Gain from the next tune on: 999 = Auto (the default: a fixed gain that goes down while clipped); 0..49 = fixed, dB;
      *  < 0 = the chip's AGC. */
     @JvmStatic external fun setGain(db: Double)
-    /** NTSC chroma comb (fewer rainbows on OSD text, ~60 % more decode CPU), from the next watch on. */
-    @JvmStatic external fun setComb(on: Boolean)
     /** Settings' Stabilize: the picture steadied from the picture alone (zoomed 15 %, no strips while on), from the
      *  next field on. */
     @JvmStatic external fun setStabilize(on: Boolean)

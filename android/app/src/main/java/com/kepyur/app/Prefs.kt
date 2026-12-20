@@ -12,9 +12,6 @@ fun diversityFrom(stored: String?, antennas2: Boolean?): String = when {
 class Prefs(ctx: Context) {
     private val p = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    var comb: Boolean
-        get() = p.getBoolean("comb", false)
-        set(v) = p.edit().putBoolean("comb", v).apply()
     /** Low latency: the picture in strips as it is decoded, where the phone draws straight to the screen */
     var strips: Boolean
         get() = p.getBoolean("strips", true)

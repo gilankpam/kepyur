@@ -109,7 +109,7 @@ struct DecoderOpts {
 
 // The picture switches: one value, given to a FrontEnd when it is made and changed with set_picture(). A new set
 // takes effect within a line of video, without rebuilding the decoder (but the comb filter: as the FrontEnd was
-// made), and none of the switches holds the picture back (no added delay). All off by default. Smooth lines is from Play RX (github.com/scerstt/PlayRX,
+// made), and none of the switches holds the picture back (no added delay). All off by default but the comb filter. Smooth lines is from Play RX (github.com/scerstt/PlayRX,
 // GPL-2.0), where it was tuned on RTL8812BU adapters.
 // One byte, so that a set is stored and read whole (std::atomic<PictureOpts>).
 struct PictureOpts {
@@ -120,7 +120,7 @@ struct PictureOpts {
   //  off: a 3 MHz low-pass and a notch at the subcarrier (picture_filters.h, line_draw.h): softer, with
   //       fringes, for less of the decoder's time (on a Pixel 8 Pro an eighth less on a clean signal, a
   //       fifth less on a weak one).
-  bool comb : 1 = false;
+  bool comb : 1 = true;  // on in the app (no setting); off only in tests
   // Smooth lines (DecoderOpts::fields). A field is every other line of the picture; shown with each line twice
   // it has stair-stepped edges, and the two fields sit half a line apart, so the picture shimmers up and down.
   // On: each field's lines go in their own place and the lines between are interpolated along edges (edge-based

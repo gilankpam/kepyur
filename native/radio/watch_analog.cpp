@@ -37,7 +37,6 @@ int Radio::begin_watch_analog() {
   _snr_psd.reset();
   _snr_t_ms = 0;
   std::lock_guard<std::mutex> l(_m);
-  _watch_comb = _comb;  // a decoder rebuilt later in this watch (fallback, shift) keeps it
   // Another carrier than the last one watched: the top rung again, nothing known of its level. The same one: the
   // rung it had; the reading starts over with the new stream.
   if (std::fabs(_watch_hz - _again_hz) > 1e6) _again = AnalogGain(), _again_hz = _watch_hz, _again_held = false;
@@ -176,7 +175,7 @@ void Radio::watch_analog(Bank &b) {
   if (req_centre > 0 && b.centre_hz != req_centre) return;
   if (!_fe || b.fs != _fe_fs || b.shift_hz != _fe_shift) {
     _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, [this](const Frame &f) { on_frame(f); }, DecoderOpts{},
-                                     PictureOpts{.comb = _watch_comb.load(), .strips = _strips.load() && !_stabilize.load()});
+                                     PictureOpts{.strips = _strips.load() && !_stabilize.load()});
     _fe_fs = b.fs;
     _fe_shift = b.shift_hz;
     _repair.new_stream();
@@ -284,7 +283,7 @@ void Radio::decode_analog_loop() {
     _lat_blk[0] = blk.usb_q_ms, _lat_blk[1] = blk.demod_ms;
     _lat_blk[2] = std::chrono::duration<float, std::milli>(ta - blk.t_done).count();
     _lat_t = ta;
-    cur->set_picture({.comb = _watch_comb.load(), .strips = _strips.load() && !_stabilize.load()});
+    cur->set_picture({.strips = _strips.load() && !_stabilize.load()});
     cur->decode(blk.d);
     busy += std::chrono::duration<double>(Clock::now() - ta).count();
     if (const int64_t now = now_ms(); now - graded_ms >= 100) {  // the sync's noise, 10 times a second (0: not known)

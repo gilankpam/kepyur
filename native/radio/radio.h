@@ -79,9 +79,6 @@ public:
   // kGainScan); the chip's AGC steps upset the picture. 0 .. 49: fixed, dB. < 0: the chip's AGC (debug).
   static constexpr double kGainAuto = 999, kGainScan = 15;
   void set_gain(double db);
-  // Analog: the comb filter (PictureOpts::comb: one 3-line comb over whole lines, NTSC and PAL), taken at the next
-  // watch(): fine detail kept, no rainbow fringes on it or on OSD text, for more decode CPU. Off by default.
-  void set_comb(bool on);
   // Low latency: the picture goes to the FrameSink in strips as it is decoded (Frame::y0, y1: 32 field lines at a
   // time, PictureOpts::strips), from the next field on.
   // For a sink that puts a strip on the screen at once: through a queue that shows every picture in turn it only costs.
@@ -286,8 +283,6 @@ private:
 
   int _watch_rate = 2;
   bool _fallback = false;  // 40 MS/s kept faulting during a watch: watch at 20 MS/s until open() / set_watch_rate()
-  bool _comb = false;
-  std::atomic<bool> _watch_comb{false};  // _comb as of the current watch (set by the DSP thread, read by decode)
   float _ant_snr[2] = {};    // each antenna's carrier over noise as the combiner sees it, dB
   // decode thread: watch mode runs demod on the DSP thread and the video decoder here (two cores)
   struct DBlock {

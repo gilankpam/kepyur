@@ -331,11 +331,6 @@ void Radio::set_gain(double db) {
   _gain_db = db;
 }
 
-void Radio::set_comb(bool on) {
-  std::lock_guard<std::mutex> l(_m);
-  _comb = on;
-}
-
 void Radio::set_diversity(Diversity d) {
   std::lock_guard<std::mutex> l(_m);
   _div_req = d;

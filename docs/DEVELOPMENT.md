@@ -133,7 +133,7 @@ themselves:
   brightness (`sync_levels.h`).
 
 The picture is 720 x 484 (NTSC) / 720 x 576, BT.601's line with a sliver either side (`video_std.h`). The comb
-filter (`Radio::set_comb`, Settings' Colour filter) is the whole-line separator (`line_separator.h`), NTSC and
+filter (`PictureOpts::comb`, always on: no setting) is the whole-line separator (`line_separator.h`), NTSC and
 PAL. `PictureOpts::smooth_lines` came with it and has no setting. A held signal counts as locked for the app
 (`watch.locked`, and `video.holding` beside it).
 

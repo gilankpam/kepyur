@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Colour filter always on** (the setting is gone, phone, Quest and web): analog pictures always get the fewer
+  rainbow fringes on fine detail and OSD text. It costs some decode CPU; a saved "off" no longer applies.
 - **Scan screen** (phone and Quest, the Channels screen is now a scan screen): a live spectrum of the band on the left, the
   channel list on the right. The scan runs pass after pass until you pick a channel, tap Stop or leave; a transmitter
   that powers on shows up in the list and as a peak you can tap. A pass takes about 2 s; **Low band** adds the

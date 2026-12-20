@@ -9,19 +9,19 @@ function memory(init = {}) {
 
 test('defaults', () => {
   const p = makePrefs(memory());
-  expect([p.comb, p.diversity, p.readout, p.readoutPos, p.last, p.recent]).toEqual([false, 'combine', true, 'left', null, []]);
+  expect([p.diversity, p.readout, p.readoutPos, p.last, p.recent]).toEqual(['combine', true, 'left', null, []]);
 });
 
 test('round_trip', () => {
   const s = memory();
   const p = makePrefs(s);
-  p.comb = true; p.diversity = 'best'; p.readout = false; p.readoutPos = 'bottom';
+  p.diversity = 'best'; p.readout = false; p.readoutPos = 'bottom';
   expect(p.stabilize).toBe(false);
   p.stabilize = true;
   p.remember({ hz: 5658e6 });
   p.remember({ hz: 5695e6 });
   const q = makePrefs(s);
-  expect([q.comb, q.diversity, q.readout, q.readoutPos]).toEqual([true, 'best', false, 'bottom']);
+  expect([q.diversity, q.readout, q.readoutPos]).toEqual(['best', false, 'bottom']);
   expect(q.stabilize).toBe(true);
   expect(q.last).toEqual({ hz: 5695e6 });
   expect(q.recent).toEqual([{ hz: 5695e6 }, { hz: 5658e6 }]);
@@ -37,20 +37,20 @@ test('last_from_an_older_version', () => {
 test('prefs_survive_throwing_storage', () => {
   const boom = () => { throw new Error('SecurityError'); };
   const p = makePrefs({ getItem: boom, setItem: boom, removeItem: boom });
-  expect([p.comb, p.diversity, p.readout, p.readoutPos, p.last, p.recent]).toEqual([false, 'combine', true, 'left', null, []]);
-  expect(() => { p.comb = true; p.remember({ hz: 5658e6 }); }).not.toThrow();
+  expect([p.stabilize, p.diversity, p.readout, p.readoutPos, p.last, p.recent]).toEqual([false, 'combine', true, 'left', null, []]);
+  expect(() => { p.stabilize = true; p.remember({ hz: 5658e6 }); }).not.toThrow();
   expect(makePrefs(null).readout).toBe(true); // no storage at all
 });
 
 test('prefs_garbage_falls_back', () => {
   const p = makePrefs(memory({
     'kepyur.readout_pos': '"sideways"', 'kepyur.diversity': '"x"', 'kepyur.recent': '{not json',
-    'kepyur.comb': '"yes"', 'kepyur.last_hz': '"abc"', 'kepyur.last_kind': '0',
+    'kepyur.stabilize': '"yes"', 'kepyur.last_hz': '"abc"', 'kepyur.last_kind': '0',
   }));
   expect(p.readoutPos).toBe('left');
   expect(p.diversity).toBe('combine');
   expect(p.recent).toEqual([]);
-  expect(p.comb).toBe(false);
+  expect(p.stabilize).toBe(false);
   expect(p.last).toBeNull();
 });
 

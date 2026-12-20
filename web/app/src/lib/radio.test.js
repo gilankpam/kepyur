@@ -42,7 +42,7 @@ test('connect_happy_path', async () => {
   expect(stateAtOpen).toBe(AppState.OPENING);
   expect(s.app.state).toBe(AppState.RUNNING);
   expect(s.worker.sent).toContain('diversity 1');
-  expect(s.worker.sent).toContain('comb 0');
+  expect(s.worker.sent.some((c) => c.startsWith('comb'))).toBe(false); // the comb filter is always on
   expect(s.worker.sent).toContain('stabilize 0');
   expect(s.worker.sent).toContain('watchrate 2'); // 20 MS/s unless Settings' Analog at 40 MS/s is on
   expect(s.app.channels.length).toBeGreaterThan(0);

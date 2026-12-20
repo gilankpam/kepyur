@@ -35,11 +35,6 @@
     {#if page === 0}
       <h2>Video</h2><p class="sub">Settings that cost CPU or add latency say so.</p>
       <div class="row">
-        <div class="col"><div class="head"><b>Colour filter</b><span class="tag"><Icon name="chip" size={12} />More CPU</span></div>
-          <p>Fewer rainbow fringes on fine detail and OSD text. Uses more CPU.</p></div>
-        <Toggle label="Colour filter" checked={app.settings.comb} onchange={(v) => app.setPref('comb', v)} />
-      </div>
-      <div class="row">
         <div class="col"><div class="head"><b>Stabilize</b><span class="tag"><Icon name="chip" size={12} />More CPU</span></div>
           <p>Steadies a shaking picture from a wing or ground vehicle. The picture is zoomed in slightly. Uses more CPU.</p></div>
         <Toggle label="Stabilize" checked={app.settings.stabilize} onchange={(v) => app.setPref('stabilize', v)} />

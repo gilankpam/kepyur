@@ -106,8 +106,7 @@ open class MainActivity : Activity() {
         usb = getSystemService(USB_SERVICE) as UsbManager
         mode = intent?.getStringExtra("mode") ?: "normal"
         Native.init(getExternalFilesDir(null)!!.absolutePath + "/kepyur.log")
-        Native.setComb(prefs.comb)  // the native Radio lives for the whole process
-        Native.setStrips(prefs.strips)
+        Native.setStrips(prefs.strips)  // the native Radio lives for the whole process
         Native.setStabilize(prefs.stabilize)
         Native.setDiversity(diversityMode())
         Native.setWatchRate(if (prefs.rate40) 1 else 2)
@@ -136,7 +135,7 @@ open class MainActivity : Activity() {
         debugExtras(intent)
     }
 
-    /** adb shell am start -n com.kepyur.app/.MainActivity --ei watchrate 1|2 --ef gain 30 --ez comb true --ei antennas 1|2 --es diversity combine|best --ef record 3
+    /** adb shell am start -n com.kepyur.app/.MainActivity --ei watchrate 1|2 --ef gain 30 --ei antennas 1|2 --es diversity combine|best --ef record 3
      *  --es scan all                      scan (any value)
      *  --ef watch 5769                    tune there and decode it, found or not
      *  --ez front false|true              the picture through the compositor's queue, or the front buffer (default)
@@ -171,12 +170,6 @@ open class MainActivity : Activity() {
             val g = i.getFloatExtra("gain", -1f).toDouble()
             Native.setGain(g)
             Native.log("debug: gain ${if (g < 0) "AGC" else if (g >= 999) "auto" else "$g dB"}")
-            if (watchingHz > 0 && state == AppState.RUNNING && !i.hasExtra("watchrate")) watch(watchingHz)
-        }
-        if (i.hasExtra("comb")) {
-            val on = i.getBooleanExtra("comb", false)
-            Native.setComb(on)
-            Native.log("debug: comb ${if (on) "on" else "off"}")
             if (watchingHz > 0 && state == AppState.RUNNING && !i.hasExtra("watchrate")) watch(watchingHz)
         }
         if (i.hasExtra("antennas") || i.hasExtra("diversity")) {  // (neither is stored: the setting is back at the next start)
@@ -667,7 +660,6 @@ open class MainActivity : Activity() {
 
     internal open fun settingChanged(key: String) {
         when (key) {
-            "comb" -> { Native.setComb(prefs.comb); Native.log("settings: comb ${prefs.comb}") }
             "diversity" -> { Native.setDiversity(diversityMode()); Native.log("settings: diversity ${prefs.diversity}") }
             "strips" -> { Native.setStrips(prefs.strips); Native.log("settings: strips ${prefs.strips}") }  // (from the next field or frame)
             "rate40" -> { Native.setWatchRate(if (prefs.rate40) 1 else 2); Native.log("settings: analog at 40 MS/s ${prefs.rate40}") }
@@ -675,7 +667,7 @@ open class MainActivity : Activity() {
         }
         // the decoder is rebuilt by a new watch; the readout follows prefs on the next poll
         // (watchingHz outlives the watch: only a watch in the last status is rebuilt)
-        if ((key == "comb" || key == "diversity" || key == "rate40") && lastRs?.watch != null && state == AppState.RUNNING) watch(watchingHz)
+        if ((key == "diversity" || key == "rate40") && lastRs?.watch != null && state == AppState.RUNNING) watch(watchingHz)
     }
 
     /** Settings' Back. */

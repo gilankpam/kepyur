@@ -38,8 +38,6 @@ export function makePrefs(storage) {
   if (old !== undefined) try { storage?.removeItem('kepyur.lastMhz'); } catch {}
 
   return {
-    get comb() { return bool('comb', false); },
-    set comb(v) { write('comb', !!v); },
     /** Stabilize: a shaking picture (wing, ground vehicle) steadied */
     get stabilize() { return bool('stabilize', false); },
     set stabilize(v) { write('stabilize', !!v); },

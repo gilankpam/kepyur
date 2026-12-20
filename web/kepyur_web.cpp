@@ -14,7 +14,6 @@
 //   watch HZ                   tune and decode
 //   channels                   text = the standard channels, [{"name":"R1","mhz":5658}, ...]
 //   diversity 0|1|2            one / combine / best, from the next watch
-//   comb 0|1                   NTSC chroma comb, from the next watch
 //   stabilize 0|1              the picture steadied (Settings' Stabilize), from the next field
 //   watchrate 1|2              analog watch at 40 / 20 MS/s, from the next watch (Settings' Analog at 40 MS/s)
 //   test RATE_SEL SECS         stream test (?debug)
@@ -170,11 +169,6 @@ void run(const std::string &line) {
       if (!args(d)) return;
       g_radio->set_diversity(d == 2 ? kp::Diversity::Best : d == 1 ? kp::Diversity::Combine : kp::Diversity::One);
       reply(op, true, std::to_string(d));
-    } else if (op == "comb") {
-      int on = 0;
-      if (!args(on)) return;
-      g_radio->set_comb(on != 0);
-      reply(op, true, on ? "on" : "off");
     } else if (op == "stabilize") {
       int on = 0;
       if (!args(on)) return;

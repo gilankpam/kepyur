@@ -612,7 +612,7 @@ static Stretch stretch(const Picture &p, double from, double to, const VideoStd 
   return {m.r / n, m.g / n, m.b / n, std::sqrt(m.ripple / (kRow1 - kRow0)), m.tint / n};
 }
 
-constexpr PictureOpts kComb{.comb = true};
+constexpr PictureOpts kComb{.comb = true}, kNotch{.comb = false};
 
 // Stripes as fine as the subcarrier, the same on every line, are brightness: colour is the other way round on the
 // next line (PAL: on the next but one). The notch chain cannot tell (it takes them out of the brightness and draws
@@ -623,7 +623,7 @@ static void stripes_at_the_subcarrier_stay_brightness() {
     const Signal s = colour_video(*tv, 0.2, [&](double us) {
       return Yuv{1.5 + (us > 20 && us < 50 ? 0.8 * std::sin(2 * M_PI * tv->sub_hz * 1e-6 * us) : 0.0), 0, 0};
     });
-    const Watched comb = watched(s, kComb), notch = watched(s, PictureOpts{});
+    const Watched comb = watched(s, kComb), notch = watched(s, kNotch);
     CHECK(std::string_view(comb.st.std_name) == tv->std.name && comb.st.acquisitions == 1 && comb.st.losses == 0);
     CHECK(comb.st.colour && notch.st.colour);
     CHECK(comb.pics.size() >= tv->fields(0.2 - kLockS) && comb.pics.size() == notch.pics.size());
@@ -661,7 +661,7 @@ static const Bars &bars(const Tv &tv) {
   auto at = made.find(&tv);
   if (at == made.end()) {
     Signal s = bar_video(tv, 0.4);
-    Watched comb = watched(s, kComb), notch = watched(s, PictureOpts{});
+    Watched comb = watched(s, kComb), notch = watched(s, kNotch);
     at = made.emplace(&tv, Bars{std::move(s), std::move(comb), std::move(notch)}).first;
   }
   return at->second;
@@ -715,7 +715,7 @@ static void a_third_of_the_burst_keeps_the_colour() {
   for (const Tv *tv : kBothTv) {
     const Signal s = bar_video(*tv, 0.3, 1.0 / 3);
     for (const bool on : {true, false}) {
-      const Watched w = watched(s, on ? kComb : PictureOpts{});
+      const Watched w = watched(s, on ? kComb : kNotch);
       CHECK(w.st.acquisitions == 1 && w.st.losses == 0 && !w.pics.empty());
       if (w.pics.empty()) continue;
       double off = 0;
@@ -798,8 +798,12 @@ static void the_sync_path_four_samples_a_step() {
                  "301: %.2g)\n", worst, worst301);
 }
 
+// The comb filter is how the decoder draws: on unless a test turns it off (there is no setting for it).
+static void the_comb_filter_is_on_by_default() { CHECK(PictureOpts{}.comb); }
+
 int main() {
   if (std::getenv("KP_TEST_DEBUG")) set_log_debug(true);
+  the_comb_filter_is_on_by_default();
   locks_on_a_clean_signal();
   a_dip_ahead_of_the_hsync();
   a_gap_in_the_hsync();
