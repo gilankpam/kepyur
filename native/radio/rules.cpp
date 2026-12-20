@@ -106,6 +106,8 @@ bool AutoRate::step(int64_t now_ms, std::string why) {
 
 bool AutoRate::counts(int64_t now_ms, uint64_t banks, uint64_t dropped) {
   if (now_ms < quiet_until_) return false;
+  // (counts that went back: the adapter was opened again, its own counts start from 0)
+  if (!counts_.empty() && (banks < counts_.back().banks || dropped < counts_.back().dropped)) counts_.clear();
   counts_.push_back({now_ms, banks, dropped});
   // A sliding window: against the newest count at least kWindowMs old; older ones are no longer needed.
   while (counts_.size() > 2 && now_ms - counts_[1].t >= kWindowMs) counts_.pop_front();

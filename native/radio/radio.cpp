@@ -105,7 +105,7 @@ void Radio::open(int fd) {
     _mode_epoch++;
     _req_hz = s.freq;
     _req_rate = s.rate_sel;
-    _fallback = false;
+    _auto.reset();
     _faults.clear();
     _dropped_at_watch = 0;
   }
@@ -245,6 +245,7 @@ void Radio::tune(double hz, int rate_sel) {
     // where the chip has a 40 MHz channel at that centre (5090 to 6155 MHz: wifi-sdr Receiver::channel_for).
     _req_centre = 0;
     if (_mode == Mode::Watch) {
+      _auto.tuned(now_ms());  // (a stream's start drops a few banks)
       const double c = analog_centre(hz, wsdr::Receiver::rate_of(rate_sel));
       if (c != analog_centre(hz, 20e6) && c >= 5090e6 && c <= 6155e6) {
         s.freq = _req_centre = c;
@@ -321,9 +322,10 @@ void Radio::stop_scan() {
 }
 
 void Radio::set_watch_rate(int rate_sel) {
+  if (rate_sel != kRateAuto && (rate_sel < 1 || rate_sel > 3)) rate_sel = 2;
   std::lock_guard<std::mutex> l(_m);
+  if (rate_sel != _watch_rate) _auto.reset();
   _watch_rate = rate_sel;
-  _fallback = false;
 }
 
 void Radio::set_gain(double db) {
@@ -396,6 +398,13 @@ void Radio::dsp_loop() {
       // receiver until a replug, so it goes on for as long as the adapter opens, slower after three with no bank.
       reopens_in_a_row = _banks == reopen_banks ? reopens_in_a_row + 1 : 1;
       KP_LOGW("radio: stream jammed (%s): reopening the adapter", rs.last_fault.c_str());
+      bool step = false;  // Auto: jams count too (a lower rate might cure them)
+      double watch_hz;
+      {
+        std::lock_guard<std::mutex> l(_m);
+        step = _mode == Mode::Watch && _watch_rate == kRateAuto && _auto.jam(now_ms());
+        watch_hz = _watch_hz;
+      }
       if (reopens_in_a_row > 3) {
         std::unique_lock<std::mutex> l(_qm);
         _qcv.wait_for(l, std::chrono::seconds(std::min(reopens_in_a_row - 3, 5)), [&] { return _stop.load(); });
@@ -407,6 +416,7 @@ void Radio::dsp_loop() {
       }
       faults = 0, fault_banks = ~0ull, reopen_banks = _banks;
       _gen_seen = ~0u;  // the watch takes the new stream as a restart
+      if (step) auto_step(watch_hz);
       continue;
 #endif
     }
@@ -473,7 +483,17 @@ void Radio::dsp_loop() {
     _busy_s += std::chrono::duration<double>(Clock::now() - t0).count();
     const int64_t t = now_ms();
     if (t - _load_t0_ms >= 1000) {
-      note_faults(_rx->status());
+      const wsdr::RxStatus rs = _rx->status();
+      note_faults(rs);
+      bool step = false;  // Auto: the share of banks dropped, the link's and the app's
+      double watch_hz;
+      {
+        std::lock_guard<std::mutex> l(_m);
+        step = _mode == Mode::Watch && _watch_rate == kRateAuto &&
+               _auto.counts(t, _banks, _dropped + _ddropped + rs.drops + rs.stale);
+        watch_hz = _watch_hz;
+      }
+      if (step) auto_step(watch_hz);
       const double dt = (t - _load_t0_ms) / 1000.0, cpu = thread_cpu_s();
       std::lock_guard<std::mutex> l(_m);
       _load = _busy_s / dt;
@@ -646,7 +666,7 @@ std::string Radio::status_json() {
   const int64_t t = now_ms();
   std::lock_guard<std::mutex> l(_m);
   static const char *modes[] = {"idle", "scan", "watch", "test"};
-  const char *usb = _fallback ? "fallback" : _faults.unstable(t) ? "unstable" : "ok";
+  const char *usb = _faults.unstable(t) ? "unstable" : "ok";
   o << "{\"open\":" << (_open ? "true" : "false") << ",\"usb3\":" << (_superspeed ? "true" : "false")
     << ",\"chip\":" << jstr(_chip) << ",\"rx_state\":" << jstr(wsdr::rx_state_name(rs.state))
     << ",\"rx_error\":" << jstr(rs.error) << ",\"last_fault\":" << jstr(rs.last_fault)
@@ -658,7 +678,7 @@ std::string Radio::status_json() {
     << ",\"dsp_load\":" << _load << ",\"antennas\":" << _ants.load() << ",\"gain_db\":" << _gain_now
     << ",\"gain_auto\":" << (_gain_db >= kGainAuto ? "true" : "false")
     << ",\"watch_msps\":" << (_mode == Mode::Watch ? wsdr::Receiver::rate_of(_req_rate) / 1e6 : 0)
-    << ",\"fallback\":" << (_fallback ? "true" : "false");
+    << ",\"rate_auto\":" << (_watch_rate == kRateAuto ? "true" : "false");
   if (const int act = _ant_active; _mode == Mode::Watch && act >= 0) o << ",\"ant_active\":" << act;
   if (_mode == Mode::Scan) o << ",\"scan_step\":" << _step << ",\"scan_steps\":" << _plan.size();
   if (_loop || _passes) o << ",\"passes\":" << _passes;

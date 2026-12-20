@@ -71,8 +71,10 @@ public:
   // End a scan now: watch what it has found so far (as when it finishes), else idle. A looping scan: idle, the list
   // and the band picture kept. No-op outside a scan.
   void stop_scan();
-  // The rate watch uses (2 = 20 MS/s, the default; 1 = 40 MS/s, the chip tuned beside the carrier: rules.h
-  // analog_centre; 20 all the same on USB 2); takes effect on the next watch(). Also clears a 20 MS/s fallback.
+  // The rate watch uses (the analog rate setting): 2 = 20 MS/s, the default; 1 = 40 MS/s, the chip tuned beside the
+  // carrier (rules.h analog_centre; 20 all the same on USB 2); 3 = 10 MS/s, the chip's 10 MHz channel; kRateAuto =
+  // Auto (rules.h AutoRate: 40, down while the link drops data). Takes effect on the next watch(). A change starts
+  // Auto at 40 again.
   void set_watch_rate(int rate_sel);
   // Gain from the next tune on. >= kGainAuto (the default): one of three rungs, 30 dB for a weak signal, 15 or 0 for
   // one that would reach the receiver's ceiling (analog_gain.h AnalogGain, fpvDROID's; a scan and the stream test at
@@ -275,6 +277,7 @@ private:
   void decode_analog_loop();
   void on_frame(const Frame &f);
   bool watch_fault(double hz);
+  void auto_step(double hz);     // DSP thread: Auto stepped down: log it and watch on at its rate
   void measure_snr(const std::vector<cf> &iq, double fs);
   void watch_gain_analog(const Bank &b);  // DSP thread: Auto gain, from the bank just unpacked
   void scan_analog(Bank &b);
@@ -282,7 +285,7 @@ private:
   void unpack(const Bank &b, std::vector<cf> &out, std::vector<cf> *out_b = nullptr);
 
   int _watch_rate = 2;
-  bool _fallback = false;  // 40 MS/s kept faulting during a watch: watch at 20 MS/s until open() / set_watch_rate()
+  AutoRate _auto;  // the rate Auto has come down to, until open() / a set_watch_rate() change
   float _ant_snr[2] = {};    // each antenna's carrier over noise as the combiner sees it, dB
   // decode thread: watch mode runs demod on the DSP thread and the video decoder here (two cores)
   struct DBlock {

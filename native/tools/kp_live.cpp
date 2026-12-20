@@ -9,7 +9,7 @@
 //                                           time (default 1: antenna A)
 //   ... --stop-after S                      end the scan after S seconds (watch what it found, else idle)
 //   ... --retune S MHZ                      after S seconds, watch MHZ instead
-//   ... --rate 40|20                        the watch's sample rate, MS/s (default 20)
+//   ... --rate 40|20|10|auto                the watch's sample rate, MS/s (default 20; auto: Radio::set_watch_rate)
 //   ... --gain DB|auto                      fixed gain, or Auto (the default)
 //   ... --record SECONDS PREFIX             save the first SECONDS of the watch as PREFIX.cs16 + .json (two
 //                                           antennas: + PREFIX-b.cs16), then stop
@@ -51,7 +51,10 @@ int main(int argc, char **argv) {
     else if (k == "--gain" && i + 1 < argc) gain = std::string(argv[++i]) == "auto" ? Radio::kGainAuto : std::atof(argv[i]);
     else if (k == "--watch" && i + 1 < argc) { mode = "watch"; mhz = std::atof(argv[++i]); }
     else if (k == "--test" && i + 2 < argc) { mode = "test"; rate = std::atoi(argv[++i]); secs = std::atof(argv[++i]); }
-    else if (k == "--rate" && i + 1 < argc) watch_rate = std::atoi(argv[++i]) == 40 ? 1 : 2;
+    else if (k == "--rate" && i + 1 < argc) {
+      const std::string r = argv[++i];
+      watch_rate = r == "auto" ? kRateAuto : r == "40" ? 1 : r == "10" ? 3 : 2;
+    }
     else if (k == "--stop-after" && i + 1 < argc) stop_after = std::atof(argv[++i]);
     else if (k == "--retune" && i + 2 < argc) { retune_s = std::atof(argv[++i]); retune_mhz = std::atof(argv[++i]); }
     else if (k == "--frames") frames = true;
@@ -66,7 +69,7 @@ int main(int argc, char **argv) {
     else if (k == "-v") set_log_debug(true);
     else {
       std::fprintf(stderr, "usage: kp_live [--scan [--stop-after SECONDS] | --survey [--low-band-at SECONDS] | --watch MHZ [--retune SECONDS MHZ] | --test RATE_SEL SECONDS] "
-                           "[--antennas 1|2|best] [--rate 40|20] [--gain DB|auto] [--record SECONDS PREFIX] [--frames] [--strips] [--stabilize] [-v]\n");
+                           "[--antennas 1|2|best] [--rate 40|20|10|auto] [--gain DB|auto] [--record SECONDS PREFIX] [--frames] [--strips] [--stabilize] [-v]\n");
       return 2;
     }
   }

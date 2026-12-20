@@ -15,7 +15,7 @@
 //   channels                   text = the standard channels, [{"name":"R1","mhz":5658}, ...]
 //   diversity 0|1|2            one / combine / best, from the next watch
 //   stabilize 0|1              the picture steadied (Settings' Stabilize), from the next field
-//   watchrate 1|2              analog watch at 40 / 20 MS/s, from the next watch (Settings' Analog at 40 MS/s)
+//   watchrate 1|2|3|-1         analog watch at 40 / 20 / 10 MS/s or Auto, from the next watch (Settings' Analog rate)
 //   test RATE_SEL SECS         stream test (?debug)
 // Events: "status" every 250 ms.
 #include <emscripten.h>

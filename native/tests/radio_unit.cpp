@@ -140,6 +140,14 @@ static void test_auto_steps_on_one_percent_drops() {
   assert(a.counts(10000, 39000, 400) && a.rate_sel() == 2);  // 400 of 29000 in the last 5 s: 1.4 %
 }
 
+// The adapter reopened: wifi-sdr's counts start again from 0. Not a huge share of drops: a new window.
+static void test_auto_counts_going_back_start_over() {
+  AutoRate a;
+  a.tuned(0);
+  assert(!a.counts(4000, 10000, 500));
+  assert(!a.counts(9000, 34000, 0) && !a.counts(14000, 58000, 100) && a.rate_sel() == 1);
+}
+
 static void test_auto_quiet_after_tune_ignores_drops() {
   AutoRate a;
   a.tuned(0);
@@ -330,6 +338,7 @@ int main() {
   test_auto_starts_at_forty();
   test_auto_steps_on_one_percent_drops();
   test_auto_quiet_after_tune_ignores_drops();
+  test_auto_counts_going_back_start_over();
   test_auto_steps_on_three_restarts_in_five_seconds();
   test_auto_steps_on_two_jams_in_thirty_seconds();
   test_auto_stops_at_ten();
