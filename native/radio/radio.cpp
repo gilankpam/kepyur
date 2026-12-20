@@ -37,7 +37,6 @@ void boost_thread(const char *what, int nice) {
 }
 
 namespace {
-constexpr double kStep = 20e6;  // analog scan: a hump up to ~13 MHz wide is fully inside some step's span
 // The USB stream thread goes above the others: the chip gives up on a bank the host has not taken once the
 // posted transfers are used up, while every queue after it holds far longer. On a busy Quest the threads here
 // waited a fifth of their time for a core, and at equal priority the stream restarted 3-4 times a minute.
@@ -434,8 +433,7 @@ void Radio::dsp_loop() {
       } else if (mode == Mode::Scan) {
         _plan.clear();
         // the common bands first (A, B, E, F, R: 5645..5945), then the low band (L: 5362..5621)
-        for (double c = 5652e6; c <= 5940e6; c += kStep) _plan.push_back({c});
-        for (double c = 5370e6; c <= 5630e6; c += kStep) _plan.push_back({c});
+        for (double hz : scan_centres(true)) _plan.push_back({hz});
         _step = 0;
         _settle = -1;
         _scan_t0_ms = now_ms();

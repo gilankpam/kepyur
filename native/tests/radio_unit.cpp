@@ -55,6 +55,22 @@ static void test_scan_prefers_watched_over_best() {
   assert(next_watch(list, 0, kT0) == 5658e6);
 }
 
+static void test_scan_centres_without_low_band() {
+  auto c = scan_centres(false);
+  assert(c.size() == 15 && c.front() == 5652e6 && c.back() == 5932e6);
+}
+
+static void test_scan_centres_with_low_band() {
+  auto c = scan_centres(true);
+  assert(c.size() == 29 && c[15] == 5370e6 && c.back() == 5630e6);
+}
+
+static void test_drop_unseen_keeps_seen_in_pass() {
+  std::vector<Pilot> l{A(5658e6, 30, kT0 + 10), A(5436e6, 30, kT0 - 1)};
+  drop_unseen(l, kT0);
+  assert(l.size() == 1 && l[0].hz == 5658e6);
+}
+
 static void test_scan_old_pilots_not_auto_watched() {
   // nothing watched before, only a pilot an earlier scan saw: go idle
   std::vector<Pilot> list{A(5732e6, 30, kNow - 120000)};
@@ -234,6 +250,9 @@ int main() {
   test_analog_centre();
   test_gap_fill();
   test_analog_gain();
+  test_scan_centres_without_low_band();
+  test_scan_centres_with_low_band();
+  test_drop_unseen_keeps_seen_in_pass();
   test_scan_nothing_ever();
   test_scan_nothing_keeps_watched_channel();
   test_scan_best_first();

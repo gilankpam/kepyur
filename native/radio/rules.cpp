@@ -38,6 +38,22 @@ bool drop_gone(std::vector<Pilot> &list, double resume_hz, int64_t scan_t0_ms) {
   return true;
 }
 
+// analog scan: a hump up to ~13 MHz wide is fully inside some step's span
+constexpr double kScanStep = 20e6;
+
+std::vector<double> scan_centres(bool low_band) {
+  std::vector<double> c;
+  for (double hz = 5652e6; hz <= 5940e6; hz += kScanStep) c.push_back(hz);
+  if (low_band)
+    for (double hz = 5370e6; hz <= 5630e6; hz += kScanStep) c.push_back(hz);
+  return c;
+}
+
+void drop_unseen(std::vector<Pilot> &list, int64_t pass_t0_ms) {
+  list.erase(std::remove_if(list.begin(), list.end(), [&](const Pilot &p) { return p.seen_ms < pass_t0_ms; }),
+             list.end());
+}
+
 double analog_centre(double hz, double fs) {
   const double c0 = std::round(hz / 5e6) * 5e6;
   if (fs < 40e6) return c0;

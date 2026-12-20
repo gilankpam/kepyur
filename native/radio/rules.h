@@ -39,6 +39,13 @@ double next_watch(const std::vector<Pilot> &list, double resume_hz, int64_t scan
 // the best of this scan, else idle).
 bool drop_gone(std::vector<Pilot> &list, double resume_hz, int64_t scan_t0_ms);
 
+// The centres of one pass of a looping scan, in scan order, Hz, 40 MS/s and 20 MHz apart: 5652..5932 MHz (the common
+// bands), then with the low band 5370..5630 MHz.
+std::vector<double> scan_centres(bool low_band);
+
+// After a whole pass: the pilots it did not see (seen_ms before pass_t0_ms) are dropped from `list`.
+void drop_unseen(std::vector<Pilot> &list, int64_t pass_t0_ms);
+
 // The chip's centre for an analog watch of a carrier at hz, streaming at fs (fpvDROID's off-centre tuning,
 // Radio::offset_centre). The chip tunes on a 5 MHz grid and takes out what lies at its centre (its DC: dc_restore.h),
 // which is in the video's swing with the centre nearest the carrier. At 40 MS/s: the centre whose distance from the
