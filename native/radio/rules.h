@@ -76,6 +76,54 @@ class FaultWindow {
   std::deque<int64_t> t_;
 };
 
+// The analog rate setting's Auto, as a watch rate (Radio::set_watch_rate, the watchrate command). 1 / 2 / 3 are fixed
+// 40 / 20 / 10 MS/s.
+inline constexpr int kRateAuto = -1;
+
+// Auto (docs/superpowers/specs/2026-12-21-analog-rate-design.md): the watch starts at 40 MS/s and steps down one level
+// (40 -> 20 -> 10) when the link cannot carry it, to lower the USB load; it never steps back up until reset() (the
+// adapter opened again, or the setting changed). A step when, within kWindowMs, the stream restarted 3 times
+// (FaultWindow's rule) or over kDropShare of the banks were dropped (the radio's and the decoder's queues and the
+// banks wifi-sdr dropped or handed on stale: the picture breaks the same way and a lower rate cures both); or when the
+// adapter jammed twice within kJamWindowMs (an internal reopen: no banks come, so neither rule sees it). Drops and
+// restarts are not counted for kQuietMs after a tune or a step (a stream's start drops a few); jams always are.
+// The thresholds are a first guess, to be tuned on the phone and the Quest.
+class AutoRate {
+ public:
+  static constexpr int kTop = 1, kBottom = 3;
+  static constexpr int64_t kQuietMs = 3000, kWindowMs = 5000, kJamWindowMs = 30000;
+  static constexpr double kDropShare = 0.01;
+
+  int rate_sel() const { return rate_; }
+  void reset();
+  void tuned(int64_t now_ms);
+  // Cumulative counts, about once a second. True: stepped down.
+  bool counts(int64_t now_ms, uint64_t banks, uint64_t dropped);
+  bool restart(int64_t now_ms);
+  bool jam(int64_t now_ms);
+  // The last step's reason, for the log.
+  std::string why() const { return why_; }
+
+ private:
+  struct Count {
+    int64_t t;
+    uint64_t banks, dropped;
+  };
+  bool step(int64_t now_ms, std::string why);
+  int rate_ = kTop;
+  int64_t quiet_until_ = 0;
+  std::deque<Count> counts_;
+  FaultWindow restarts_;
+  std::deque<int64_t> jams_;
+  std::string why_;
+};
+
+// The chip's centre for a 10 MS/s watch: its 10 MHz channel is flat to +-4.4 MHz and tunes only on the 5 MHz grid.
+// The grid point whose flat part leaves least of [lo_hz, hi_hz] (where the video's energy lies, absolute Hz) outside,
+// ties to the one nearest the span's middle. lo == hi (only the carrier known): the nearest grid point. A span wider
+// than 8.8 MHz: the grid point nearest its middle.
+double narrow_centre(double lo_hz, double hi_hz);
+
 // 1..4 bars from the SNR: 15 dB -> 2, 25 -> 3, 35 -> 4.
 int snr_bars(float snr_db);
 

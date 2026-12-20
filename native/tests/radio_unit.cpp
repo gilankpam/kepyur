@@ -127,6 +127,69 @@ static void test_fault_window() {
   assert(!f.unstable(2000));
 }
 
+static void test_auto_starts_at_forty() {
+  AutoRate a;
+  assert(a.rate_sel() == 1);
+}
+
+static void test_auto_steps_on_one_percent_drops() {
+  AutoRate a;
+  a.tuned(0);
+  assert(!a.counts(4000, 10000, 0));                         // quiet until 3000: this is the window's start
+  assert(!a.counts(9000, 34000, 200));                       // 200 of 24000: 0.8 %
+  assert(a.counts(10000, 39000, 400) && a.rate_sel() == 2);  // 400 of 29000 in the last 5 s: 1.4 %
+}
+
+static void test_auto_quiet_after_tune_ignores_drops() {
+  AutoRate a;
+  a.tuned(0);
+  assert(!a.counts(1000, 1000, 900) && !a.counts(2000, 2000, 1900) && a.rate_sel() == 1);
+}
+
+static void test_auto_steps_on_three_restarts_in_five_seconds() {
+  AutoRate a;
+  a.tuned(0);
+  assert(!a.restart(4000) && !a.restart(6000));
+  assert(a.restart(8500) && a.rate_sel() == 2);
+  AutoRate b;
+  b.tuned(0);
+  assert(!b.restart(4000) && !b.restart(6000) && !b.restart(9500));  // 5.5 s apart: no step
+}
+
+static void test_auto_steps_on_two_jams_in_thirty_seconds() {
+  AutoRate a;
+  a.tuned(0);
+  assert(!a.jam(1000));  // a jam counts in the quiet time too
+  assert(a.jam(25000) && a.rate_sel() == 2);
+  assert(!a.jam(60000) && a.jam(80000) && a.rate_sel() == 3);
+}
+
+static void test_auto_stops_at_ten() {
+  AutoRate a;
+  a.tuned(0);
+  a.jam(1000), a.jam(2000), a.jam(3000), a.jam(4000);
+  assert(a.rate_sel() == 3 && !a.jam(5000) && !a.jam(6000));
+}
+
+static void test_auto_reset_goes_back_to_forty() {
+  AutoRate a;
+  a.tuned(0);
+  a.jam(1000);
+  a.jam(2000);
+  a.reset();
+  assert(a.rate_sel() == 1 && !a.jam(3000));
+}
+
+static void test_narrow_centre_on_the_grid() {
+  assert(narrow_centre(5769e6, 5769e6) == 5770e6);  // R4, carrier only
+  assert(narrow_centre(5658e6, 5658e6) == 5660e6);  // R1
+  assert(narrow_centre(5765e6, 5773e6) == 5770e6);  // 8 MHz wide: 0.6 MHz out at 5770 (5765.6..5774.4), 3.6 at 5765
+  const double c = narrow_centre(5764e6, 5771e6);   // 1.6 out either way
+  assert(c == 5765e6 || c == 5770e6);
+  assert(narrow_centre(5762e6, 5770e6) == 5765e6);  // 0.6 MHz out at 5765, 3.6 at 5770
+  assert(narrow_centre(5750e6, 5770e6) == 5760e6);  // wider than 8.8: the middle's nearest
+}
+
 static void test_snr_bars() {
   assert(snr_bars(10) == 1 && snr_bars(15) == 2 && snr_bars(25) == 3 && snr_bars(35) == 4 && snr_bars(60) == 4);
 }
@@ -264,6 +327,14 @@ int main() {
   test_scan_keeps_channel_still_there();
   test_snr_bars();
   test_fault_window();
+  test_auto_starts_at_forty();
+  test_auto_steps_on_one_percent_drops();
+  test_auto_quiet_after_tune_ignores_drops();
+  test_auto_steps_on_three_restarts_in_five_seconds();
+  test_auto_steps_on_two_jams_in_thirty_seconds();
+  test_auto_stops_at_ten();
+  test_auto_reset_goes_back_to_forty();
+  test_narrow_centre_on_the_grid();
   test_picture_grade();
   std::puts("radio_unit: ok");
   return 0;
