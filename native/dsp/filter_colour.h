@@ -25,6 +25,17 @@
 // carrier 5 to 10 dB over the noise) within a twentieth where it was up to a third off. The filter is in on a noisy
 // signal, and the colour's noise is turned up and down with the colour: at most about a third up, at the bright
 // end of an NTSC picture. It adds 6 to 9 % to the drawing of a line while the filter is in (a PC, g++ and clang).
+//
+// The adapter's 10 MHz channel (a 10 MS/s watch, set_chip) does the same to the colour, always, and its centre is
+// on the 5 MHz grid, not under the carrier: H is the 10 MHz channel's response times the filter's, no longer the same
+// either side of the carrier, and the table runs across both sides. Live on R4 (2026-12-21, T4U, the chip 1 MHz above
+// the carrier) the 10 MS/s picture's colour came out about twice the 20 MS/s one's (mean saturation 63.9 against
+// 31.8). What shapes the channel (chip10): an empty channel's noise at 10 MS/s is flat to +-4.8 MHz (T4U, 2026-12-21,
+// within 1 dB), so the chip's own filter cuts little inside the stream; the stream ends at +-5 MHz, what lies beyond
+// is folded in or 17-20 dB down (wifi-sdr's figures for its narrow mode), and the halfband that brings it up to
+// 20 MS/s is 0.81 at 4.4 MHz, 0.5 at 5. With wifi-sdr's figures alone (flat to 4.4, 0.1 by 5.6) the live colour came
+// out 37.1 against 31.8; with this, 33.2 (mean red 120.5 against 115.7; frames 150-249 of two 6 s recordings of the
+// same camera, taken a minute apart).
 #pragma once
 #include <cmath>
 
@@ -45,11 +56,21 @@ public:
   void set_std(const VideoStd &s);
   // The filter that the samples now coming went through (ChannelFilter::in_use; width 0: none).
   void set_filter(ChannelFilter::Shape filter);
+  // The adapter's 10 MHz channel is in front, its centre at dc_mhz in the discriminator's output (CarrierSpan::dc():
+  // the stream's 0 Hz, -shift).
+  void set_chip(float dc_mhz);
+  // The 10 MHz channel as the decoder gets it, its size `mhz` from the chip's centre: the bring-up halfband's
+  // response, and 0.1 of it beyond the stream's +-5 MHz.
+  static double chip10(double mhz);
   // There is a filter in: the colour has something to be evened out for.
-  bool on() const { return _filter.width > 0; }
+  bool on() const { return _filter.width > 0 || _chip; }
   // 1 / G for a colour on a carrier at `mhz` (the discriminator's output there: the brightness, or blanking for
   // the burst). Kept within 1 / kMost .. kMost.
   float gain(float mhz) const {
+    if (_chip) {
+      const float x = (mhz - _dc) * kPerMhz + kNChip / 2;
+      return _gain_chip[x <= 0 ? 0 : x < kNChip - 1 ? static_cast<int>(x) : kNChip - 1];
+    }
     const float x = std::fabs(mhz - _filter.centre) * kPerMhz;
     return _gain[x < kN - 1 ? static_cast<int>(x) : kN - 1];  // (the same either side of the middle: H is)
   }
@@ -57,6 +78,7 @@ public:
 private:
   static constexpr int kN = 256;
   static constexpr float kPerMhz = 40;  // table entries a MHz: it reaches 6.4 MHz from the filter's middle
+  static constexpr int kNChip = 640;    // with the chip: 8 MHz either side of its centre
   static constexpr double kMost = 8;
   // Where the filter lets less than this of the carrier itself through (its far slopes: overshoots, noise) there
   // is no colour to size: the gain stays what it was at the last place that had.
@@ -67,6 +89,10 @@ private:
   double _fs, _fsc = 0;
   ChannelFilter::Shape _filter;
   float _gain[kN];
+  bool _chip = false;
+  float _dc = 0;
+  float _gain_chip[kNChip];
+  void make_chip();
 };
 
 }  // namespace kp

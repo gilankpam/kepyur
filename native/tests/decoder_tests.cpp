@@ -17,6 +17,7 @@
 #include "decoder_tests.h"
 #include "deinterlace.h"
 #include "field_rhythm.h"
+#include "filter_colour.h"
 #include "log.h"
 #include "picture_filters.h"
 #include "rings.h"
@@ -801,6 +802,25 @@ static void the_sync_path_four_samples_a_step() {
 // The comb filter is how the decoder draws: on unless a test turns it off (there is no setting for it).
 static void the_comb_filter_is_on_by_default() { CHECK(PictureOpts{}.comb); }
 
+// The adapter's 10 MHz channel (FilterColour::set_chip) with its centre under the carrier: both of a colour's
+// sidebands in its flat part, nothing to undo. (0.8 MHz off it is not: a sideband 4.4 MHz out is 0.81.)
+static void chip_colour_flat_when_centred() {
+  FilterColour f(20e6);
+  f.set_std(kNtsc);
+  f.set_chip(0);
+  CHECK(f.on() && std::fabs(f.gain(0) - 1) < 0.01 && std::fabs(f.gain(0.2f) - 1) < 0.01 && f.gain(-0.8f) > 1.05);
+}
+
+// The carrier 2 MHz above the chip's centre: the upper sideband (5.58 MHz from the centre, past the stream's edge) at
+// 0.02, the lower at 1: G = (0.02 + 1) / 2, the colour drawn 1 / G = 1.96 times.
+static void chip_colour_undoes_a_cut_sideband() {
+  FilterColour f(20e6);
+  f.set_std(kNtsc);
+  f.set_chip(-2);
+  const double g = 2 / (FilterColour::chip10(2 + 3.579545) + FilterColour::chip10(2 - 3.579545));
+  CHECK(std::fabs(f.gain(0) - g) < 0.02 && std::fabs(g - 1.96) < 0.02);
+}
+
 int main() {
   if (std::getenv("KP_TEST_DEBUG")) set_log_debug(true);
   the_comb_filter_is_on_by_default();
@@ -824,6 +844,8 @@ int main() {
   flat_colours_come_out_as_sent();
   a_third_of_the_burst_keeps_the_colour();
   the_sync_path_four_samples_a_step();
+  chip_colour_flat_when_centred();
+  chip_colour_undoes_a_cut_sideband();
   std::printf("%d checks, %d failed\n", g_checks, g_failed);
   return g_failed ? 1 : 0;
 }
