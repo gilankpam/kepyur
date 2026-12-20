@@ -1,0 +1,63 @@
+package com.kepyur.app
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class SpectrumTest {
+    private val raceband = listOf(5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917).mapIndexed { i, m -> Channel("R${i + 1}", m) }
+    private val low = (1..8).map { Channel("L$it", 5300 + it * 20) }
+    private fun pilot(mhz: Double) = Pilot(mhz, "R1", "PAL", 3, 0)
+
+    @Test fun parse_spectrum() {
+        val s = parseSpectrum("""{"first_mhz":5630.0,"bin_mhz":0.5,"at_mhz":5652.0,"db":[1.5,null]}""")!!
+        assertEquals(2, s.db.size)
+        assertEquals(1.5f, s.db[0], 0f)
+        assertTrue(s.db[1].isNaN())
+        assertEquals(5630.5, s.mhzAt(1), 0.0)
+        assertEquals(5652.0, s.atMhz, 0.0)
+    }
+
+    @Test fun parse_all_null() {
+        val s = parseSpectrum("""{"first_mhz":5630.0,"bin_mhz":0.5,"at_mhz":0,"db":[null,null,null]}""")!!
+        assertTrue(s.db.all { it.isNaN() })
+    }
+
+    @Test fun parse_bad_json() {
+        assertNull(parseSpectrum("{}"))
+        assertNull(parseSpectrum("x"))
+    }
+
+    @Test fun axis_ranges() {
+        assertEquals(5630.0..5955.0, spectrumAxis(false))
+        assertEquals(5340.0..5955.0, spectrumAxis(true))
+    }
+
+    @Test fun max_hold_nan_aware() {
+        val n = Float.NaN
+        assertArrayEquals(floatArrayOf(2f, 1f, 5f), maxHold(floatArrayOf(n, 1f, 5f), floatArrayOf(2f, n, 3f)), 0f)
+        assertArrayEquals(floatArrayOf(1f), maxHold(floatArrayOf(5f, 6f), floatArrayOf(1f)), 0f)
+        assertArrayEquals(floatArrayOf(1f), maxHold(null, floatArrayOf(1f)), 0f)
+    }
+
+    @Test fun labels_at_highest_bin_near_pilot() {
+        val db = FloatArray(40) { 1f }.also { it[(5659.0 - 5650.0).times(2).toInt()] = 20f }
+        val l = peakLabels(listOf(pilot(5658.0)), Spectrum(5650.0, 0.5, 0.0, db), spectrumAxis(false), raceband)
+        assertEquals(1, l.size)
+        assertEquals(5659.0, l[0].mhz, 0.0)
+        assertEquals(20f, l[0].db, 0f)
+        assertEquals("R1 5658", l[0].text)
+    }
+
+    @Test fun labels_skip_out_of_axis_and_unseen() {
+        val s = Spectrum(5630.0, 0.5, 0.0, FloatArray(100) { Float.NaN })
+        assertTrue(peakLabels(listOf(pilot(5436.0)), s, spectrumAxis(false), raceband + low).isEmpty())
+        assertTrue(peakLabels(listOf(pilot(5700.0)), s, spectrumAxis(false), raceband).isEmpty())
+    }
+
+    @Test fun axis_channels_low_band() {
+        val all = raceband + low
+        assertEquals(16, axisChannels(true, all).size)
+        assertEquals("L1", axisChannels(true, all).first().name)
+        assertEquals(8, axisChannels(false, all).size)
+    }
+}
