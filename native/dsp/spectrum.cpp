@@ -113,11 +113,24 @@ std::vector<float> Psd::db() const {
   return out;
 }
 
-namespace {
-// Median-smoothed spectrum: kills the DC line and narrow carriers (~0.6 MHz window).
-std::vector<float> smooth_db(const std::vector<float> &db, double bin) {
+float bw40_passband_db(double offset_hz) {
+  // 0, 0.5, .. 20 MHz
+  static constexpr float kDb[] = {0.f,   0.f,   0.f,   0.f,   0.f,   0.f,   0.f,   -0.1f, -0.1f, 0.1f,  0.2f,
+                                  0.1f,  0.1f,  0.f,   -0.1f, -0.3f, -0.6f, -0.8f, -1.0f, -1.1f, -1.2f, -1.1f,
+                                  -1.1f, -1.1f, -1.2f, -1.3f, -1.4f, -1.9f, -2.2f, -2.6f, -2.8f, -3.1f, -3.4f,
+                                  -3.5f, -3.6f, -3.8f, -4.3f, -4.7f, -5.2f, -5.7f, -5.9f};
+  constexpr int kLast = static_cast<int>(std::size(kDb)) - 1;
+  const double x = std::fabs(offset_hz) / 0.5e6;
+  const int i = static_cast<int>(x);
+  if (i >= kLast) return kDb[kLast];
+  const float f = static_cast<float>(x - i);
+  return kDb[i] + (kDb[i + 1] - kDb[i]) * f;
+}
+
+// kepyur: was file-local
+std::vector<float> smooth_db(const std::vector<float> &db, double bin_hz) {
   const int n = static_cast<int>(db.size());
-  const int hw = std::max(2, static_cast<int>(0.3e6 / bin));
+  const int hw = std::max(2, static_cast<int>(0.3e6 / bin_hz));
   std::vector<float> sm(n), win;
   for (int i = 0; i < n; i++) {
     win.clear();
@@ -127,7 +140,12 @@ std::vector<float> smooth_db(const std::vector<float> &db, double bin) {
   }
   return sm;
 }
-}  // namespace
+
+float median_of(std::vector<float> v) {
+  if (v.empty()) return 0;
+  std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
+  return v[v.size() / 2];
+}
 
 std::vector<Hump> find_humps(const std::vector<float> &db, double fs, double edge_hz) {
   const int n = static_cast<int>(db.size());
@@ -179,6 +197,148 @@ float carrier_snr(const std::vector<float> &db, double fs, double span_hz) {
   if (in.empty()) return 0;
   std::nth_element(in.begin(), in.begin() + in.size() / 10, in.end());
   return pk - in[in.size() / 10];
+}
+
+std::vector<float> passband_out(std::vector<float> db, double fs) {
+  if (fs != 40e6) return db;
+  const int n = static_cast<int>(db.size());
+  const double bin = fs / n;
+  for (int i = 0; i < n; i++) db[i] -= bw40_passband_db((i - n / 2) * bin);
+  return db;
+}
+
+namespace {
+
+}  // namespace
+
+namespace {
+constexpr int64_t kAverageMs = 5000;  // a bin seen this recently is averaged with the new value
+constexpr double kBridgeHz = 3e6;     // the widest gap get() fills in
+constexpr size_t kAnchorBins = 4;     // overlap with fresh bins needed to carry their floor over (2 MHz)
+constexpr float kAnchorDb = 3.f;      // ... and how far under this step's own quartile it has to be
+}  // namespace
+
+TimedBins::TimedBins(double lo_hz, double hi_hz, double bin_hz)
+    : _lo(lo_hz), _bin(bin_hz), _t(static_cast<size_t>(std::max(1L, std::lround((hi_hz - lo_hz) / bin_hz) + 1)), 0) {}
+
+void TimedBins::inside(double lo_hz, double hi_hz, int *first, int *last) const {
+  *first = std::max(0, static_cast<int>(std::ceil((lo_hz - _lo) / _bin)));
+  *last = std::min(size() - 1, static_cast<int>(std::floor((hi_hz - _lo) / _bin)));
+}
+
+void TimedBins::forget(double lo_hz, double hi_hz, int64_t older_than_ms) {
+  const int j0 = std::max(0, static_cast<int>(std::floor((lo_hz - _lo) / _bin)));
+  const int j1 = std::min(size() - 1, static_cast<int>(std::ceil((hi_hz - _lo) / _bin)));
+  for (int j = j0; j <= j1; j++)
+    if (_t[j] > 0 && _t[j] < older_than_ms) _t[j] = 0;
+}
+
+BandMap::BandMap(double lo_hz, double hi_hz, double bin_hz)
+    : _bins(lo_hz, hi_hz, bin_hz), _db(static_cast<size_t>(_bins.size()), kNone) {}
+
+void BandMap::add(const std::vector<float> &smoothed, double fs, double centre_hz, double use_hz, int64_t now_ms) {
+  const int n = static_cast<int>(smoothed.size());
+  if (n < 16 || fs <= 0) return;
+  const double bin = fs / n;
+  // Left in, the chip's passband would make an empty band's floor fall 3.5 dB from a step's centre to its edges: every
+  // step would draw as a hump, and the DC points the next pass fills from its steps' edges, 15 MHz off their centres,
+  // as dips of 2-2.5 dB every 15 MHz.
+  const std::vector<float> sm = passband_out(smoothed, fs);
+  // the floor: the lower quartile of the part that is used (the RX filter's roll-off beyond it would pull it down)
+  std::vector<float> in;
+  for (int i = 0; i < n; i++)
+    if (std::fabs((i - n / 2) * bin) <= use_hz) in.push_back(sm[i]);
+  if (in.size() < 8) return;
+  std::nth_element(in.begin(), in.begin() + in.size() / 4, in.end());
+  float floor = in[in.size() / 4];
+  int j0, j1;
+  _bins.inside(centre_hz - use_hz, centre_hz + use_hz, &j0, &j1);
+  if (j1 < j0) return;
+  const int64_t t = std::max<int64_t>(now_ms, 1);  // as TimedBins::write puts it
+  const double grid = _bins.bin_hz();
+  // each bin's level in this step's own terms: the mean of the input bins inside it (or the nearest, should none be)
+  std::vector<float> level(static_cast<size_t>(j1 - j0 + 1), kNone);
+  for (int j = j0; j <= j1; j++) {
+    const double off = _bins.hz(j) - centre_hz;
+    if (std::fabs(off) < kDcNotchHz) continue;
+    int i0 = static_cast<int>(std::ceil((off - grid / 2) / bin)) + n / 2;
+    int i1 = static_cast<int>(std::floor((off + grid / 2) / bin)) + n / 2;
+    if (i1 < i0) i0 = i1 = static_cast<int>(std::lround(off / bin)) + n / 2;
+    i0 = std::max(i0, 0);
+    i1 = std::min(i1, n - 1);
+    if (i1 < i0) continue;
+    double s = 0;
+    for (int i = i0; i <= i1; i++) s += sm[i];
+    level[j - j0] = static_cast<float>(s / (i1 - i0 + 1));
+  }
+  // A signal wider than most of the span (DJI at 40 MHz, O4 at 60) leaves too little noise for the quartile, which
+  // then sits on the signal and takes its middle out of the picture. Where this step overlaps bins that steps of
+  // the last few seconds put in, those say where its floor is: the median of its level less theirs (the same
+  // signal at another gain). Taken only when well under the quartile: a quartile of noise agrees with it to a dB
+  // or so, and taking the lower of the two every time would walk the floor down, step after step.
+  std::vector<float> d;
+  for (int j = j0; j <= j1; j++)
+    if (level[j - j0] != kNone && _bins.written(j) > 0 && t - _bins.written(j) < kAverageMs) d.push_back(level[j - j0] - _db[j]);
+  if (d.size() >= kAnchorBins) {
+    std::nth_element(d.begin(), d.begin() + d.size() / 2, d.end());
+    if (d[d.size() / 2] < floor - kAnchorDb) floor = d[d.size() / 2];
+  }
+  for (int j = j0; j <= j1; j++) {
+    if (level[j - j0] == kNone) continue;
+    const float v = level[j - j0] - floor;
+    _db[j] = _bins.written(j) > 0 && t - _bins.written(j) < kAverageMs ? 0.5f * (_db[j] + v) : v;
+    _bins.write(j, t);
+  }
+}
+
+std::vector<float> BandMap::get(double lo_hz, double hi_hz, double *first_hz) const {
+  const int m = _bins.size();
+  const int j0 = std::clamp(_bins.nearest(lo_hz), 0, m - 1);
+  const int j1 = std::clamp(_bins.nearest(hi_hz), j0, m - 1);
+  std::vector<float> out(static_cast<size_t>(j1 - j0 + 1));
+  for (int j = j0; j <= j1; j++) out[j - j0] = _bins.written(j) > 0 ? _db[j] : kNone;
+  const int maxgap = static_cast<int>(kBridgeHz / _bins.bin_hz());
+  int last = -1;
+  for (int k = 0; k < static_cast<int>(out.size()); k++) {
+    if (out[k] == kNone) continue;
+    if (last >= 0 && k - last > 1 && k - last - 1 <= maxgap)
+      for (int q = last + 1; q < k; q++) out[q] = out[last] + (out[k] - out[last]) * (q - last) / (k - last);
+    last = k;
+  }
+  if (first_hz) *first_hz = _bins.hz(j0);
+  return out;
+}
+
+std::vector<Carrier> find_carriers(const std::vector<float> &db, double first_hz, double bin_hz) {
+  constexpr float kOver = 6.f;           // dB over the floor, as find_humps
+  constexpr double kMinWidth = 2e6;
+  const int n = static_cast<int>(db.size());
+  const int maxdip = std::max(1, static_cast<int>(2e6 / bin_hz));
+  std::vector<Carrier> out;
+  int i = 0;
+  while (i < n) {
+    if (db[i] <= kOver) {  // kNone too
+      i++;
+      continue;
+    }
+    int end = i + 1;  // one past the last bin over the threshold, dips of up to maxdip bins taken in
+    for (int k = end; k < n && k - end < maxdip; k++)
+      if (db[k] > kOver) end = k + 1;
+    if ((end - i) * bin_hz >= kMinWidth) {
+      double sw = 0, sk = 0;
+      float pk = kOver;
+      for (int k = i; k < end; k++) {
+        if (db[k] <= kOver) continue;  // a dip does not pull the centre
+        const double p = std::pow(10.0, db[k] / 10.0);
+        sw += p;
+        sk += p * k;
+        pk = std::max(pk, db[k]);
+      }
+      out.push_back(Carrier{(first_hz + sk / sw * bin_hz) / 1e6, (end - i) * bin_hz / 1e6, pk});
+    }
+    i = end;
+  }
+  return out;
 }
 
 VideoCheck check_video(const cf *x, size_t n, double fs, double offset_hz) {
