@@ -6,11 +6,12 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 
 /**
  * The Quest's menu: a 2D window Horizon shows over the running scene and works with its own pointer
  * (ray and pinch, scrolling, moving, resizing). It holds the phone's own panels, one page at a time, made
- * by the running QuestActivity and swapped into its `panel` / `tune` / `settings`, so MainActivity's logic
+ * by the running QuestActivity and swapped into its `panel` + `spectrum` / `tune` / `settings`, so MainActivity's logic
  * renders into them. From kestrel-quest's SettingsActivity: it is opened and closed by QuestActivity, and
  * finishes itself when it is not wanted (closed while starting, or brought back by Horizon without the scene).
  * Everything static here is touched on the main thread only.
@@ -78,7 +79,10 @@ class QuestMenuActivity : Activity() {
         leave(q)
         page = p
         val v: View = when (p) {
-            Page.CHANNELS -> q.newPanel(this).also { q.panel = it }
+            Page.CHANNELS -> LinearLayout(this).also { l ->   // the phone's scan screen: the spectrum beside the list
+                l.addView(q.newSpectrum(this).also { q.spectrum = it }, LinearLayout.LayoutParams(0, -1, 1f))
+                l.addView(q.newPanel(this).also { q.panel = it }, LinearLayout.LayoutParams(dpi(326f), -1))
+            }
             Page.TUNE -> q.newTune(this).also { q.tune = it }
             Page.SETTINGS -> q.newSettings(this, QuestOptions(QuestXr.passthroughAvailable(), q.statsOn) { q.statsOn = it })
                 .also { q.settings = it; it.refresh(q.state == AppState.RUNNING, null) }
@@ -96,7 +100,8 @@ class QuestMenuActivity : Activity() {
     // What this window lent the scene goes back.
     private fun leave(q: QuestActivity) {
         val v = view ?: return
-        if (q.panel === v) q.panel = q.basePanel
+        if (q.panel.parent === v) q.panel = q.basePanel
+        if (q.spectrum.parent === v) q.spectrum = q.baseSpectrum
         if (q.tune === v) q.tune = null
         if (q.settings === v) q.settings = null
         view = null

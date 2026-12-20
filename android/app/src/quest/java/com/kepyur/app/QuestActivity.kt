@@ -103,13 +103,19 @@ class QuestActivity : MainActivity() {
     override fun showPanel(show: Boolean) {
         panelShown = show
         if (!show) QuestMenuActivity.close()
-        else if (panelMayTake(QuestMenuActivity.shownPage)) menu(QuestMenuActivity.Page.CHANNELS)
+        // already on Channels (its Scan): the page stays as it is, not made again
+        else if (QuestMenuActivity.shownPage != QuestMenuActivity.Page.CHANNELS && panelMayTake(QuestMenuActivity.shownPage))
+            menu(QuestMenuActivity.Page.CHANNELS)
     }
 
     private fun cardButtons() = state != AppState.RUNNING && lastCard?.buttons?.isNotEmpty() == true
 
-    /** The window went (its ✕, Horizon's, a re-attach): closed on the start screen it stays closed until asked for. */
-    internal fun menuClosed() { panelShown = panelAfterMenuClosed(panelShown, panelHeld) }
+    /** The window went (its ✕, Horizon's, a re-attach): closed on the start screen it stays closed until asked for.
+     *  Closed in a scan session with no pick: back to the channel watched before, else idle (a pick has ended it). */
+    internal fun menuClosed() {
+        if (scanSession) leaveScan()
+        panelShown = panelAfterMenuClosed(panelShown, panelHeld)
+    }
 
     override fun openTune() { if (state == AppState.RUNNING) menu(QuestMenuActivity.Page.TUNE) }
     override fun openSettings() = menu(QuestMenuActivity.Page.SETTINGS)   // radio or not: the Quest view lives there
