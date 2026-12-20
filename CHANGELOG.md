@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Scan screen** (phone and Quest, replaces the Channels screen): a live spectrum of the band on the left, the
+  channel list on the right. The scan runs pass after pass until you pick a channel, tap Stop or leave; a transmitter
+  that powers on shows up in the list and as a peak you can tap. A pass takes about 2 s; **Low band** adds the
+  5370 to 5630 MHz channels and about 5 s. On the Quest, opening the menu does not scan, Scan does; closing the menu
+  window (Home too) ends it and goes back to the channel you watched. The watch screen's control is now "Channels"
+  (was "Tune"). Not yet tried on a phone, a Quest or a real adapter.
 - **Web version on Windows: no more constant stutter.** Chrome on Windows can report USB reads out of order, and keeps
   old ones after a stop; both made the stream restart every few seconds.
 - **Shorter picture break-ups after lost USB data.** A short USB hiccup (about 6 to 100 ms) could keep the picture

@@ -365,6 +365,26 @@ measured; if the Quest cannot carry the redraw, the way out is to keep the measu
 layer (its quad's pose) instead of redrawing the pixels. The lines marked `shortcut:` in
 `stabilize.cpp` (the peak line, the agreement) are first guesses from these recordings.
 
+## Scan screen and spectrum
+
+2026-12-20. The phone's and the Quest's Channels screen is a scan screen: the band's spectrum on the left, the
+channel list on the right.
+
+- **Survey and scan.** `Radio::survey(low_band)` (Android only) is a scan that loops: pass after pass until a
+  pick, Stop or leaving, each pass dropping the pilots it did not see. `Radio::scan()` is as before, one pass and then
+  watch: the web version and the tools use it. The low band is read at the start of each pass.
+- **Steps.** 40 MS/s, 20 MHz apart: 15 steps (5652 to 5932 MHz), 29 with the low band (5370 to 5630 MHz first). On
+  the simulator a pass takes about 2 s, about 5 s with the low band.
+- **Band picture.** fpvDROID's `BandMap` (upstream 6f9343c, `native/dsp/spectrum.cpp`): 5300 to 6000 MHz in 0.5 MHz
+  bins, each step's 12 ms spectrum fed into it. `Radio::spectrum_json` gives it to the app (`Native.spectrum`); the
+  chart rules (axis, max hold, peak labels) are in `Spectrum.kt`.
+- **Quest.** Opening the menu does not scan; Scan starts it. Closing the menu window (Home included) during a scan
+  ends it and goes back to the channel watched before.
+- **Test.** `kp_live --survey` and `--low-band-at S` (low band on after S seconds); ctest `sim` has a survey case
+  (passes never go down, 15 then 29 steps, the picture peaks at the VTX), `spectrum` the band picture's tests.
+
+Not verified: nothing of this on a phone, a Quest or a real adapter; the simulator's times above are the only ones.
+
 ## Two antennas
 
 The RTL8812BU sends both of its antennas in every sample. Settings → Video → Diversity, **Combine** (the default
