@@ -30,11 +30,28 @@ export function createShell({ usb, prefs, makeRadio, now }) {
   usb.addEventListener('disconnect', refresh);
   refresh();
 
+  usb.addEventListener('connect', (e) => ours(e.device) && queue(reconnect));
+
+  // adds and reconnects one at a time (claims are tried in turn); a rejected one does not stop the next
+  function queue(fn) {
+    const p = chain.then(fn);
+    chain = p.catch(() => {});
+    return p;
+  }
+
   /** The new window, or null (no free adapter, it failed, or MAX_WINDOWS open). */
   function addWindow(fromClick) {
-    const p = chain.then(() => open(fromClick));
-    chain = p.catch(() => {}); // a rejected add does not stop the next
-    return p;
+    return queue(() => open(fromClick));
+  }
+
+  // an adapter plugged in: each unplugged window in turn takes the first free one (two adapters look alike), back to
+  // its own channel; none free stops it. Idle or failed windows wait for a click.
+  async function reconnect() {
+    for (const w of [...shell.windows]) {
+      if (!byId(w.id) || !w.app.unplugged) continue; // closed meanwhile, or not unplugged
+      if (!(await w.app.connect(false).catch(() => false))) break;
+    }
+    applyNarrow();
   }
 
   async function open(fromClick) {

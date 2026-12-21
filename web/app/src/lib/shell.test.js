@@ -180,3 +180,66 @@ test('identify_lasts_two_seconds', async () => {
     vi.useRealTimers();
   }
 });
+
+// ---- replug: an unplugged window takes the first free adapter (two adapters look alike) ----
+async function lostTwo(s, which) {
+  await s.shell.addWindow(false);
+  await s.shell.addWindow(false);
+  const mhz = [5658, 5769];
+  mhz.forEach((m, i) => s.workers[i].emit(watching(m)));
+  for (const i of which) s.workers[i].emit({ ev: 'status', st: { ...watching(mhz[i]).st, rx_state: 'lost' } });
+  for (const i of which) expect(s.shell.windows[i].app.unplugged).toBe(true);
+  s.order.length = 0;
+}
+
+test('replug_reconnects_the_unplugged_window', async () => {
+  const s = setup();
+  await lostTwo(s, [1]);
+  s.workers[1].emit(watching(5880)); // while unplugged the last picture's figures stay: its own channel below
+  s.usb.unplug(1);
+  s.usb.replug();
+  await vi.waitFor(() => expect(s.shell.windows[1].app.state).toBe(AppState.RUNNING));
+  const two = s.order.filter((l) => l.startsWith('1 ')).map((l) => l.slice(2));
+  expect(two).toContain('open');
+  expect(two.at(-1)).toBe('watch 5769000000');
+  expect(s.order.filter((l) => l.startsWith('0 '))).toEqual([]); // window 1 untouched
+});
+
+test('replug_with_two_unplugged_takes_them_in_order', async () => {
+  const s = setup();
+  await lostTwo(s, [0, 1]);
+  s.usb.replug();
+  await vi.waitFor(() => expect(s.shell.windows.map((w) => w.app.state)).toEqual([AppState.RUNNING, AppState.RUNNING]));
+  const firstOfTwo = s.order.findIndex((l) => l.startsWith('1 '));
+  expect(firstOfTwo).toBeGreaterThan(s.order.indexOf('0 channels')); // one at a time, window order
+});
+
+test('replug_stops_when_no_adapter_is_free', async () => {
+  const s = setup({ replies: [{ open: ['USB 3', busy] }] });
+  await lostTwo(s, [0, 1]);
+  s.usb.replug();
+  await vi.waitFor(() => expect(s.order).toContain('0 open'));
+  await s.shell.addWindow(false); // queued behind the reconnects: they are done
+  expect(s.shell.windows[0].app.state).toBe(AppState.NO_ADAPTER);
+  expect(s.order.filter((l) => l.startsWith('1 '))).toEqual([]); // not tried once none was free
+});
+
+test('replug_leaves_idle_and_failed_windows', async () => {
+  const s = setup();
+  await s.shell.addWindow(false);
+  await s.shell.addWindow(false);
+  s.workers[1].emit({ ev: 'status', st: { mode: 'idle', rx_state: 'error', rx_error: 'x', pilots: [] } });
+  expect(s.shell.windows[1].app.state).toBe(AppState.ERROR);
+  s.order.length = 0;
+  s.usb.replug();
+  await s.shell.addWindow(false);
+  expect(s.order.filter((l) => /^[01] /.test(l))).toEqual([]);
+});
+
+test('replug_does_not_race_an_add', async () => {
+  const s = setup({ devices: 3 });
+  await lostTwo(s, [1]);
+  s.usb.replug();
+  await s.shell.addWindow(false);
+  expect(s.order.findIndex((l) => l.startsWith('2 '))).toBeGreaterThan(s.order.indexOf('1 channels'));
+});
