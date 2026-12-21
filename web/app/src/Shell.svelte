@@ -11,7 +11,7 @@
   import { gridLayout } from './lib/windows.js';
   import { keyAction } from './lib/keys.js';
   import { AppState } from './lib/signal.js';
-  let { shell, debug = false, onguide } = $props();
+  let { shell, debug = false } = $props();
 
   let tuneId = $state(null); // the TunePanel over this window
   let settingsPage = $state(null); // the SettingsDialog at this page ('video' | 'link' | 'windows' | 'about')
@@ -133,7 +133,7 @@
     ontune={() => { const id = shell.scanId; shell.closeScan(null); openTune(id); }} />
 {/if}
 
-{#if settingsPage}<SettingsDialog {shell} {debug} page={settingsPage} {onguide} onclose={() => (settingsPage = null)} />{/if}
+{#if settingsPage}<SettingsDialog {shell} {debug} page={settingsPage} onclose={() => (settingsPage = null)} />{/if}
 
 <style>
   .grid { position: fixed; inset: 0; display: grid; gap: 2px; background: var(--row-line); }

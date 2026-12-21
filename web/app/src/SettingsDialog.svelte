@@ -9,7 +9,7 @@
   import { analogRateLabel } from './lib/prefs.js';
   import { rateControl } from './lib/windows.js';
   import { channelLabel, nearestChannel } from './lib/channels.js';
-  let { shell, debug = false, page = 'video', onclose, onguide } = $props();
+  let { shell, debug = false, page = 'video', onclose } = $props();
 
   let dev = $state(false);
   const PAGES = [['video', 'Video'], ['link', 'Link status'], ['windows', 'Windows'], ['about', 'About']];
@@ -27,7 +27,6 @@
   const many = $derived(count >= 2);
   const rc = $derived(rateControl(s.analogRate, count));
   const rateNow = $derived(many ? '' : analogRateLabel(s.analogRate, shell.windows[0]?.app.status?.watchMsps ?? 0));
-  const linux = /Linux/.test(navigator.userAgentData?.platform ?? navigator.platform ?? '');
   // About's per-window parts (adapter, log, USB test): the picked window, else the first
   let pickId = $state(null);
   const pickN = $derived(Math.max(0, shell.windows.findIndex((w) => w.id === pickId)));
@@ -153,10 +152,6 @@
             </div>
           {/each}
         </div>
-        {#if linux && many}
-          <p class="linux"><Icon name="warning" size={16} /><span>On Linux, several adapters can hit the system's USB memory limit. If windows
-            restart now and then, <button class="link" onclick={onguide}>see the help</button>.</span></p>
-        {/if}
       {:else}
         <h2>About</h2>
         <div class="row"><div class="col"><div class="head"><b>Kepyur</b></div><p>Version</p></div><span class="mono">{build}</span></div>
@@ -254,9 +249,6 @@
   .ad-sub.usb2 { color: var(--caution); }
   .ad-ch { display: flex; align-items: center; gap: 6px; font: 600 12px var(--sans); color: var(--text2); white-space: nowrap; }
   .num { width: 20px; height: 20px; border-radius: 5px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); font: 600 11px var(--mono); }
-  .linux { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0 0; font: 400 13px/1.4 var(--sans); color: var(--caution); }
-  .linux span { color: var(--text2); }
-  .link { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
   .mono { font: 600 15px var(--mono); color: var(--text2); }
   .mono2 { font: 400 12px var(--mono) !important; color: var(--text2); }
   .ready { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font: 600 14px var(--sans); }

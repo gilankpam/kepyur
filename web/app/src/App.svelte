@@ -45,7 +45,7 @@
 
 <svelte:window onkeydowncapture={keydown} />
 
-{#if shell}<Shell {shell} debug={DEBUG} onguide={() => (guide = true)} />{/if}
+{#if shell}<Shell {shell} debug={DEBUG} />{/if}
 {#if showCard}<StatusCard app={cardApp} {mode} onguide={() => (guide = true)} />{/if}
 {#if guide}<DriverGuide onback={() => (guide = false)} />{/if}
 {#if DEBUG && shell?.windows[0]}<Debug app={shell.windows[0].app} />{/if}
