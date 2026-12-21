@@ -16,7 +16,7 @@ export function createShell({ usb, prefs, makeRadio, now }) {
   // shortcut: a window handed a channel this scan is not refilled if it goes idle again; release on idle if that matters
 
   const shell = $state({
-    windows: [], // {id, app, identify, connect (not queued: the shell's own)}, grid order: window number = index + 1
+    windows: [], // {id, app, identify, connect (not queued: the shell's own), opening}, grid order: window number = index + 1
     paired: 0,
     focusId: null, scanId: null,
     lastAdd: null, // the app of the add in flight, or of the last one that failed (its state and error say why); null once added
@@ -26,6 +26,7 @@ export function createShell({ usb, prefs, makeRadio, now }) {
   });
 
   const byId = (id) => shell.windows.find((w) => w.id === id);
+  const opened = () => shell.windows.filter((w) => !w.opening); // an add in flight shows, but is no window yet
   const refresh = () => usb.getDevices().then((d) => void (shell.paired = d.filter(ours).length), () => {});
   usb.addEventListener('connect', refresh);
   usb.addEventListener('disconnect', refresh);
@@ -63,21 +64,31 @@ export function createShell({ usb, prefs, makeRadio, now }) {
     const { connect, retry } = app;
     app.connect = (fromClick) => queue(() => connect(fromClick));
     app.retry = () => queue(retry);
-    app.narrow = shell.windows.length + 1 >= 2;
-    applyNarrow(shell.windows.length + 1); // the others go to 10 MS/s now, not once this one has opened
+    // this one opens at 10 MS/s with another open; the others switch once it has opened, so a failed add (none free,
+    // the chooser closed) leaves them alone and a good one breaks their picture once, not for the whole open
+    const others = opened().length;
+    app.narrow = others + 1 >= 2;
     const id = nextId++;
     shell.lastAdd = app;
     radio.on('status', () => statusOf(id)); // after the app's own: its status is parsed by now
+    terminates.set(id, terminate);
+    // with another window open it shows while opening: at once with a paired adapter free, else once the chooser has
+    // given one (a closed chooser shows nothing); the first one's progress is the page's card (App.svelte)
+    const show = () => others && !byId(id) && shell.windows.push({ id, app, identify: false, connect, opening: true });
+    app.onChosen = show;
+    if (shell.free > 0) show();
     const ok = await connect(fromClick).catch(() => false);
     await refresh(); // the chooser may have paired one more
     if (!ok) {
+      const i = shell.windows.findIndex((w) => w.id === id);
+      if (i >= 0) shell.windows.splice(i, 1);
       terminate();
-      applyNarrow(); // back as they were
+      terminates.delete(id);
       return null;
     }
-    terminates.set(id, terminate);
     shell.lastAdd = null;
-    shell.windows.push({ id, app, identify: false, connect });
+    if (byId(id)) byId(id).opening = false; // (the list's proxy: what the views see)
+    else shell.windows.push({ id, app, identify: false, connect, opening: false });
     applyNarrow();
     saveSession();
     return byId(id);
@@ -85,7 +96,7 @@ export function createShell({ usb, prefs, makeRadio, now }) {
 
   async function closeWindow(id) {
     const i = shell.windows.findIndex((w) => w.id === id);
-    if (i < 0) return;
+    if (i < 0 || shell.windows[i].opening) return; // an add in flight ends by itself (its window shows no Close)
     const [w] = shell.windows.splice(i, 1);
     if (shell.focusId === id) shell.focusId = null;
     if (shell.scanId === id) shell.scanId = null; // the dialog closes with it: no endSurvey
@@ -97,10 +108,11 @@ export function createShell({ usb, prefs, makeRadio, now }) {
     terminates.delete(id);
   }
 
-  /** 2+ windows (n: those open, or about to be): every stream at 10 MS/s. One window's stuck or failing command never holds up the others. */
-  function applyNarrow(n = shell.windows.length) {
-    const on = n >= 2;
-    return Promise.allSettled(shell.windows.filter((w) => w.app.narrow !== on).map((w) => w.app.setNarrow(on)));
+  /** 2+ windows open (an add in flight not counted, nor switched): every stream at 10 MS/s. One window's stuck or
+   * failing command never holds up the others. */
+  function applyNarrow() {
+    const open = opened(), on = open.length >= 2;
+    return Promise.allSettled(open.filter((w) => w.app.narrow !== on).map((w) => w.app.setNarrow(on)));
   }
 
   function openScan(id) {
@@ -122,7 +134,7 @@ export function createShell({ usb, prefs, makeRadio, now }) {
 
   function statusOf(id) {
     const w = byId(id);
-    if (!w) return; // still opening, or closed
+    if (!w || w.opening) return; // still opening, or closed
     const hz = w.app.watched?.hz ?? null;
     if (hz !== savedHz.get(id)) {
       savedHz.set(id, hz);
@@ -168,7 +180,7 @@ export function createShell({ usb, prefs, makeRadio, now }) {
   }
 
   function saveSession() {
-    prefs.session = shell.windows.map((w) => w.app.watched?.hz ?? null);
+    prefs.session = opened().map((w) => w.app.watched?.hz ?? null);
   }
 
   return shell;

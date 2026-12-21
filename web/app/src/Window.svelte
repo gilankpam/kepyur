@@ -27,6 +27,8 @@
   // not running and not the unplugged video view: the window's own card
   const card = $derived.by(() => {
     if (running || app.unplugged) return null;
+    // an add in flight (the chooser may be open): no Retry or Close until it has opened or gone
+    if (win.opening) return { title: app.state === AppState.SWITCHING ? 'Switching the adapter to USB 3…' : 'Opening adapter…', body: '', busy: true };
     if (app.state === AppState.ERROR) return { title: app.errorTitle, body: app.errorBody };
     if (app.state === AppState.USB2) return { title: 'The adapter is running at USB 2', body: 'USB 2 · move it to a USB 3 port for video' };
     if (app.state === AppState.NO_ADAPTER) return { title: app.errorDetail === 'No free adapter' ? 'No free adapter' : 'No adapter', body: '' };
@@ -110,7 +112,7 @@
   {#if !single && (hover || focused)}
     <div class="corner">
       {#if focused}<button class="back" onclick={toggleFocus}><Icon name="tiles" size={18} />Back to grid</button>{/if}
-      {#if hover}<button class="x" aria-label="Close window {n}" onclick={() => shell.closeWindow(win.id)}><Icon name="close" size={14} /></button>{/if}
+      {#if hover && !win.opening}<button class="x" aria-label="Close window {n}" onclick={() => shell.closeWindow(win.id)}><Icon name="close" size={14} /></button>{/if}
     </div>
   {/if}
 </div>

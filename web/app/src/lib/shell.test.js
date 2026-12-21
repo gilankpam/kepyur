@@ -41,13 +41,43 @@ test('two_windows_go_narrow', async () => {
   expect([s.shell.paired, s.shell.free]).toEqual([2, 0]);
 });
 
-// the first window goes to 10 MS/s as the second starts opening, not once it has opened
-test('the_others_go_narrow_before_a_new_window_opens', async () => {
+// the first window goes to 10 MS/s once the second has opened, not while it opens: its picture breaks once
+test('the_others_go_narrow_once_a_new_window_opens', async () => {
   const s = setup();
   await s.shell.addWindow(false);
   await s.shell.addWindow(false);
-  expect(s.order.indexOf('0 narrow 1')).toBeGreaterThan(-1);
-  expect(s.order.indexOf('0 narrow 1')).toBeLessThan(s.order.indexOf('1 open'));
+  expect(s.order.indexOf('1 open')).toBeGreaterThan(-1);
+  expect(s.order.indexOf('0 narrow 1')).toBeGreaterThan(s.order.indexOf('1 open'));
+  expect(s.order).toContain('1 narrow 1'); // the new one opened at 10 MS/s itself
+});
+
+// an add shows its window at once, opening: not counted for the rate, not saved, no Close
+test('a_new_window_shows_while_it_opens', async () => {
+  const s = setup({ silent: [[], ['open']] });
+  const one = await s.shell.addWindow(false);
+  s.workers[0].emit(watching(5769));
+  const adding = s.shell.addWindow(false);
+  await vi.waitFor(() => expect(s.order).toContain('1 open'));
+  expect(s.shell.windows.map((w) => w.opening)).toEqual([false, true]);
+  expect(s.workers[0].sent).not.toContain('narrow 1');
+  expect(s.prefs.session).toEqual([5769e6]);
+  await s.shell.closeWindow(s.shell.windows[1].id); // ignored while opening
+  expect(s.shell.windows.length).toBe(2);
+  s.workers[1].emit({ ev: 'reply', cmd: 'open', ok: true, text: 'USB 3' });
+  const two = await adding;
+  expect(two.opening).toBe(false);
+  expect(s.shell.windows.map((w) => w.id)).toEqual([one.id, two.id]);
+  await vi.waitFor(() => expect(s.workers[0].sent).toContain('narrow 1'));
+});
+
+// a failed add takes its opening window away and never touches the others' rate
+test('a_failed_add_leaves_the_others_alone', async () => {
+  const s = setup({ replies: [{}, { open: busy }] });
+  await s.shell.addWindow(false);
+  s.workers[0].sent.length = 0;
+  expect(await s.shell.addWindow(false)).toBe(null);
+  expect(s.shell.windows.length).toBe(1);
+  expect(s.workers[0].sent).toEqual([]);
 });
 
 // Retry waits for an add in flight: the claims are tried one at a time
@@ -108,11 +138,28 @@ test('back_to_one_window_restores_rate', async () => {
   expect(s.prefs.session).toEqual([5769e6]);
 });
 
+// none free: the new window shows once the chooser gives an adapter, not while it is open
+test('add_with_none_free_shows_after_the_chooser', async () => {
+  const s = setup({ devices: 1, replies: [{}, { open: [busy, busy, 'USB 3'] }] });
+  await s.shell.addWindow(false);
+  const t4u = (await s.usb.getDevices())[0];
+  let list = [t4u], during = null;
+  s.usb.getDevices = async () => list;
+  s.usb.requestDevice = async () => { during = s.shell.windows.length; return (list = [t4u, { ...t4u }])[1]; };
+  const adding = s.shell.addWindow(true);
+  await vi.waitFor(() => expect(during).toBe(1)); // the chooser open: no window yet
+  await vi.waitFor(() => expect(s.shell.windows.length).toBe(2));
+  const two = await adding;
+  expect(two.opening).toBe(false);
+});
+
 test('add_with_none_free_leaves_nothing', async () => {
   const s = setup({ devices: 1, replies: [{}, { open: busy }] });
   await s.shell.addWindow(false);
-  s.usb.requestDevice = async () => { throw Object.assign(new Error('none'), { name: 'NotFoundError' }); };
+  let during = null;
+  s.usb.requestDevice = async () => { during = s.shell.windows.length; throw Object.assign(new Error('none'), { name: 'NotFoundError' }); };
   expect(await s.shell.addWindow(true)).toBe(null);
+  expect(during).toBe(1); // nothing showed while the chooser was open
   expect(s.shell.windows.length).toBe(1);
   expect(s.terminated).toEqual([1]);
   expect(s.shell.lastAdd.errorDetail).toBe('No free adapter'); // the page says why

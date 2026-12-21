@@ -125,6 +125,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
         if (!fromClick) return setState(AppState.NO_ADAPTER);
         try {
           await usb.requestDevice({ filters: ADAPTERS });
+          app.onChosen?.(); // the shell shows the window now (none was free before the chooser)
         } catch (e) {
           if (e.name === 'NotFoundError') return setState(AppState.NO_ADAPTER); // the chooser was closed
           throw e;
@@ -170,6 +171,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
           asked = true;
           try {
             await usb.requestDevice({ filters: ADAPTERS });
+            app.onChosen?.();
             i = -1; // paired one more: the list's order may have changed, so from the first again (as after a switch)
           } catch (e) {
             // NotFoundError: the chooser was closed; SecurityError: the claims outlasted the click's activation
