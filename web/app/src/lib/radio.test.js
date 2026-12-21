@@ -10,12 +10,12 @@ afterEach(() => vi.useRealTimers());
 
 const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
 
-function setup({ replies = {}, silent = [], devices = 1, timeoutMs = 15000 } = {}) {
+function setup({ replies = {}, silent = [], devices = 1, timeoutMs = 15000, multi = false } = {}) {
   const worker = fakeWorker({ replies, silent });
   const radio = createRadio(worker, { timeoutMs });
   const usb = fakeUsb(devices);
   const prefs = makePrefs(memory());
-  const app = createApp({ radio, usb, prefs, now: () => 0 });
+  const app = createApp({ radio, usb, prefs, now: () => 0, multi });
   return { worker, radio, usb, prefs, app };
 }
 
@@ -238,4 +238,132 @@ test('fake_worker_answers_new_commands', async () => {
   expect(JSON.parse((await radio.cmd('spectrum 5630000000 5955000000')).text).bin_mhz).toBe(0.5);
   w.postMessage({ t: 'only', index: 1 });
   expect(w.only).toEqual([1]);
+});
+
+// ---- one window of several (multi): the claim loop, narrow, the looping scan ----
+const setupMulti = (opts = {}) => setup({ ...opts, multi: true });
+const busy = { ok: false, text: 'claim failed (adapter busy?)' };
+
+test('multi_connect_skips_a_busy_adapter', async () => {
+  const s = setupMulti({ devices: 2, replies: { open: [busy, 'USB 3'] } });
+  expect(await s.app.connect(false)).toBe(true);
+  expect(s.worker.only).toEqual([0, 1]);
+  expect(s.app.state).toBe(AppState.RUNNING);
+});
+
+test('multi_connect_all_busy_is_no_free_adapter', async () => {
+  const s = setupMulti({ devices: 2, replies: { open: busy } });
+  expect(await s.app.connect(false)).toBe(false);
+  expect(s.app.state).toBe(AppState.NO_ADAPTER);
+  expect(s.app.errorDetail).toBe('No free adapter');
+});
+
+test('multi_all_busy_chooser_closed_is_no_free_adapter', async () => {
+  const s = setupMulti({ devices: 1, replies: { open: busy } });
+  s.usb.requestDevice = async () => { throw Object.assign(new Error('none'), { name: 'NotFoundError' }); };
+  expect(await s.app.connect(true)).toBe(false);
+  expect(s.app.errorDetail).toBe('No free adapter');
+});
+
+test('multi_usb3_not_back_is_an_error', async () => {
+  vi.useFakeTimers();
+  const s = setupMulti({ replies: { usb3: 'Requested' } });
+  const done = s.app.connect(false);
+  await vi.advanceTimersByTimeAsync(8000);
+  expect(await done).toBe(false);
+  expect(s.app.state).toBe(AppState.ERROR);
+  expect(s.app.errorBody).toBe('The adapter did not come back after switching to USB 3. Unplug it and plug it in again.');
+});
+
+test('multi_usb3_switch_starts_over', async () => {
+  const s = setupMulti({ devices: 2, replies: { usb3: ['Requested', 'NotNeeded'], open: [busy, 'USB 3'] } });
+  const done = s.app.connect(false);
+  await vi.waitFor(() => expect(s.app.state).toBe(AppState.SWITCHING));
+  s.usb.replug();
+  expect(await done).toBe(true);
+  expect(s.worker.only).toEqual([0, 0, 1]); // re-enumerated: the list order may differ, so from the first again
+});
+
+test('multi_ignores_usb_disconnect', async () => {
+  const s = setupMulti({ devices: 2 });
+  await s.app.connect(false);
+  s.usb.unplug(1);
+  expect(s.app.state).toBe(AppState.RUNNING);
+});
+
+test('multi_fresh_connect_does_not_tune', async () => {
+  const s = setupMulti();
+  s.prefs.remember({ hz: 5658e6 }); // another window's channel
+  await s.app.connect(false);
+  expect(s.worker.sent.some((c) => c.startsWith('watch '))).toBe(false);
+});
+
+test('multi_reconnect_mid_flight_rewatches_its_own_channel', async () => {
+  const s = setupMulti();
+  await s.app.connect(false);
+  s.worker.emit({ ev: 'status', st: watchStatus });
+  s.prefs.remember({ hz: 5769e6 }); // another window watched since
+  s.worker.emit({ ev: 'status', st: { ...watchStatus, rx_state: 'lost' } });
+  expect(s.app.state).toBe(AppState.NO_ADAPTER);
+  s.worker.sent.length = 0;
+  await s.app.connect(false);
+  expect(s.worker.sent).toContain('watch 5658000000');
+});
+
+test('set_narrow_rewatches', async () => {
+  const s = setup();
+  await s.app.connect(false);
+  s.worker.emit({ ev: 'status', st: { mode: 'watch', watch: { mhz: 5769, name: 'R4', locked: true }, pilots: [] } });
+  await s.app.setNarrow(true);
+  expect(s.app.narrow).toBe(true);
+  expect(s.worker.sent.slice(-2)).toEqual(['narrow 1', 'watch 5769000000']);
+  expect(s.prefs.analogRate).toBe(makePrefs(memory()).analogRate); // the stored rate is never changed by narrow
+});
+
+test('connect_sends_narrow_before_watchrate', async () => {
+  const s = setup();
+  s.app.narrow = true;
+  await s.app.connect(false);
+  const at = (c) => s.worker.sent.findIndex((x) => x.startsWith(c));
+  expect(at('narrow 1')).toBeGreaterThanOrEqual(0);
+  expect(at('narrow 1')).toBeLessThan(at('watchrate'));
+});
+
+test('survey_then_close_resumes', async () => {
+  const s = setup();
+  await s.app.connect(false);
+  s.worker.emit({ ev: 'status', st: watchStatus });
+  s.app.survey(false);
+  expect(s.worker.sent.at(-1)).toBe('survey 0');
+  s.app.endSurvey(null);
+  expect(s.worker.sent.at(-1)).toBe('watch 5658000000');
+
+  const idle = setup();
+  await idle.app.connect(false);
+  idle.app.survey(true);
+  expect(idle.worker.sent.at(-1)).toBe('survey 1');
+  idle.app.endSurvey(null);
+  expect(idle.worker.sent.at(-1)).toBe('stop');
+  idle.app.endSurvey(5769e6);
+  expect(idle.worker.sent.at(-1)).toBe('watch 5769000000');
+});
+
+test('spectrum_and_close', async () => {
+  const s = setup();
+  await s.app.connect(false);
+  expect((await s.app.spectrum(5630e6, 5955e6)).binMhz).toBe(0.5);
+  expect(s.worker.sent.at(-1)).toBe('spectrum 5630000000 5955000000');
+  await s.app.close();
+  expect(s.worker.sent.at(-1)).toBe('close');
+  expect(s.app.state).toBe(AppState.NO_ADAPTER);
+});
+
+test('multi_all_busy_chooser_adds_one', async () => {
+  const s = setupMulti({ replies: { open: [busy, 'USB 3'] } });
+  const t4u = (await s.usb.getDevices())[0];
+  let list = [t4u];
+  s.usb.getDevices = async () => list;
+  s.usb.requestDevice = async () => (list = [t4u, { ...t4u }])[1]; // the user pairs a second adapter
+  expect(await s.app.connect(true)).toBe(true);
+  expect(s.worker.only).toEqual([0, 1]);
 });

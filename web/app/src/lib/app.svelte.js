@@ -5,6 +5,7 @@ import { SignalTracker, AppState, Sheet, sheetFor } from './signal.js';
 import { DIV_BEST, DIV_COMBINE } from './kinds.js';
 import { cutLog, reportText } from './report.js';
 import { rateSel } from './prefs.js';
+import { parseSpectrum } from './spectrum.js';
 
 // T4U v3, T3U, T3U Plus; Realtek's own 8812BU id
 export const ADAPTERS = [0x0115, 0x012d, 0x0138].map((productId) => ({ vendorId: 0x2357, productId }))
@@ -13,7 +14,9 @@ export const ours = (d) => ADAPTERS.some((a) => a.vendorId === d.vendorId && a.p
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const LOG_LINES = 2000; // 10 minutes of a watch is ~150 lines; Report a problem cuts by time and size (report.js)
 
-export function createApp({ radio, usb, prefs, now = () => performance.now() }) {
+// multi: one window of several (the shell's): it claims the first free paired adapter, ignores usb plug events (an unplug
+// shows as the radio's rx_state 'lost'; the shell reconnects) and never tunes by itself on a fresh connect.
+export function createApp({ radio, usb, prefs, now = () => performance.now(), multi = false }) {
   const tracker = new SignalTracker();
   const log = []; // the last LOG_LINES lines, always (Copy details, Report a problem, ?debug)
   const logT = []; // Date.now() of each line in log
@@ -24,6 +27,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
   let connectGen = 0; // each connect's number: an unplug or a newer connect supersedes the one in flight
   let lastStatusAt = 0; // the radio's status comes every 250 ms; silence means the receiver stopped
   let lastRunning = null; // the last status while running: replayed while unplugged mid-flight (the radio is closed)
+  let resumeHz = 0; // watched when the looping scan opened: back to it when it closes without a pick
 
   const app = $state({
     state: AppState.NO_ADAPTER,
@@ -37,6 +41,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     channels: [],
     testLine: null, statsOn: false, logTick: 0,
     needsPick: false, // replugged, but the browser no longer lists it: Connect (a click) picks it again
+    narrow: false, // every stream at 10 MS/s (2+ windows); the stored rate stays as it is
     settings: { stabilize: prefs.stabilize, analogRate: prefs.analogRate, diversity: prefs.diversity, readout: prefs.readout, readoutPos: prefs.readoutPos },
     recent: prefs.recent, last: prefs.last,
     letterbox: 0, placement: null, // set by the video stage
@@ -46,6 +51,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     attachCanvas: (c) => { const off = c.transferControlToOffscreen(); radio.post({ t: 'canvas', canvas: off }, [off]); },
 
     connect, retry, pick, scanFor, command: (t) => cmd(t), stopScan, setPref, startUsbTest, details, report, logLines: () => log,
+    setNarrow, survey, endSurvey, spectrum, close,
     get unplugged() { return app.flying && app.state === AppState.NO_ADAPTER; },
   });
 
@@ -99,7 +105,13 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
         `no status for ${((now() - lastStatusAt) / 1000).toFixed(1)} s`);
   }, 500);
 
+  /** true when RUNNING */
   async function connect(fromClick) {
+    await tryConnect(fromClick);
+    return app.state === AppState.RUNNING;
+  }
+
+  async function tryConnect(fromClick) {
     if ([AppState.OPENING, AppState.RUNNING, AppState.SWITCHING].includes(app.state)) return;
     const gen = ++connectGen;
     const stale = () => gen !== connectGen; // unplugged, or another connect took over: stop quietly
@@ -118,24 +130,54 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
       setState(AppState.OPENING);
       await radio.ready();
       if (stale()) return;
-      switching = true;
-      const sw = await cmd('usb3');
-      if (stale()) return (switching = false);
-      if (sw.text.startsWith('Requested')) {
-        setState(AppState.SWITCHING);
-        const back = await waitForAdapter(8000);
-        if (stale()) return (switching = false);
-        if (!back || !(await paired()).length) {
+      // multi: two adapters look alike (same serial, no bus/port), so each paired one in turn, shown alone to libusb;
+      // one another window holds fails its claim. Else libusb sees them all: one candidate.
+      let n = multi ? (await paired()).length : 1, switches = 0, asked = false, op;
+      for (let i = 0; i < n; i++) {
+        if (multi) radio.post({ t: 'only', index: i });
+        if (switches < n) { // at most one switch per adapter: one on a USB 2 port comes back at USB 2 each time
+          switching = true;
+          const sw = await cmd('usb3');
+          if (stale()) return (switching = false);
+          if (sw.text.startsWith('Requested')) {
+            switches++;
+            setState(AppState.SWITCHING);
+            const back = await waitForAdapter(8000);
+            if (stale()) return (switching = false);
+            if (!back || !(await paired()).length) {
+              switching = false;
+              if (multi) return fail('The adapter did not come back', 'The adapter did not come back after switching to USB 3. Unplug it and plug it in again.', 'not back 8 s after the USB 3 switch');
+              return setState(AppState.NO_ADAPTER); // re-enumerated as a new device: Connect picks it again
+            }
+            await sleep(300);
+            if (stale()) return (switching = false);
+            setState(AppState.OPENING);
+            switching = false;
+            i = -1; // re-enumerated: the list's order may have changed, so from the first again (busy ones fail fast)
+            continue;
+          }
           switching = false;
-          return setState(AppState.NO_ADAPTER); // re-enumerated as a new device: Connect picks it again
         }
-        await sleep(300);
-        if (stale()) return (switching = false);
-        setState(AppState.OPENING);
+        op = await cmd('open');
+        if (stale()) return;
+        if (op.ok || !multi || !/claim|busy/i.test(op.text)) break;
+        if (i === n - 1 && fromClick && !asked) { // every one busy: the chooser, for an adapter not yet paired
+          asked = true;
+          try {
+            await usb.requestDevice({ filters: ADAPTERS });
+          } catch (e) {
+            if (e.name !== 'NotFoundError') throw e; // NotFoundError: the chooser was closed
+          }
+          if (stale()) return;
+          n = (await paired()).length;
+        }
       }
-      switching = false;
-      const op = await cmd('open');
-      if (stale()) return;
+      if (!op.ok && multi && /claim|busy/i.test(op.text)) {
+        addLog('no free adapter');
+        setState(AppState.NO_ADAPTER);
+        app.errorDetail = 'No free adapter';
+        return;
+      }
       if (!op.ok) {
         const access = /access|claim|busy|LIBUSB_ERROR|permission|denied/i.test(op.text);
         return access
@@ -148,6 +190,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
       }
       await cmd(`diversity ${prefs.diversity === 'best' ? DIV_BEST : DIV_COMBINE}`);
       await cmd(`stabilize ${prefs.stabilize ? 1 : 0}`);
+      await cmd(`narrow ${app.narrow ? 1 : 0}`);
       await cmd(`watchrate ${rateSel(prefs.analogRate)}`);
       if (stale()) return;
       const ch = await cmd('channels');
@@ -156,8 +199,9 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
       app.needsPick = false;
       lastStatusAt = now();
       setState(AppState.RUNNING);
-      // a replug mid-flight: back to the channel, not the start panel
-      if (app.flying && prefs.last) pick(prefs.last);
+      // a replug mid-flight: back to the channel, not the start panel; multi: this window's own (prefs are shared)
+      const again = multi ? watchingHz && { hz: watchingHz } : prefs.last;
+      if (app.flying && again) pick(again);
     } catch (e) {
       switching = false;
       if (stale()) return;
@@ -190,8 +234,10 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     else app.needsPick = true;
   }
 
-  usb?.addEventListener('disconnect', (e) => ours(e.device) && unplugged());
-  usb?.addEventListener('connect', (e) => ours(e.device) && !switching && replugged());
+  if (!multi) {
+    usb?.addEventListener('disconnect', (e) => ours(e.device) && unplugged());
+    usb?.addEventListener('connect', (e) => ours(e.device) && !switching && replugged());
+  }
 
   function render(st) {
     app.raw = st;
@@ -266,6 +312,41 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     else return;
     // the decoder is rebuilt by a new watch (only a watch in the last status)
     if (app.status?.watch && app.state === AppState.RUNNING) await watch(watchingHz);
+  }
+
+  // 2+ windows: every stream at 10 MS/s; the rate takes effect on a watch
+  async function setNarrow(on) {
+    app.narrow = on;
+    await cmd(`narrow ${on ? 1 : 0}`);
+    if (app.status?.watch && app.state === AppState.RUNNING) await watch(watchingHz);
+  }
+
+  // the Scan dialog: the scan loops as the band picture until closed
+  function survey(lowBand) {
+    if (app.state !== AppState.RUNNING) return;
+    endTest();
+    resumeHz = app.watched?.hz ?? 0;
+    return cmd(`survey ${lowBand ? 1 : 0}`);
+  }
+
+  // closed on a pick, else back to what was watched, else idle (a looping scan's stop; its list kept)
+  function endSurvey(pickHz) {
+    if (app.state !== AppState.RUNNING) return;
+    if (pickHz) pick({ hz: pickHz });
+    else if (resumeHz > 0) watch(resumeHz);
+    else cmd('stop');
+  }
+
+  async function spectrum(loHz, hiHz) {
+    const r = await cmd(`spectrum ${Math.round(loHz)} ${Math.round(hiHz)}`).catch(() => null); // polled: a timeout is a missed frame
+    return r?.ok ? parseSpectrum(r.text) : null;
+  }
+
+  // the window closed: the radio too (a stuck one cannot hold the close up past its timeout)
+  async function close() {
+    connectGen++; // a connect still in flight stops where it is
+    await cmd('close').catch(() => {});
+    setState(AppState.NO_ADAPTER);
   }
 
   // a USB test cut short (a scan or watch): not rerun, the start panel back

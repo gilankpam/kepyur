@@ -39,7 +39,7 @@ export function fakeWorker({ replies = {}, silent = [] } = {}) {
 
 const T4U = { vendorId: 0x2357, productId: 0x0115 };
 
-/** navigator.usb with `n` paired adapters; replug() / unplug() fire its events. */
+/** navigator.usb with `n` paired adapters; replug() / unplug(i) (the i-th) fire its events. */
 export function fakeUsb(n = 1) {
   const listeners = { connect: [], disconnect: [] };
   let devices = Array.from({ length: n }, () => ({ ...T4U }));
@@ -52,9 +52,9 @@ export function fakeUsb(n = 1) {
       devices = listed ? [{ ...T4U }] : [];
       listeners.connect.forEach((f) => f({ device: { ...T4U } }));
     },
-    unplug() {
-      const d = devices[0] ?? { ...T4U };
-      devices = [];
+    unplug(i = 0) {
+      const d = devices[i] ?? { ...T4U };
+      devices = devices.filter((x) => x !== d);
       listeners.disconnect.forEach((f) => f({ device: d }));
     },
   };
