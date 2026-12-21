@@ -6,6 +6,7 @@
   import GridToolbar from './GridToolbar.svelte';
   import Icon from './widgets/Icon.svelte';
   import TunePanel from './TunePanel.svelte';
+  import ScanDialog from './ScanDialog.svelte';
   import SettingsScreen from './SettingsScreen.svelte';
   import { gridLayout } from './lib/windows.js';
   import { keyAction } from './lib/keys.js';
@@ -56,7 +57,7 @@
   }
 
   const openTune = (id) => (tuneId = id);
-  const openScan = (id) => shell.openScan(id); // Task 10: the ScanDialog shows while shell.scanId is set
+  const openScan = (id) => shell.openScan(id); // the ScanDialog shows while shell.scanId is set
   const openSettings = (page = 'video') => (settingsPage = page);
   const toggleFullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
 
@@ -127,6 +128,11 @@
     <path d={fs ? 'M5.5 1.5v4h-4M14.5 5.5h-4v-4M10.5 14.5v-4h4M1.5 10.5h4v4' : 'M1.5 5.5v-4h4M10.5 1.5h4v4M14.5 10.5v4h-4M5.5 14.5h-4v-4'} />
   </svg>
 </button>
+
+{#if shell.scanId != null}
+  <ScanDialog {shell} onpick={(hz) => shell.closeScan(hz)} onclose={() => shell.closeScan(null)} onsettings={() => openSettings()}
+    ontune={() => { const id = shell.scanId; shell.closeScan(null); openTune(id); }} />
+{/if}
 
 <!-- Task 11 replaces this with SettingsDialog (page = settingsPage; today's screen has no Windows page) -->
 {#if settingsPage && settingsApp}<SettingsScreen app={settingsApp} {debug} onback={() => (settingsPage = null)} />{/if}

@@ -348,6 +348,17 @@ test('survey_then_close_resumes', async () => {
   expect(idle.worker.sent.at(-1)).toBe('watch 5769000000');
 });
 
+test('survey_again_keeps_the_channel_to_go_back_to', async () => {
+  const s = setup();
+  await s.app.connect(false);
+  s.worker.emit({ ev: 'status', st: watchStatus });
+  s.app.survey(false);
+  s.worker.emit({ ev: 'status', st: { ...watchStatus, mode: 'scan', watch: undefined, watch_hz: 0 } }); // nothing watched while it scans
+  s.app.survey(true); // the Low band toggle, or Scan after Stop
+  s.app.endSurvey(null);
+  expect(s.worker.sent.at(-1)).toBe('watch 5658000000');
+});
+
 test('spectrum_and_close', async () => {
   const s = setup();
   await s.app.connect(false);

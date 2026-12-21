@@ -28,6 +28,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now(), mu
   let lastStatusAt = 0; // the radio's status comes every 250 ms; silence means the receiver stopped
   let lastRunning = null; // the last status while running: replayed while unplugged mid-flight (the radio is closed)
   let resumeHz = 0; // watched when the looping scan opened: back to it when it closes without a pick
+  let surveying = false; // a Scan dialog is open: surveying again (Low band, Scan after Stop) keeps resumeHz
 
   const app = $state({
     state: AppState.NO_ADAPTER,
@@ -325,12 +326,14 @@ export function createApp({ radio, usb, prefs, now = () => performance.now(), mu
   function survey(lowBand) {
     if (app.state !== AppState.RUNNING) return;
     endTest();
-    resumeHz = app.watched?.hz ?? 0;
+    if (!surveying) resumeHz = app.watched?.hz ?? 0;
+    surveying = true;
     return cmd(`survey ${lowBand ? 1 : 0}`);
   }
 
   // closed on a pick, else back to what was watched, else idle (a looping scan's stop; its list kept)
   function endSurvey(pickHz) {
+    surveying = false;
     if (app.state !== AppState.RUNNING) return;
     if (pickHz) pick({ hz: pickHz });
     else if (resumeHz > 0) watch(resumeHz);

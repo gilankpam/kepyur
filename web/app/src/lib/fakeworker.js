@@ -80,6 +80,7 @@ export function fakeSite(n) {
         mine = false;
         return 'closed';
       },
+      spectrum: (line) => w.spectrum(line),
     } });
     const i = workers.push(w);
     fakeScenario(w, { lose: n === 4 && i === 3 });
@@ -122,5 +123,14 @@ export function fakeScenario(w, { lose = false } = {}) {
       latency: { usb_q: 1.2, demod: 6.1, decode_q: 0.4, decode: 9.8, field: 7.9, display: 4.1 },
     } });
   }, 250);
+  // the band picture: a floor with humps at 5658 and 5800 MHz; the sweep runs the main band up with the scan's step
+  w.spectrum = (line) => {
+    const [lo, hi] = line.split(' ').slice(1).map((v) => Number(v) / 1e6);
+    const hump = (f, c, h) => h * Math.exp(-(((f - c) / 5) ** 2));
+    const db = [];
+    for (let f = lo; f <= hi; f += 0.5) db.push(+(5 + 1.6 * Math.sin(f * 0.37) + 1.1 * Math.sin(f * 0.83 + 1) + 0.5 * Math.sin(f * 1.9) + hump(f, 5658, 34) + hump(f, 5800, 26)).toFixed(1));
+    const at = mode === 'scan' ? 5640 + (315 * step) / 28 : 0; // from 5640: under it isLive reads a low-band pass
+    return JSON.stringify({ first_mhz: lo, bin_mhz: 0.5, at_mhz: at, db });
+  };
   w.terminate = () => clearInterval(timer);
 }

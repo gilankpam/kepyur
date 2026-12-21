@@ -1,6 +1,6 @@
 // The window rules: rate, grid and focus layouts, which pilot an idle window takes, who else watches a channel
 import { test, expect } from 'vitest';
-import { effectiveRate, gridLayout, fillAssignments, watchersOf } from './windows.js';
+import { effectiveRate, gridLayout, fillAssignments, watchersOf, scanHeader } from './windows.js';
 
 test('rate_is_10_with_two_or_more', () => {
   expect(effectiveRate('40', 1)).toBe('40');
@@ -65,4 +65,11 @@ test('watchers_excludes_self', () => {
   const w = [{ n: 1, hz: 5800e6 }, { n: 2, hz: 5800.5e6 }, { n: 3, hz: 5840e6 }, { n: 4, hz: null }];
   expect(watchersOf(5800e6, w, 1)).toEqual([2]);
   expect(watchersOf(5800e6, w, null)).toEqual([1, 2]);
+});
+
+test('on_air_count_and_filled_text', () => {
+  const pilots = [{ mhz: 5658 }, { mhz: 5800 }];
+  const windows = [{ n: 1, hz: null }, { n: 2, hz: 5658e6 }, { n: 3, hz: 5800e6 }];
+  expect(scanHeader(pilots, windows)).toEqual({ onAir: 2, filled: '2 of 3 windows filled' });
+  expect(scanHeader([], [{ n: 1, hz: null }, { n: 2, hz: null }])).toEqual({ onAir: 0, filled: '0 of 2 windows filled' });
 });

@@ -37,3 +37,7 @@ export function fillAssignments(pilots, windows) {
 
 /** The window numbers (not selfN) watching within 1 MHz of hz. */
 export const watchersOf = (hz, windows, selfN) => windows.filter((w) => w.n !== selfN && w.hz != null && Math.abs(w.hz - hz) <= 1e6).map((w) => w.n);
+
+/** The Scan dialog's header: pilots on air, and how many windows watch something. */
+export const scanHeader = (pilots, windows) =>
+  ({ onAir: pilots.length, filled: `${windows.filter((w) => w.hz != null).length} of ${windows.length} windows filled` });

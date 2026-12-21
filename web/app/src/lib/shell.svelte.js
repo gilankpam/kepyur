@@ -122,7 +122,7 @@ export function createShell({ usb, prefs, makeRadio, now }) {
       saveSession();
     }
     if (id !== shell.scanId) return;
-    if (w.app.state !== AppState.RUNNING) return void (shell.scanId = null); // unplugged or failed mid-scan
+    if (w.app.state !== AppState.RUNNING) return closeScan(null); // unplugged or failed mid-scan (the dialog also closes on a silent failure)
     if (prefs.fillWindows) fill(w.app.status?.pilots ?? []);
   }
 
