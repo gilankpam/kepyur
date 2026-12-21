@@ -44,6 +44,17 @@ bool drop_gone(std::vector<Pilot> &list, double resume_hz, int64_t scan_t0_ms);
 // bands), then with the low band 5370..5630 MHz.
 std::vector<double> scan_centres(bool low_band);
 
+// One step of the 10 MS/s scan (Radio::set_narrow): the chip's centre and the carriers it covers (none: a filler).
+struct NarrowStep {
+  double centre_hz;
+  std::vector<double> carriers_hz;
+};
+// The 10 MS/s scan's steps for these carriers: one per narrow_centre(c, c), carriers sharing a centre sharing a step,
+// ascending, with fillers every 10 MHz where two steps are further apart (so the band picture has no gap BandMap cannot
+// bridge). Order does not matter; carriers within 1 kHz count once.
+// shortcut: only VTXs within 2.5 MHz of a standard channel are found at 10 MS/s; upgrade if off-grid VTXs matter
+std::vector<NarrowStep> narrow_scan_plan(const std::vector<double> &carriers_hz);
+
 // After a whole pass: the pilots it did not see (seen_ms before pass_t0_ms) are dropped from `list`.
 void drop_unseen(std::vector<Pilot> &list, int64_t pass_t0_ms);
 
