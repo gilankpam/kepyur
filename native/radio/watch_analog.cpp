@@ -1,6 +1,6 @@
 // The analog half of the radio: its watch (the antennas combined on the DSP thread; demod and the video decoder
 // each on a thread of its own)
-// and its scan step (a spectrum of 40 MHz, a sync check on every hump).
+// and its scan step (a spectrum of 40 MHz, a sync check on every hump; narrow: of 10 MHz, on its channels with one).
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -17,6 +17,8 @@ namespace kp {
 
 namespace {
 constexpr double kEdge = 16.5e6;     // usable +- span at 40 MS/s (BW40 DFIR is flat to ~17 MHz)
+constexpr double kEdge10 = 4.4e6;    // ... at 10 MS/s (the chip's 10 MHz channel: rules.h narrow_centre)
+constexpr double kNearCarrier = 3e6;  // a narrow step: a hump this close to a standard channel makes it a candidate
 constexpr double kCapture = 0.09;    // s of IQ per scan step (60 ms acquisition + ~300 lines)
 constexpr double kPsdSpan = 0.012;   // s of it for the spectrum
 constexpr int64_t kSnrEveryMs = 500;  // live SNR while watching (~2 % of a core at 20 MS/s)
@@ -70,6 +72,7 @@ int Radio::begin_watch_analog() {
   _vstats = {}, _fps = 0;  // the last channel's lock until the new decoder's first second: not this one's
   _picture_poor = false;
   _narrow_centre = 0, _placed_spectrum = _placed_lock = false;
+  if (_narrow) return 3;
   const int rate = _watch_rate == kRateAuto ? _auto.rate_sel() : _watch_rate;
   return !_superspeed && rate == 1 ? 2 : rate;
 }
@@ -112,7 +115,7 @@ bool Radio::watch_fault(double hz) {
     const int64_t t = now_ms();
     std::lock_guard<std::mutex> l(_m);
     _faults.add(t);
-    if (_watch_rate != kRateAuto || !_auto.restart(t)) return false;
+    if (_watch_rate != kRateAuto || _narrow || !_auto.restart(t)) return false;
   }
   auto_step(hz);
   return true;
@@ -509,12 +512,12 @@ void Radio::on_frame(const Frame &f) {
 }
 
 void Radio::scan_analog(Bank &b) {
-  const double req = _plan[_step].hz;
-  if (std::fabs(b.centre_hz + b.shift_hz - req) > 1e3 || b.fs != kFs) return;
+  const double req = _plan[_step].hz, fs = b.fs, edge = fs >= kFs ? kEdge : kEdge10;
+  if (std::fabs(b.centre_hz + b.shift_hz - req) > 1e3 || fs != wsdr::Receiver::rate_of(_scan_rate)) return;
   if (_settle < 0) {
-    _settle = kSettleBanks;
+    _settle = static_cast<int>(std::lround(kSettleS * fs / (b.data.size() / 8)));
     _cap.clear();
-    _cap_need = static_cast<size_t>(kPsdSpan * kFs);  // first just enough for the spectrum
+    _cap_need = static_cast<size_t>(kPsdSpan * fs);  // first just enough for the spectrum
     _humps.clear();
     std::lock_guard<std::mutex> l(_m);
     _at_hz = b.centre_hz;
@@ -535,21 +538,36 @@ void Radio::scan_analog(Bank &b) {
     _cap.emplace_back(static_cast<int16_t>(wsdr::la_i(w)), static_cast<int16_t>(wsdr::la_q(w)));
   }
   if (_cap.size() < _cap_need) return;
-  if (_cap_need < static_cast<size_t>(kCapture * kFs)) {
+  if (_cap_need < static_cast<size_t>(kCapture * fs)) {
     // spectrum first: a step with no candidate is done now; otherwise keep capturing for the sync check
     std::vector<cf> x(_cap.size());
     for (size_t i = 0; i < _cap.size(); i++) x[i] = cf(_cap[i].real(), _cap[i].imag());
     Psd psd(1024);
     psd.add(x.data(), x.size());
     const auto db = psd.db();
-    const auto smoothed = smooth_db(db, kFs / db.size());
+    const auto smoothed = smooth_db(db, fs / db.size());
     {
       std::lock_guard<std::mutex> l(_m);
-      _band.add(smoothed, kFs, _cap_centre, kEdge, now_ms());
+      _band.add(smoothed, fs, _cap_centre, edge, now_ms());
     }
-    _humps = find_humps(db, kFs, kEdge);
+    _humps = find_humps(db, fs, edge);
+    if (fs < kFs) {
+      // narrow: each hump to the step's channel nearest it (R4 and B3, 2 MHz apart, share a step), checked at the
+      // channel itself (offset_hz)
+      std::vector<Hump> cand;
+      for (const Hump &h : _humps) {
+        const double at = _cap_centre + h.offset_hz;
+        double best = 0;
+        for (const double c : _plan[_step].carriers)
+          if (std::fabs(at - c) <= kNearCarrier && (best == 0 || std::fabs(at - c) < std::fabs(at - best))) best = c;
+        const double off = best - _cap_centre;
+        if (best > 0 && std::none_of(cand.begin(), cand.end(), [&](const Hump &k) { return k.offset_hz == off; }))
+          cand.push_back({off, h.width_hz, h.peak_db, h.snr_db});
+      }
+      _humps.swap(cand);
+    }
     if (!_humps.empty()) {
-      _cap_need = static_cast<size_t>(kCapture * kFs);
+      _cap_need = static_cast<size_t>(kCapture * fs);
       return;
     }
   }
@@ -558,12 +576,13 @@ void Radio::scan_analog(Bank &b) {
 
 void Radio::scan_analog_done() {
   const double centre = _cap_centre;  // the samples are centred on the hardware centre, not the request
+  const double fs = wsdr::Receiver::rate_of(_scan_rate);  // (before scan_next: a new pass may change it)
   const bool last = scan_next();
   std::vector<cf> x(_humps.empty() ? 0 : _cap.size());
   for (size_t i = 0; i < x.size(); i++) x[i] = cf(_cap[i].real(), _cap[i].imag());
   std::vector<Pilot> found;
   for (const auto &h : _humps) {
-    const auto vc = check_video(x.data(), x.size(), kFs, h.offset_hz);
+    const auto vc = check_video(x.data(), x.size(), fs, h.offset_hz);
     const double mhz = (centre + h.offset_hz) / 1e6;
     KP_LOGI("scan: %.1f MHz hump %+.2f MHz (%.1f MHz wide, %.1f dB) -> %s %s lock %.2f", centre / 1e6,
             h.offset_hz / 1e6, h.width_hz / 1e6, h.snr_db, vc.video ? "VIDEO" : "no video", vc.std_name, vc.lock);

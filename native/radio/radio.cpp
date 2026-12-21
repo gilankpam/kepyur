@@ -75,7 +75,7 @@ void Radio::open(int fd) {
   auto rx = std::make_unique<wsdr::Receiver>(log);
   wsdr::RxSettings s;
   s.freq = 5769e6;
-  s.rate_sel = 1;  // 40 MS/s
+  s.rate_sel = _narrow ? 3 : 1;  // 40 MS/s (narrow: 10)
   s.wide = true;
   s.agc = true;  // (the first tune sets the gain its mode wants)
 #ifndef __EMSCRIPTEN__  // (WebUSB reads are queued from JavaScript; not tried there)
@@ -422,7 +422,7 @@ void Radio::dsp_loop() {
       double watch_hz;
       {
         std::lock_guard<std::mutex> l(_m);
-        step = _mode == Mode::Watch && _watch_rate == kRateAuto && _auto.jam(now_ms());
+        step = _mode == Mode::Watch && _watch_rate == kRateAuto && !_narrow && _auto.jam(now_ms());
         watch_hz = _watch_hz;
       }
       if (reopens_in_a_row > 3) {
@@ -474,7 +474,7 @@ void Radio::dsp_loop() {
         _settle = -1;
         _scan_t0_ms = now_ms();
         KP_LOGI("radio: scan, %zu steps", _plan.size());
-        tune(_plan[0].hz, 1);
+        tune(_plan[0].hz, _scan_rate);
       } else if (mode == Mode::Test) {
         int rate;
         {
@@ -509,7 +509,7 @@ void Radio::dsp_loop() {
       double watch_hz;
       {
         std::lock_guard<std::mutex> l(_m);
-        step = _mode == Mode::Watch && _watch_rate == kRateAuto &&
+        step = _mode == Mode::Watch && _watch_rate == kRateAuto && !_narrow &&
                _auto.counts(t, _banks, _dropped + _mdropped + _ddropped + rs.drops + rs.stale);
         watch_hz = _watch_hz;
       }
@@ -536,7 +536,18 @@ void Radio::plan_pass() {
   std::vector<ScanStep> plan;
   std::lock_guard<std::mutex> l(_m);  // (status_json and stop_scan read _plan and _step)
   // the common bands first (A, B, E, F, R: 5645..5945), then the low band (L: 5362..5621)
-  for (double hz : scan_centres(!_loop || _low_band)) plan.push_back({hz});
+  _scan_rate = _narrow ? 3 : 1;
+  if (_narrow) {
+    for (const auto &[lo, hi] : {std::pair{5645.0, 5945.0}, {5300.0, 5640.0}}) {
+      if (lo < 5645 && _loop && !_low_band) break;
+      std::vector<double> cs;
+      for (const FpvChannel &ch : fpv_channels())
+        if (ch.mhz >= lo && ch.mhz <= hi) cs.push_back(ch.mhz * 1e6);
+      for (const NarrowStep &n : narrow_scan_plan(cs)) plan.push_back({n.centre_hz, n.carriers_hz});
+    }
+  } else {
+    for (double hz : scan_centres(!_loop || _low_band)) plan.push_back({hz, {}});
+  }
   _plan.swap(plan);
   _step = 0;
 }
@@ -554,7 +565,7 @@ bool Radio::scan_next() {
   }
   // start the next retune now; the chip settles while this step is analysed
   if (_step < _plan.size()) {
-    tune(_plan[_step].hz, 1);
+    tune(_plan[_step].hz, _scan_rate);
     _settle = -1;
   }
   return last;

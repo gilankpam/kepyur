@@ -64,9 +64,22 @@ def analog(sim):
           'survey: passes never go down (%s), R4 listed from line %d on' % (passes, first), st)
     check(LINES[0].get('scan_steps') == 15 and any(s.get('scan_steps') == 29 for s in LINES),
           'survey: 15 steps a pass, 29 once the low band is on (%s)' % [s.get('scan_steps') for s in LINES], st)
-    sp = json.loads(next((l for l in ERR if l.startswith('spectrum ')), 'spectrum {}')[9:])
-    near = [d for i, d in enumerate(sp.get('db', [])) if d is not None and abs(sp['first_mhz'] + i * sp['bin_mhz'] - 5769) <= 4]
-    check(near and max(near) >= 10, 'survey: the band picture peaks at %.1f dB by R4' % max(near or [0]), sp)
+    def band_peak(what):
+        sp = json.loads(next((l for l in ERR if l.startswith('spectrum ')), 'spectrum {}')[9:])
+        near = [d for i, d in enumerate(sp.get('db', [])) if d is not None and abs(sp['first_mhz'] + i * sp['bin_mhz'] - 5769) <= 4]
+        check(near and max(near) >= 10, '%s: the band picture peaks at %.1f dB by R4' % (what, max(near or [0])), sp)
+    band_peak('survey')
+    # the web's multi-window mode (Radio::set_narrow): every stream at 10 MS/s, the scan through the standard
+    # channels' 10 MHz placements (more steps than the 40 MS/s pass's 15)
+    st, _ = run(sim, ['--survey', '--narrow'], 14, **env)
+    steps = {s.get('scan_steps') for s in LINES if s.get('mode') == 'scan'}
+    check(steps and min(steps) > 15, 'narrow survey: more steps than the 40 MS/s pass (%s)' % steps, st)
+    check(any(abs(q['mhz'] - 5769) < 3 and q['name'] == 'R4' for q in st.get('pilots', [])),
+          'narrow survey: R4 listed (as R4, not B3, which shares its step)', st)
+    band_peak('narrow survey')
+    st, _ = run(sim, ['--watch', '5769', '--narrow', '--rate', '40'], 8, **env)
+    check(st['watch']['locked'] and abs(st.get('watch_msps', 0) - 10) < 0.1,
+          'narrow watch: locked at 10 MS/s despite --rate 40', st)
     st, _ = run(sim, ['--watch', '%.1f' % p[0]['mhz'], '--antennas', '2'], 6, **env)
     check(st['antennas'] == 2 and st['video']['locked'] and len(st.get('ant_snr_db', [])) == 2,
           'two antennas: locked, per-antenna SNR %s' % st.get('ant_snr_db'), st)

@@ -18,6 +18,8 @@
 //   ... --stabilize                         the watched picture steadied (Radio::set_stabilize: Settings' Stabilize)
 //   ... --ridge                             a picture kept on a signal too weak for one (Radio::set_ridge: Settings'
 //                                           Weak signal boost)
+//   ... --narrow                            every stream at 10 MS/s, the scan too (Radio::set_narrow: the web's
+//                                           multi-window mode)
 //   ... --frames | ffplay -f rawvideo -pixel_format rgb0 -video_size 720x484 -framerate 60 -fflags nobuffer -i -
 //                                           (PAL: 720x576)
 // Status JSON goes to stderr once a second; on exit, `spectrum ` and the band picture's JSON (5630..5955 MHz).
@@ -44,7 +46,7 @@ int main(int argc, char **argv) {
   std::string rec_prefix;
   int rate = 1, watch_rate = 2;
   Diversity diversity = Diversity::One;
-  bool frames = false, strips = false, stabilize = false, ridge = false, undc = true;
+  bool frames = false, strips = false, stabilize = false, ridge = false, undc = true, narrow = false;
   for (int i = 1; i < argc; i++) {
     const std::string k = argv[i];
     if (k == "--scan") mode = "scan";
@@ -64,6 +66,7 @@ int main(int argc, char **argv) {
     else if (k == "--strips") strips = true;
     else if (k == "--stabilize") stabilize = true;
     else if (k == "--ridge") ridge = true;
+    else if (k == "--narrow") narrow = true;
     else if (k == "--antennas" && i + 1 < argc) {
       const std::string v = argv[++i];
       diversity = v == "best" ? Diversity::Best : v == "2" ? Diversity::Combine : Diversity::One;
@@ -72,7 +75,7 @@ int main(int argc, char **argv) {
     else if (k == "-v") set_log_debug(true);
     else {
       std::fprintf(stderr, "usage: kp_live [--scan [--stop-after SECONDS] | --survey [--low-band-at SECONDS] | --watch MHZ [--retune SECONDS MHZ] | --test RATE_SEL SECONDS] "
-                           "[--antennas 1|2|best] [--rate 40|20|10|auto] [--gain DB|auto] [--record SECONDS PREFIX] [--frames] [--strips] [--stabilize] [--ridge] [-v]\n");
+                           "[--antennas 1|2|best] [--rate 40|20|10|auto] [--gain DB|auto] [--record SECONDS PREFIX] [--frames] [--strips] [--stabilize] [--ridge] [--narrow] [-v]\n");
       return 2;
     }
   }
@@ -91,6 +94,7 @@ int main(int argc, char **argv) {
     std::fflush(stdout);
     written[{f.width, f.height}]++;
   });
+  radio.set_narrow(narrow);
   try {
     radio.open(-1);
   } catch (const std::exception &e) {
