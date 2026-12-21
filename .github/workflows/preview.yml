@@ -1,0 +1,70 @@
+# A preview of each PR's web app at https://gilankpam.github.io/kepyur/preview/pr-<N>/, rebuilt on every push,
+# removed when the PR closes; the link is a comment on the PR. Same build as pages.yml, onto the gh-pages branch.
+# PRs from forks get none: a preview runs on the main app's origin, where it could clear testers' settings or
+# the main site's offline copy.
+name: preview
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, closed]
+    paths:
+      - 'web/**'
+      - 'native/**'
+      - 'third_party/**'
+      - 'scripts/build-web.sh'
+      - 'shell.nix'
+      - '.github/workflows/pages.yml'
+      - '.github/workflows/preview.yml'
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: preview-${{ github.event.number }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      # always, the clean-up on close too (the deploy action works in the checkout)
+      - uses: actions/checkout@v7
+
+      # devourer only: its own submodules are vendor driver trees the build does not use
+      - name: Submodules
+        if: github.event.action != 'closed'
+        run: |
+          git submodule update --init third_party/libusb third_party/wifi-sdr
+          git -C third_party/wifi-sdr submodule update --init external/devourer
+
+      - uses: cachix/install-nix-action@v32
+        if: github.event.action != 'closed'
+      # the Nix store between runs: the mipsel cross binutils are not in cache.nixos.org (built from source)
+      - uses: DeterminateSystems/magic-nix-cache-action@v15
+        if: github.event.action != 'closed'
+        with:
+          use-flakehub: false
+      # emscripten's system libraries (libc, libc++ with threads, wasm exceptions, SIMD), built on first use
+      - uses: actions/cache@v6
+        if: github.event.action != 'closed'
+        with:
+          path: build/web/emcache
+          key: emcache-${{ hashFiles('shell.nix', 'web/CMakeLists.txt') }}
+      # the page's npm packages (web/app: Svelte, Vite)
+      - uses: actions/cache@v6
+        if: github.event.action != 'closed'
+        with:
+          path: ~/.npm
+          key: npm-${{ hashFiles('web/app/package-lock.json') }}
+
+      # the web shell: emscripten, Node, cmake, mipsel binutils (no Android SDK/NDK)
+      - name: Build
+        if: github.event.action != 'closed'
+        run: nix-shell --arg web true --run scripts/build-web.sh
+
+      - uses: rossjrw/pr-preview-action@v1
+        with:
+          source-dir: build/web/site
+          umbrella-dir: preview
