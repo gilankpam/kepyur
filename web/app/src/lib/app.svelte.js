@@ -7,7 +7,7 @@ import { cutLog, reportText } from './report.js';
 import { rateSel } from './prefs.js';
 import { parseSpectrum } from './spectrum.js';
 
-// T4U v3, T3U, T3U Plus; Realtek's own 8812BU id
+// T4U v3, T3U, T3U Plus; Realtek's own 8812BU id (public/pin.js has a copy: the worker counts the same ones)
 export const ADAPTERS = [0x0115, 0x012d, 0x0138].map((productId) => ({ vendorId: 0x2357, productId }))
   .concat({ vendorId: 0x0bda, productId: 0xb812 });
 export const ours = (d) => ADAPTERS.some((a) => a.vendorId === d.vendorId && a.productId === d.productId);
