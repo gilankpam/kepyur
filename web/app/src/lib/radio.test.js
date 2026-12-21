@@ -185,7 +185,8 @@ test('fake_worker_answers_new_commands', async () => {
 });
 
 // ---- one window of several (multi): the claim loop, narrow, the looping scan ----
-const setupMulti = setup;
+// a window with another of this page's open (the shell sets narrow then)
+const setupMulti = (o) => { const s = setup(o); s.app.narrow = true; return s; };
 const busy = { ok: false, text: 'claim failed (adapter busy?)' };
 
 test('multi_connect_skips_a_busy_adapter', async () => {
@@ -214,6 +215,14 @@ test('multi_one_adapter_windows_hides_opens_the_chooser', async () => {
   expect(asked).toBe(1);
   expect(s.app.state).toBe(AppState.NO_ADAPTER);
   expect(s.app.errorDetail).toBe('No free adapter');
+});
+
+// the only window: an adapter another tab or program holds is the access error, not a quiet "No free adapter"
+test('lone_window_busy_is_the_access_error', async () => {
+  const s = setup({ replies: { open: busy } });
+  expect(await s.app.connect(false)).toBe(false);
+  expect(s.app.state).toBe(AppState.ERROR);
+  expect(s.app.errorBody).toMatch(/other programs or tabs/);
 });
 
 test('multi_connect_all_busy_is_no_free_adapter', async () => {

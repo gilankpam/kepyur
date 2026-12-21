@@ -177,9 +177,9 @@
           <div class="devbody">
             <div class="row">
               <div class="col"><div class="head"><b>USB test</b><span class="tag"><Icon name="warning" size={12} />Stops video</span></div>
-                <p>Measures adapter throughput for bug reports. For developers.</p>
+                <p>Measures adapter throughput for bug reports. For developers.{many ? ' One window only.' : ''}</p>
                 {#if app?.testLine}<p class="mono2">{app.testLine}</p>{/if}</div>
-              <Button label="Run test" small disabled={!app || app.testLine != null} onclick={() => app.startUsbTest()} />
+              <Button label="Run test" small disabled={many || !app || app.testLine != null} onclick={() => app.startUsbTest()} />
             </div>
           </div>
         {/if}

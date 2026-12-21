@@ -139,7 +139,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
       if (stale()) return;
       // two adapters look alike (same serial, no bus/port), so each paired one in turn, shown alone to libusb;
       // one another window holds fails its claim
-      let n = (await paired()).length, switches = 0, asked = false, op;
+      let n = (await paired()).length, switches = 0, asked = false, op = { ok: false, text: 'adapter not found' }; // unplugged mid-start: none to try
       for (let i = 0; i < n; i++) {
         radio.post({ t: 'only', index: i });
         if (switches < n) { // at most n switches per connect: one on a USB 2 port comes back at USB 2 each time
@@ -181,7 +181,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
           n = (await paired()).length;
         }
       }
-      if (!op.ok && BUSY.test(op.text)) {
+      if (app.narrow && !op.ok && BUSY.test(op.text)) { // a lone window gets the access error below, as before multi-window
         addLog('no free adapter');
         setState(AppState.NO_ADAPTER);
         app.errorDetail = 'No free adapter';
@@ -355,7 +355,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     if (!t) {
       testRunning = false;
       addLog(`usbtest: all done: ${testResults.join(' | ')}`);
-      if (prefs.last) pick(prefs.last); // back to the last channel, else idle
+      if (watchingHz) pick({ hz: watchingHz }); // back to this window's own channel (prefs.last is any window's), else idle
       return;
     }
     testRunning = true;
