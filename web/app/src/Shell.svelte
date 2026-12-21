@@ -5,14 +5,14 @@
   import SideColumn from './SideColumn.svelte';
   import GridToolbar from './GridToolbar.svelte';
   import Icon from './widgets/Icon.svelte';
-  import TuneScreen from './TuneScreen.svelte';
+  import TunePanel from './TunePanel.svelte';
   import SettingsScreen from './SettingsScreen.svelte';
   import { gridLayout } from './lib/windows.js';
   import { keyAction } from './lib/keys.js';
   import { AppState } from './lib/signal.js';
   let { shell, debug = false } = $props();
 
-  let tuneId = $state(null); // Task 9: the TunePanel over this window (today's full-page sheet until then)
+  let tuneId = $state(null); // the TunePanel over this window
   let settingsPage = $state(null); // Task 11: the SettingsDialog at this page ('video' | 'link' | 'windows' | 'about')
   let hoverId = $state(null); // the window under the mouse: S toggles its stats
   let idle = $state(false);
@@ -95,6 +95,11 @@
       onpointerenter={() => (hoverId = win.id)} onpointerleave={() => hoverId === win.id && (hoverId = null)} role="presentation">
       <Window {shell} {win} n={i + 1} focused={focusIndex === i} inStrip={focusIndex != null && focusIndex !== i}
         ontune={() => openTune(win.id)} onscan={() => openScan(win.id)} />
+      {#if tuneId === win.id && win.app.state === AppState.RUNNING}
+        <TunePanel n={i + 1} channels={win.app.channels} recent={win.app.recent} current={win.app.watched} lowBand={shell.prefs.lowBand}
+          windows={shell.windows.map((w, j) => ({ n: j + 1, hz: w.app.watched?.hz ?? null }))}
+          ontune={(t) => { tuneId = null; win.app.pick(t); }} onclose={() => (tuneId = null)} />
+      {/if}
     </div>
   {/each}
   {#if grid.slot}
@@ -123,11 +128,6 @@
   </svg>
 </button>
 
-<!-- Task 9 replaces this with TunePanel over its window -->
-{#if tuneWin && tuneWin.app.state === AppState.RUNNING}
-  <TuneScreen channels={tuneWin.app.channels} recent={tuneWin.app.recent} current={tuneWin.app.watched}
-    ontune={(t) => { const a = tuneWin.app; tuneId = null; a.pick(t); }} onback={() => (tuneId = null)} />
-{/if}
 <!-- Task 11 replaces this with SettingsDialog (page = settingsPage; today's screen has no Windows page) -->
 {#if settingsPage && settingsApp}<SettingsScreen app={settingsApp} {debug} onback={() => (settingsPage = null)} />{/if}
 
