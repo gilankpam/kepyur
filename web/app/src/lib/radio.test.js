@@ -81,7 +81,7 @@ test('no_paired_adapter_without_a_click_waits', async () => {
 });
 
 test('usb3_switch_then_open', async () => {
-  const s = setup({ replies: { usb3: 'Requested' } });
+  const s = setup({ replies: { usb3: 'requested' } });
   const done = s.app.connect(false);
   await vi.waitFor(() => expect(s.app.state).toBe(AppState.SWITCHING));
   s.usb.replug(); // the adapter comes back as SuperSpeed
@@ -160,7 +160,7 @@ test('replug_not_listed_shows_connect', async () => {
 });
 
 test('unplug_during_usb3_switch_ignored', async () => {
-  const s = setup({ replies: { usb3: 'Requested' } });
+  const s = setup({ replies: { usb3: 'requested' } });
   const done = s.app.connect(false);
   await vi.waitFor(() => expect(s.app.state).toBe(AppState.SWITCHING));
   s.usb.unplug();
@@ -267,7 +267,7 @@ test('multi_all_busy_chooser_closed_is_no_free_adapter', async () => {
 
 test('multi_usb3_not_back_is_an_error', async () => {
   vi.useFakeTimers();
-  const s = setupMulti({ replies: { usb3: 'Requested' } });
+  const s = setupMulti({ replies: { usb3: 'requested' } });
   const done = s.app.connect(false);
   await vi.advanceTimersByTimeAsync(8000);
   expect(await done).toBe(false);
@@ -276,7 +276,7 @@ test('multi_usb3_not_back_is_an_error', async () => {
 });
 
 test('multi_usb3_switch_starts_over', async () => {
-  const s = setupMulti({ devices: 2, replies: { usb3: ['Requested', 'NotNeeded'], open: [busy, 'USB 3'] } });
+  const s = setupMulti({ devices: 2, replies: { usb3: ['requested', 'not_needed'], open: [busy, 'USB 3'] } });
   const done = s.app.connect(false);
   await vi.waitFor(() => expect(s.app.state).toBe(AppState.SWITCHING));
   s.usb.replug();

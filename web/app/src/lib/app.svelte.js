@@ -144,7 +144,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now(), mu
           switching = true;
           const sw = await cmd('usb3');
           if (stale()) return (switching = false);
-          if (sw.text.startsWith('Requested')) {
+          if (/^requested/i.test(sw.text)) {
             switches++;
             setState(AppState.SWITCHING);
             const back = await waitForAdapter(8000);
