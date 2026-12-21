@@ -328,8 +328,10 @@ void Radio::idle() {
 
 void Radio::set_narrow(bool on) {
   std::lock_guard<std::mutex> l(_m);
-  _narrow = on;
-  if (on && _mode == Mode::Idle) _mode_epoch++;  // the DSP loop's fresh Idle retunes the stream to 10 MS/s
+  const bool was = _narrow.exchange(on);
+  // the DSP loop's fresh Idle retunes the stream to 10 MS/s; a fresh Watch starts again at the rate narrow says (a
+  // channel picked just before, whose status the app has not seen yet, would else stay at the old rate)
+  if ((on && _mode == Mode::Idle) || (on != was && _mode == Mode::Watch)) _mode_epoch++;
 }
 
 void Radio::stop_scan() {

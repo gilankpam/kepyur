@@ -16,7 +16,7 @@ export function createShell({ usb, prefs, makeRadio, now }) {
   // shortcut: a window handed a channel this scan is not refilled if it goes idle again; release on idle if that matters
 
   const shell = $state({
-    windows: [], // {id, app, identify}, grid order: window number = index + 1
+    windows: [], // {id, app, identify, connect (not queued: the shell's own)}, grid order: window number = index + 1
     paired: 0,
     focusId: null, scanId: null,
     lastAdd: null, // the app of the add in flight, or of the last one that failed (its state and error say why); null once added
@@ -50,7 +50,7 @@ export function createShell({ usb, prefs, makeRadio, now }) {
   async function reconnect() {
     for (const w of [...shell.windows]) {
       if (!byId(w.id) || !w.app.unplugged) continue; // closed meanwhile, or not unplugged
-      if (!(await w.app.connect(false).catch(() => false))) break;
+      if (!(await w.connect(false).catch(() => false))) break;
     }
     applyNarrow();
   }
@@ -58,20 +58,26 @@ export function createShell({ usb, prefs, makeRadio, now }) {
   async function open(fromClick) {
     if (shell.windows.length >= MAX_WINDOWS) return null;
     const { radio, terminate } = makeRadio();
-    const app = createApp({ radio, usb, prefs, now, multi: true });
+    const app = createApp({ radio, usb, prefs, now });
+    // the buttons' Connect / Retry wait their turn too (the shell's own calls are on the queue already: the plain ones)
+    const { connect, retry } = app;
+    app.connect = (fromClick) => queue(() => connect(fromClick));
+    app.retry = () => queue(retry);
     app.narrow = shell.windows.length + 1 >= 2;
+    applyNarrow(shell.windows.length + 1); // the others go to 10 MS/s now, not once this one has opened
     const id = nextId++;
     shell.lastAdd = app;
     radio.on('status', () => statusOf(id)); // after the app's own: its status is parsed by now
-    const ok = await app.connect(fromClick).catch(() => false);
+    const ok = await connect(fromClick).catch(() => false);
     await refresh(); // the chooser may have paired one more
     if (!ok) {
       terminate();
+      applyNarrow(); // back as they were
       return null;
     }
     terminates.set(id, terminate);
     shell.lastAdd = null;
-    shell.windows.push({ id, app, identify: false });
+    shell.windows.push({ id, app, identify: false, connect });
     applyNarrow();
     saveSession();
     return byId(id);
@@ -91,9 +97,9 @@ export function createShell({ usb, prefs, makeRadio, now }) {
     terminates.delete(id);
   }
 
-  /** 2+ windows: every stream at 10 MS/s. One window's stuck or failing command never holds up the others. */
-  function applyNarrow() {
-    const on = shell.windows.length >= 2;
+  /** 2+ windows (n: those open, or about to be): every stream at 10 MS/s. One window's stuck or failing command never holds up the others. */
+  function applyNarrow(n = shell.windows.length) {
+    const on = n >= 2;
     return Promise.allSettled(shell.windows.filter((w) => w.app.narrow !== on).map((w) => w.app.setNarrow(on)));
   }
 

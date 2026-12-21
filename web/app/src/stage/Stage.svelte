@@ -9,7 +9,6 @@
   import VideoChrome from './VideoChrome.svelte';
   import Readout from './Readout.svelte';
   import Stats from './Stats.svelte';
-  import Button from '../widgets/Button.svelte';
   import { placeReadout, Placement } from '../lib/readout.js';
   import { AppState } from '../lib/signal.js';
 
@@ -37,9 +36,6 @@
     <canvas bind:this={canvas} width="720" height="480" class="video" style:width="{pw}px" style:height="{ph}px"></canvas>
     <div class="picture" style:width="{pw}px" style:height="{ph}px">
       {#if running && app.video?.showStatic}<StaticView width={pw} height={ph} />{/if}
-      {#if app.unplugged && app.needsPick}
-        <div class="pick"><Button label="Connect" icon="usb" primary onclick={() => app.connect(true)} /></div>
-      {/if}
       {#if running}<VideoChrome {pill} gap={compact ? 40 : showReadout && placement === Placement.TOP_LINE ? 28 : 0} />{/if}
     </div>
   </div>
@@ -64,5 +60,4 @@
   .video { background: var(--void); display: block; }
   .picture { position: relative; pointer-events: none; }
   .frame { position: absolute; inset: 0; margin: auto; pointer-events: none; }
-  .pick { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); pointer-events: auto; }
 </style>

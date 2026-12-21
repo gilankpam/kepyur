@@ -10,12 +10,12 @@ afterEach(() => vi.useRealTimers());
 
 const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
 
-function setup({ replies = {}, silent = [], devices = 1, timeoutMs = 15000, multi = false } = {}) {
+function setup({ replies = {}, silent = [], devices = 1, timeoutMs = 15000 } = {}) {
   const worker = fakeWorker({ replies, silent });
   const radio = createRadio(worker, { timeoutMs });
   const usb = fakeUsb(devices);
   const prefs = makePrefs(memory());
-  const app = createApp({ radio, usb, prefs, now: () => 0, multi });
+  const app = createApp({ radio, usb, prefs, now: () => 0 });
   return { worker, radio, usb, prefs, app };
 }
 
@@ -117,7 +117,7 @@ test('stabilize_changes_without_a_new_watch', async () => {
   expect([s.prefs.stabilize, s.app.settings.stabilize]).toEqual([true, true]);
 });
 
-// ---- unplug and replug (Task 11) ----
+// ---- unplug (the radio's rx_state 'lost': the shell reconnects) ----
 const watchStatus = { mode: 'watch', watch_hz: 5658e6, watch: { mhz: 5658, name: 'R1', locked: true, fps: 59.9 }, ant_snr_db: [24, 18], pilots: [] };
 
 async function flying() {
@@ -130,7 +130,7 @@ async function flying() {
 
 test('unplug_while_flying_keeps_video', async () => {
   const s = await flying();
-  s.usb.unplug();
+  s.worker.emit({ ev: 'status', st: { ...watchStatus, rx_state: 'lost' } });
   expect(s.worker.sent).toContain('close');
   expect(s.app.state).toBe(AppState.NO_ADAPTER);
   expect(s.app.sheet).toBe('none');
@@ -141,41 +141,11 @@ test('unplug_while_flying_keeps_video', async () => {
   expect(s.app.video.antennas.map((a) => a.text)).toEqual(['lost', 'lost']);
 });
 
-test('replug_listed_returns_to_channel', async () => {
-  const s = await flying();
-  s.usb.unplug();
-  s.worker.sent.length = 0;
-  s.usb.replug(true);
-  await vi.waitFor(() => expect(s.app.state).toBe(AppState.RUNNING));
-  await vi.waitFor(() => expect(s.worker.sent).toContain('watch 5658000000'));
-});
-
-test('replug_not_listed_shows_connect', async () => {
-  const s = await flying();
-  s.usb.unplug();
-  s.usb.replug(false);
-  await vi.waitFor(() => expect(s.app.needsPick).toBe(true));
-  expect(s.app.state).toBe(AppState.NO_ADAPTER);
-  expect(s.app.sheet).toBe('none'); // still the video view, with a Connect button
-});
-
-test('unplug_during_usb3_switch_ignored', async () => {
-  const s = setup({ replies: { usb3: 'requested' } });
-  const done = s.app.connect(false);
-  await vi.waitFor(() => expect(s.app.state).toBe(AppState.SWITCHING));
-  s.usb.unplug();
-  expect(s.app.state).toBe(AppState.SWITCHING);
-  expect(s.worker.sent).not.toContain('close');
-  s.usb.replug();
-  await done;
-  expect(s.app.state).toBe(AppState.RUNNING);
-});
-
 test('unplug_not_flying_shows_the_card', async () => {
   const s = setup();
   await s.app.connect(false);
   s.worker.emit({ ev: 'status', st: { mode: 'idle', pilots: [] } });
-  s.usb.unplug();
+  s.worker.emit({ ev: 'status', st: { mode: 'idle', pilots: [], rx_state: 'lost' } });
   expect(s.app.state).toBe(AppState.NO_ADAPTER);
   expect(s.app.sheet).toBe('card');
 });
@@ -205,32 +175,6 @@ test('status_silence_stops_the_view', async () => {
   expect(app.errorTitle).toBe('The receiver stopped');
 });
 
-test('unplug_during_open_bails_quietly', async () => {
-  let answerOpen;
-  const s = setup({ replies: { open: () => ({ ok: true, text: 'USB 3' }) }, silent: ['open'] });
-  s.worker.onCmd = (line) => { if (line === 'open') answerOpen = () => s.worker.emit({ ev: 'reply', cmd: 'open', ok: false, text: 'LIBUSB_ERROR_NO_DEVICE' }); };
-  const done = s.app.connect(false);
-  await vi.waitFor(() => expect(answerOpen).toBeTypeOf('function'));
-  s.usb.unplug();
-  expect(s.app.state).toBe(AppState.NO_ADAPTER);
-  answerOpen();
-  await done;
-  expect(s.app.state).toBe(AppState.NO_ADAPTER); // not the error card: the unplug won
-});
-
-test('unplug_during_open_then_success_does_not_run', async () => {
-  let answerOpen;
-  const s = setup({ silent: ['open'] });
-  s.worker.onCmd = (line) => { if (line === 'open') answerOpen = () => s.worker.emit({ ev: 'reply', cmd: 'open', ok: true, text: 'USB 3' }); };
-  const done = s.app.connect(false);
-  await vi.waitFor(() => expect(answerOpen).toBeTypeOf('function'));
-  s.usb.unplug();
-  answerOpen();
-  await done;
-  expect(s.app.state).toBe(AppState.NO_ADAPTER);
-  expect(s.worker.sent).not.toContain('channels');
-});
-
 test('fake_worker_answers_new_commands', async () => {
   const w = fakeWorker();
   const radio = createRadio(w);
@@ -241,7 +185,7 @@ test('fake_worker_answers_new_commands', async () => {
 });
 
 // ---- one window of several (multi): the claim loop, narrow, the looping scan ----
-const setupMulti = (opts = {}) => setup({ ...opts, multi: true });
+const setupMulti = setup;
 const busy = { ok: false, text: 'claim failed (adapter busy?)' };
 
 test('multi_connect_skips_a_busy_adapter', async () => {
@@ -310,13 +254,16 @@ test('multi_reconnect_mid_flight_rewatches_its_own_channel', async () => {
   expect(s.worker.sent).toContain('watch 5658000000');
 });
 
-test('set_narrow_rewatches', async () => {
+// a watch: the radio restarts it at the new rate itself (Radio::set_narrow), so a pick whose status has not come yet
+// follows too
+test('set_narrow_on_a_watch_sends_only_narrow', async () => {
   const s = setup();
   await s.app.connect(false);
   s.worker.emit({ ev: 'status', st: { mode: 'watch', watch: { mhz: 5769, name: 'R4', locked: true }, pilots: [] } });
+  s.worker.sent.length = 0;
   await s.app.setNarrow(true);
   expect(s.app.narrow).toBe(true);
-  expect(s.worker.sent.slice(-2)).toEqual(['narrow 1', 'watch 5769000000']);
+  expect(s.worker.sent).toEqual(['narrow 1']);
   expect(s.prefs.analogRate).toBe(makePrefs(memory()).analogRate); // the stored rate is never changed by narrow
 });
 

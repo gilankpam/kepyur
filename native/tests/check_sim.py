@@ -84,6 +84,10 @@ def analog(sim):
     st, _ = run(sim, ['--watch', '5769', '--narrow', '--rate', '40'], 8, **env)
     check(st['watch']['locked'] and abs(st.get('watch_msps', 0) - 10) < 0.1,
           'narrow watch: locked at 10 MS/s despite --rate 40', st)
+    # a watch already running follows by itself: the app sends only narrow (a pick whose status it has not seen)
+    st, _ = run(sim, ['--watch', '5769', '--rate', '40', '--narrow-at', '3'], 9, **env)
+    fs = [s['fs'] for s in LINES]
+    check(st['watch']['locked'] and fs[0] == 40e6 and fs[-1] == 10e6, 'narrow on a watch: %s MS/s, locked' % [f / 1e6 for f in fs], st)
     st, _ = run(sim, ['--watch', '%.1f' % p[0]['mhz'], '--antennas', '2'], 6, **env)
     check(st['antennas'] == 2 and st['video']['locked'] and len(st.get('ant_snr_db', [])) == 2,
           'two antennas: locked, per-antenna SNR %s' % st.get('ant_snr_db'), st)

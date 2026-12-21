@@ -41,6 +41,31 @@ test('two_windows_go_narrow', async () => {
   expect([s.shell.paired, s.shell.free]).toEqual([2, 0]);
 });
 
+// the first window goes to 10 MS/s as the second starts opening, not once it has opened
+test('the_others_go_narrow_before_a_new_window_opens', async () => {
+  const s = setup();
+  await s.shell.addWindow(false);
+  await s.shell.addWindow(false);
+  expect(s.order.indexOf('0 narrow 1')).toBeGreaterThan(-1);
+  expect(s.order.indexOf('0 narrow 1')).toBeLessThan(s.order.indexOf('1 open'));
+});
+
+// Retry waits for an add in flight: the claims are tried one at a time
+test('retry_waits_for_an_add', async () => {
+  const s = setup({ devices: 2, silent: [[], ['open']] });
+  const one = await s.shell.addWindow(false);
+  const adding = s.shell.addWindow(false);
+  await vi.waitFor(() => expect(s.order).toContain('1 open'));
+  s.workers[0].sent.length = 0;
+  const retried = one.app.retry();
+  await new Promise((r) => setTimeout(r, 50)); // (unqueued, it reaches open well within this)
+  expect(s.workers[0].sent).toEqual([]); // still queued behind the add
+  s.workers[1].emit({ ev: 'reply', cmd: 'open', ok: true, text: 'USB 3' });
+  await adding;
+  await retried;
+  expect(s.workers[0].sent).toContain('open');
+});
+
 test('windows_open_one_at_a_time', async () => {
   const s = setup();
   const a = s.shell.addWindow(false), b = s.shell.addWindow(false);
@@ -76,7 +101,7 @@ test('back_to_one_window_restores_rate', async () => {
   s.workers[0].emit(watching(5769));
   s.workers[0].sent.length = 0;
   await s.shell.closeWindow(two.id);
-  await vi.waitFor(() => expect(s.workers[0].sent).toEqual(['narrow 0', 'watch 5769000000']));
+  await vi.waitFor(() => expect(s.workers[0].sent).toEqual(['narrow 0'])); // the radio restarts the watch itself
   expect(s.shell.windows.map((w) => w.id)).toEqual([one.id]);
   expect(s.terminated).toEqual([1]);
   expect(s.workers[1].sent.at(-1)).toBe('close');
