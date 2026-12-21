@@ -1,11 +1,17 @@
 // The window rules: rate, grid and focus layouts, which pilot an idle window takes, who else watches a channel
 import { test, expect } from 'vitest';
-import { effectiveRate, gridLayout, fillAssignments, watchersOf, scanHeader } from './windows.js';
+import { effectiveRate, rateControl, gridLayout, fillAssignments, watchersOf, scanHeader } from './windows.js';
 
 test('rate_is_10_with_two_or_more', () => {
   expect(effectiveRate('40', 1)).toBe('40');
   expect(effectiveRate('auto', 2)).toBe('10');
   expect(effectiveRate('20', 4)).toBe('10');
+});
+
+test('rate_control_state', () => {
+  expect(rateControl('40', 1)).toEqual({ disabled: false, value: '40', note: null });
+  expect(rateControl('auto', 2)).toEqual({ disabled: true, value: '10', note: '10 MS/s while 2 or more windows are open' });
+  expect(rateControl('20', 4)).toEqual({ disabled: true, value: '10', note: '10 MS/s while 2 or more windows are open' });
 });
 
 test('grid_two_side_by_side', () => {

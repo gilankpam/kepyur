@@ -24,6 +24,9 @@
     <p class="small">Keep the kernel driver off the card and let your user open it:
     <code>sudo modprobe -r rtw88_8822bu</code> (or blacklist <code>rtw88_8822bu</code>), and a udev rule such as
     <code>{'SUBSYSTEM=="usb", ATTR{idVendor}=="2357", ATTR{idProduct}=="0115|012d|0138", MODE="0666"'}</code>.</p>
+    <p class="small">Several adapters at once: Linux gives all USB programs together 16 MB of memory for transfers
+    (<code>usbfs_memory_mb</code>). If windows restart now and then, lift the limit until the next reboot:
+    <code>echo 0 | sudo tee /sys/module/usbcore/parameters/usbfs_memory_mb</code>.</p>
     <h3>macOS</h3>
     <p class="small">Nothing to set up.</p>
   </div>

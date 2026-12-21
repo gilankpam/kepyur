@@ -4,6 +4,10 @@ export const MAX_WINDOWS = 4;
 /** Two or more windows share the USB link: every stream is 10 MS/s. */
 export const effectiveRate = (prefRate, count) => (count >= 2 ? '10' : prefRate);
 
+/** Settings' Analog rate: with 2+ windows it reads 10, greyed out with a note; the stored rate is left as it is. */
+export const rateControl = (prefRate, count) =>
+  count >= 2 ? { disabled: true, value: '10', note: '10 MS/s while 2 or more windows are open' } : { disabled: false, value: prefRate, note: null };
+
 const fr = 'minmax(0, 1fr)';
 
 /** CSS grid strings for count windows; free > 0 leaves the 4th place of three as an add slot. */

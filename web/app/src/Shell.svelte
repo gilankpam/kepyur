@@ -7,14 +7,14 @@
   import Icon from './widgets/Icon.svelte';
   import TunePanel from './TunePanel.svelte';
   import ScanDialog from './ScanDialog.svelte';
-  import SettingsScreen from './SettingsScreen.svelte';
+  import SettingsDialog from './SettingsDialog.svelte';
   import { gridLayout } from './lib/windows.js';
   import { keyAction } from './lib/keys.js';
   import { AppState } from './lib/signal.js';
-  let { shell, debug = false } = $props();
+  let { shell, debug = false, onguide } = $props();
 
   let tuneId = $state(null); // the TunePanel over this window
-  let settingsPage = $state(null); // Task 11: the SettingsDialog at this page ('video' | 'link' | 'windows' | 'about')
+  let settingsPage = $state(null); // the SettingsDialog at this page ('video' | 'link' | 'windows' | 'about')
   let hoverId = $state(null); // the window under the mouse: S toggles its stats
   let idle = $state(false);
   let idleTimer = 0;
@@ -32,8 +32,6 @@
   const tuneWin = $derived(byId(tuneId));
   const running = $derived(shell.windows.some((w) => w.app.state === AppState.RUNNING));
   const dialogOpen = $derived(tuneWin != null || settingsPage != null || shell.scanId != null);
-  // Settings shows the hovered or only window's figures (Task 11: one dialog for all windows)
-  const settingsApp = $derived((byId(hoverId) ?? shell.windows[0])?.app);
 
   // Settings › Windows › Layout = Focus: the first window is focused when a second one opens
   let many = false;
@@ -134,8 +132,7 @@
     ontune={() => { const id = shell.scanId; shell.closeScan(null); openTune(id); }} />
 {/if}
 
-<!-- Task 11 replaces this with SettingsDialog (page = settingsPage; today's screen has no Windows page) -->
-{#if settingsPage && settingsApp}<SettingsScreen app={settingsApp} {debug} onback={() => (settingsPage = null)} />{/if}
+{#if settingsPage}<SettingsDialog {shell} {debug} page={settingsPage} {onguide} onclose={() => (settingsPage = null)} />{/if}
 
 <style>
   .grid { position: fixed; inset: 0; display: grid; gap: 2px; background: var(--row-line); }

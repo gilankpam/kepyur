@@ -1,11 +1,11 @@
 <script>
   // Widgets.kt Segmented: a radio group of equal segments, the selected one light
-  let { options, selected = $bindable(0), height = 42, label = '', onselect = () => {} } = $props();
+  let { options, selected = $bindable(0), height = 42, label = '', disabled = false, onselect = () => {} } = $props();
 </script>
 
 <div class="seg" role="radiogroup" aria-label={label} style:--h="{Math.max(height, 40)}px">
   {#each options as o, i}
-    <button role="radio" aria-checked={i === selected} class:on={i === selected} onclick={() => { selected = i; onselect(i); }}>{o}</button>
+    <button role="radio" aria-checked={i === selected} class:on={i === selected} {disabled} onclick={() => { selected = i; onselect(i); }}>{o}</button>
   {/each}
 </div>
 
@@ -14,5 +14,7 @@
   button { flex: 1; min-height: var(--h); border: 0; border-radius: 7px; background: transparent; color: var(--text2);
     font: 600 13px var(--sans); cursor: pointer; padding: 0 8px; white-space: nowrap; }
   button.on { background: var(--text); color: var(--on-light); }
+  button:disabled { cursor: default; color: var(--text3); }
+  button.on:disabled { background: var(--bar-off); color: var(--text2); }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 </style>
