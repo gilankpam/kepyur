@@ -59,6 +59,13 @@ Radio::Radio(FrameSink frames) : _frames(std::move(frames)) {
 
 Radio::~Radio() { close(); }
 
+#ifdef __EMSCRIPTEN__
+// WebUSB reads kept in flight (16 KiB each). wifi-sdr's 512 is 8 MiB, and Linux allows 16 MiB of them in all
+// (usbfs_memory_mb): two adapters fill it. At 10 MS/s 192 (3 MiB, ~60 ms) lets four fit; wifi-sdr measured 256
+// and 512 drop-free there, 64 0.4 % (receiver.cpp stream_cfg). Other rates keep its default (0).
+static int web_depth(int rate_sel) { return rate_sel == 3 ? 192 : 0; }
+#endif
+
 bool Radio::is_open() const {
   std::lock_guard<std::mutex> l(_m);
   return _open;
@@ -82,6 +89,8 @@ void Radio::open(int fd) {
   // 31 ms of queued USB reads at 40 MS/s: on a loaded Quest 3S the stream thread is away > 8 ms a few times a
   // minute and the default 256 (10 ms) then missed the chip's deadline (2026-11-24)
   s.depth = 768;
+#else
+  s.depth = web_depth(s.rate_sel);
 #endif
   KP_LOGI("radio: opening adapter (%s)", fd >= 0 ? "Android fd" : "bus scan");
   rx->open(wsdr::kPid8812bu, s, -1, {}, fd);
@@ -243,6 +252,9 @@ void Radio::tune(double hz, int rate_sel) {
   s.freq = hz;
   s.rate_sel = rate_sel;
   s.wide = true;
+#ifdef __EMSCRIPTEN__
+  s.depth = web_depth(rate_sel);
+#endif
   {
     std::lock_guard<std::mutex> l(_m);
     // A watch: the chip's centre is the rule's (analog_centre: beside the carrier at 40 MS/s), asked for as
