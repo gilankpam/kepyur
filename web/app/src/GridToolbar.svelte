@@ -12,8 +12,7 @@
 
 <div class="bar" class:up={!idle} class:column class:corner inert={idle} aria-hidden={idle}>
   <button onclick={onsettings}><Icon name="gear" />Settings</button>
-  <!-- none free: the chooser can still add an adapter not yet paired -->
-  {#if used < MAX_WINDOWS}<button class="add" class:none={shell.free === 0} onclick={onadd}><Icon name="plus" />Add window</button>{/if}
+  {#if used < MAX_WINDOWS}<button class="add" onclick={onadd}><Icon name="plus" />Add window</button>{/if}
   <span class="rule"></span>
   <button class="count" aria-label="{used} of {Math.max(shell.paired, used)} windows open" onclick={onwindows}>
     <b>{used}/{Math.max(shell.paired, used)}</b><span>windows</span>
@@ -32,7 +31,6 @@
   button:hover { background: var(--raised); }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .add { color: var(--accent); }
-  .add.none { color: var(--text3); }
   .rule { flex: none; width: 1px; height: 40px; background: var(--line); margin: 4px 6px; align-self: center; }
   .column .rule { width: auto; height: 1px; align-self: stretch; }
   .count { height: 64px; color: var(--text2); font-weight: 500; }

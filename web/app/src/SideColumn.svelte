@@ -20,8 +20,7 @@
   </button>
   <button class="item" onclick={onsettings}><Icon name="gear" /><span class="word">Settings</span></button>
   <div class="rule"></div>
-  <!-- none free: the chooser is the only way (an adapter not yet paired), so it still opens it -->
-  <button class="item add" class:none={shell.free === 0} onclick={onadd}>
+  <button class="item add" onclick={onadd}>
     <Icon name="add_window" /><span class="word">Add window</span>
   </button>
 </div>
@@ -43,6 +42,4 @@
   .rule { height: 1px; background: var(--line); margin: 4px 6px; }
   .add { height: auto; min-height: 60px; padding: 8px 12px; background: var(--selected); border-color: var(--accent); color: var(--accent); }
   .add .word { color: var(--accent); }
-  .add.none { background: var(--raised); border-color: var(--button-line); color: var(--text3); }
-  .add.none .word { color: var(--text2); }
 </style>
