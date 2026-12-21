@@ -153,5 +153,11 @@ export const ICONS = {
     "stroke": true
    }
   ]
- }
+ },
+ // web only (the multi-window mockup): Scan's spectrum, Focus, Add window, Back to grid
+ "spectrum": { "vb": "0 0 20 20", "paths": [{ "d": "M2 16h16M3 15l3-4 2 2 3-8 3 6 2-2 2 6", "sw": 1.6, "fill": false, "stroke": true }] },
+ "focus": { "vb": "0 0 20 20", "paths": [{ "d": "M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4M8 7h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z", "sw": 1.6, "fill": false, "stroke": true }] },
+ "plus": { "vb": "0 0 20 20", "paths": [{ "d": "M10 4v12M4 10h12", "sw": 1.8, "fill": false, "stroke": true }] },
+ "tiles": { "vb": "0 0 20 20", "paths": [{ "d": "M4 3h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1zM12 3h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1zM4 11h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1zM12 11h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z", "sw": 1.6, "fill": false, "stroke": true }] },
+ "add_window": { "vb": "0 0 20 20", "paths": [{ "d": "M4 4h12a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1 -1.5 1.5h-12a1.5 1.5 0 0 1 -1.5 -1.5v-9a1.5 1.5 0 0 1 1.5 -1.5zM10 4v12M12.5 10h3M14 8.5v3", "sw": 1.6, "fill": false, "stroke": true }] }
 };

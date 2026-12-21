@@ -18,6 +18,8 @@ export function createShell({ usb, prefs, makeRadio, now }) {
     windows: [], // {id, app, identify}, grid order: window number = index + 1
     paired: 0,
     focusId: null, scanId: null,
+    lastAdd: null, // the app of the add in flight, or of the last one that failed (its state and error say why); null once added
+    get prefs() { return prefs; }, // not proxied: a getter
     get free() { return Math.max(0, shell.paired - shell.windows.length); },
     addWindow, closeWindow, applyNarrow, openScan, closeScan, identify, start, saveSession,
   });
@@ -41,6 +43,7 @@ export function createShell({ usb, prefs, makeRadio, now }) {
     const app = createApp({ radio, usb, prefs, now, multi: true });
     app.narrow = shell.windows.length + 1 >= 2;
     const id = nextId++;
+    shell.lastAdd = app;
     radio.on('status', () => statusOf(id)); // after the app's own: its status is parsed by now
     const ok = await app.connect(fromClick).catch(() => false);
     await refresh(); // the chooser may have paired one more
@@ -49,6 +52,7 @@ export function createShell({ usb, prefs, makeRadio, now }) {
       return null;
     }
     terminates.set(id, terminate);
+    shell.lastAdd = null;
     shell.windows.push({ id, app, identify: false });
     applyNarrow();
     saveSession();

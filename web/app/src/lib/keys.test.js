@@ -1,4 +1,4 @@
-// The keyboard in place of Android's touch: F full screen, C channels, S stats, Esc closes
+// The keyboard in place of Android's touch: F full screen, S stats (the hovered or only window), Esc closes the top dialog
 import { test, expect } from 'vitest';
 import { keyAction } from './keys.js';
 
@@ -9,9 +9,8 @@ test('f_is_fullscreen_any_case', () => {
   expect(keyAction(k('F'), { dialogOpen: false, running: true })).toBe('fullscreen');
 });
 
-test('c_opens_the_panel_only_running', () => {
-  expect(keyAction(k('c'), { dialogOpen: false, running: true })).toBe('panel');
-  expect(keyAction(k('c'), { dialogOpen: false, running: false })).toBeNull();
+test('c_does_nothing_now', () => {
+  expect(keyAction(k('c'), { dialogOpen: false, running: true })).toBeNull(); // the channel panel is gone
 });
 
 test('s_is_stats_only_running_without_a_dialog', () => {

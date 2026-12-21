@@ -90,6 +90,7 @@ test('add_with_none_free_leaves_nothing', async () => {
   expect(await s.shell.addWindow(true)).toBe(null);
   expect(s.shell.windows.length).toBe(1);
   expect(s.terminated).toEqual([1]);
+  expect(s.shell.lastAdd.errorDetail).toBe('No free adapter'); // the page says why
   expect(s.shell.windows[0].app.narrow).toBe(false); // still one window: full rate
 });
 

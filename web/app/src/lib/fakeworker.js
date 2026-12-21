@@ -60,25 +60,57 @@ export function fakeUsb(n = 1) {
   };
 }
 
-/** ?fake: a scan finds F4 and R1, then a locked watch on R1 with two antennas. */
-export function fakeScenario(w) {
-  let mode = 'idle', step = 0, watch = null, t0 = 0;
+/** ?fake=N: N adapters and a worker per window; each claims a free one (as the real ones do) and replays the scenario;
+ *  the third of four loses its signal. */
+export function fakeSite(n) {
+  const usb = fakeUsb(n);
+  let claimed = 0;
+  const workers = []; // the console: workers[i].terminate() stops one (the watchdog's error), emit() fakes a status
+  function makeWorker() {
+    let mine = false;
+    const w = fakeWorker({ replies: {
+      open: () => {
+        if (!mine && claimed >= n) return { ok: false, text: 'claim failed (adapter busy?)' };
+        if (!mine) claimed++;
+        mine = true;
+        return 'USB 3';
+      },
+      close: () => {
+        if (mine) claimed--;
+        mine = false;
+        return 'closed';
+      },
+    } });
+    const i = workers.push(w);
+    fakeScenario(w, { lose: n === 4 && i === 3 });
+    return w;
+  }
+  return { usb, makeWorker, workers };
+}
+
+/** ?fake: a scan finds F4 and R1, then a locked watch on R1 with two antennas (the Scan dialog's survey loops instead);
+ *  lose: the picture goes 6 s into a watch and stays gone. */
+export function fakeScenario(w, { lose = false } = {}) {
+  let mode = 'idle', step = 0, watch = null, t0 = 0, looping = false;
   const pilots = [];
+  const found = (p) => pilots.some((x) => x.mhz === p.mhz) || pilots.push(p);
   w.onCmd = (line) => {
     const [op, a] = line.split(' ');
-    if (op === 'scan') { mode = 'scan'; step = 0; }
-    if (op === 'stop' && mode === 'scan') mode = pilots.length ? 'watch' : 'idle';
-    if (op === 'watch') { mode = 'watch'; watch = { mhz: Number(a) / 1e6 }; t0 = Date.now(); }
+    if (op === 'scan' || op === 'survey') { mode = 'scan'; step = 0; looping = op === 'survey'; }
+    if (op === 'stop' && mode === 'scan') mode = !looping && watch ? 'watch' : 'idle';
+    if (op === 'watch') { mode = 'watch'; watch = { mhz: Number(a) / 1e6 }; t0 = Date.now(); looping = false; }
     if (op === 'idle') mode = 'idle';
   };
-  setInterval(() => {
+  const timer = setInterval(() => {
     if (mode === 'scan') {
       step++;
-      if (step === 8) pilots.push({ mhz: 5800, name: 'F4', std: 'PAL', bars: 4, age_s: 0 });
-      if (step === 20) pilots.push({ mhz: 5658, name: 'R1', std: 'NTSC', bars: 3, age_s: 0 });
-      if (step >= 28) { mode = 'watch'; watch = { mhz: 5658 }; t0 = Date.now(); }
+      if (step === 8) found({ mhz: 5800, name: 'F4', std: 'PAL', bars: 4, age_s: 0 });
+      if (step === 20) found({ mhz: 5658, name: 'R1', std: 'NTSC', bars: 3, age_s: 0 });
+      if (step >= 28 && looping) step = 0;
+      else if (step >= 28) { mode = 'watch'; watch = { mhz: 5658 }; t0 = Date.now(); }
     }
-    const locked = mode === 'watch' && Date.now() - t0 > 1200;
+    const t = Date.now() - t0;
+    const locked = mode === 'watch' && t > 1200 && !(lose && t > 6000);
     const name = watch ? (pilots.find((p) => Math.abs(p.mhz - watch.mhz) < 4)?.name ?? '') : '';
     const jitter = Math.sin(Date.now() / 900) * 3;
     w.emit({ ev: 'status', st: {
@@ -90,4 +122,5 @@ export function fakeScenario(w) {
       latency: { usb_q: 1.2, demod: 6.1, decode_q: 0.4, decode: 9.8, field: 7.9, display: 4.1 },
     } });
   }, 250);
+  w.terminate = () => clearInterval(timer);
 }
