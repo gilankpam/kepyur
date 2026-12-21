@@ -52,7 +52,7 @@
     if (await shell.addWindow(true).catch(() => null)) return;
     const a = shell.lastAdd;
     // an error body that repeats its title says it all ("did not come back after switching to USB 3. Unplug it ...")
-    say(a?.state === AppState.ERROR ? (a.errorBody.startsWith(a.errorTitle) ? a.errorBody : a.errorTitle) :a?.state === AppState.USB2 ? 'USB 2 · move it to a USB 3 port for video' : 'No free adapter');
+    say(a?.state === AppState.ERROR ? (a.errorBody.startsWith(a.errorTitle) ? a.errorBody : a.errorTitle) : a?.state === AppState.USB2 ? 'USB 2 · move it to a USB 3 port for video' : 'No free adapter');
   }
 
   const openTune = (id) => (tuneId = id);
@@ -96,7 +96,7 @@
       <Window {shell} {win} n={i + 1} focused={focusIndex === i} inStrip={focusIndex != null && focusIndex !== i}
         ontune={() => openTune(win.id)} onscan={() => openScan(win.id)} />
       {#if tuneId === win.id && win.app.state === AppState.RUNNING}
-        <TunePanel n={i + 1} channels={win.app.channels} recent={win.app.recent} current={win.app.watched} lowBand={shell.prefs.lowBand}
+        <TunePanel n={i + 1} channels={win.app.channels} recent={shell.prefs.recent} current={win.app.watched} lowBand={shell.prefs.lowBand}
           windows={shell.windows.map((w, j) => ({ n: j + 1, hz: w.app.watched?.hz ?? null }))}
           ontune={(t) => { tuneId = null; win.app.pick(t); }} onclose={() => (tuneId = null)} />
       {/if}

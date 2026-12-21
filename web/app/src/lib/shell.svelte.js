@@ -13,6 +13,7 @@ export function createShell({ usb, prefs, makeRadio, now }) {
   let chain = Promise.resolve(); // addWindow: one open at a time (claims are tried in turn)
   let scanHz = null; // what the scanning window watched when Scan opened (it goes back to it): never handed out
   let filled = new Map(); // id -> hz this scan handed out, until that window's status shows it
+  // shortcut: a window handed a channel this scan is not refilled if it goes idle again; release on idle if that matters
 
   const shell = $state({
     windows: [], // {id, app, identify}, grid order: window number = index + 1
@@ -156,7 +157,7 @@ export function createShell({ usb, prefs, makeRadio, now }) {
     }
     for (const hz of session) {
       const w = await addWindow(false).catch(() => null);
-      if (w && Number.isFinite(hz)) w.app.pick({ hz }); // stored entries are not checked
+      if (w && hz > 0 && Number.isFinite(hz)) w.app.pick({ hz }); // stored entries are not checked
     }
   }
 

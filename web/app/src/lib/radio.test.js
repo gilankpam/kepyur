@@ -401,3 +401,16 @@ test('multi_all_busy_chooser_refused_is_no_free_adapter', async () => {
   expect(s.app.state).toBe(AppState.NO_ADAPTER);
   expect(s.app.errorDetail).toBe('No free adapter');
 });
+
+// a closed window, or an add that failed, keeps no watchdog running (each holds its app alive)
+test('the_watchdog_runs_only_while_a_window_is_open', async () => {
+  vi.useFakeTimers();
+  const failed = setupMulti({ replies: { open: busy } });
+  expect(await failed.app.connect(false)).toBe(false);
+  expect(vi.getTimerCount()).toBe(0);
+  const s = setupMulti();
+  expect(await s.app.connect(false)).toBe(true);
+  expect(vi.getTimerCount()).toBe(1);
+  await s.app.close();
+  expect(vi.getTimerCount()).toBe(0);
+});

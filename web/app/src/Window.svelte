@@ -21,7 +21,7 @@
   $effect(() => { if (app.status?.watch?.locked) lockedAt = Date.now(); });
   const ago = $derived((app.status, Math.round((Date.now() - lockedAt) / 1000))); // a status every 250 ms
   const pill = $derived(scanning ? null
-    : app.video?.lost && !app.unplugged ? { title: `Signal lost · last frame ${ago} s ago`, detail: '', tone: Tone.CRITICAL }
+    : app.video?.lost && !app.unplugged ? { title: lockedAt ? `Signal lost · last frame ${ago} s ago` : 'Signal lost', detail: '', tone: Tone.CRITICAL }
       : app.video?.pill);
 
   // not running and not the unplugged video view: the window's own card
@@ -130,6 +130,7 @@
   .num { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent);
     font: 600 12px var(--mono); }
   .lost .num { background: var(--critical); }
+  .lost :global(canvas.video) { filter: brightness(0.45); } /* the last frame, dimmed */
   .tag:not(:has(.ch)) { padding-right: 4px; }
   .ch { font: 600 13px var(--mono); white-space: nowrap; }
   .center { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 2; }

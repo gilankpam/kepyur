@@ -72,6 +72,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now(), mu
 
   function setState(s) {
     app.state = s;
+    if (s === AppState.RUNNING && !watchdog) watchdog = setInterval(checkStatus, 500); // (a failed add never runs one)
     if (s !== AppState.RUNNING) app.panelShown = false; // no stale panel after a replug
     app.sheet = sheetFor(s, app.status?.mode ?? 'idle', app.flying);
   }
@@ -100,11 +101,12 @@ export function createApp({ radio, usb, prefs, now = () => performance.now(), mu
   }
 
   // A frozen picture that still looks healthy is the worst failure: no status for 1.5 s while running stops the view.
-  setInterval(() => {
+  let watchdog = 0; // from the first RUNNING until close()
+  function checkStatus() {
     if (app.state === AppState.RUNNING && now() - lastStatusAt > 1500)
       fail('The receiver stopped', 'The receiver in this page stopped responding. Try again, or reload the page.',
         `no status for ${((now() - lastStatusAt) / 1000).toFixed(1)} s`);
-  }, 500);
+  }
 
   /** true when RUNNING */
   async function connect(fromClick) {
@@ -351,6 +353,8 @@ export function createApp({ radio, usb, prefs, now = () => performance.now(), mu
   // the window closed: the radio too (a stuck one cannot hold the close up past its timeout)
   async function close() {
     connectGen++; // a connect still in flight stops where it is
+    clearInterval(watchdog);
+    watchdog = 0;
     await cmd('close').catch(() => {});
     setState(AppState.NO_ADAPTER);
   }
