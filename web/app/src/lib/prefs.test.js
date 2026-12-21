@@ -101,3 +101,18 @@ test('analog_rate_migrates_rate40', () => {
   p.analogRate = '10';
   expect(makePrefs(s).analogRate).toBe('10');
 });
+
+test('new_prefs_defaults', () => {
+  const s = memory();
+  const p = makePrefs(s);
+  expect([p.layout, p.startWindows, p.fillWindows, p.lowBand, p.session]).toEqual(['grid', 'one', true, false, []]);
+  p.layout = 'focus'; p.startWindows = 'last'; p.fillWindows = false; p.lowBand = true; p.session = [5800e6, null];
+  const q = makePrefs(s);
+  expect([q.layout, q.startWindows, q.fillWindows, q.lowBand, q.session]).toEqual(['focus', 'last', false, true, [5800e6, null]]);
+});
+
+test('session_rejects_bad_values', () => {
+  expect(makePrefs(memory({ 'kepyur.session': '"x"' })).session).toEqual([]);
+  expect(makePrefs(memory({ 'kepyur.session': '[1,2,3,4,5]' })).session).toEqual([1, 2, 3, 4]);
+  expect(makePrefs(memory({ 'kepyur.layout': '"x"', 'kepyur.start_windows': '3' })).layout).toBe('grid');
+});
