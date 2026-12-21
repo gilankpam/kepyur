@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Spectrum scales to the strongest signal** (scan screen, phone and Quest): a transmitter close by is no longer cut
+  off flat at 45 dB; the chart grows in 15 dB steps to fit its peak. Weak bands keep the 45 dB scale.
 - **Colour filter always on** (the setting is gone, phone, Quest and web): analog pictures always get the fewer
   rainbow fringes on fine detail and OSD text. It costs some decode CPU; a saved "off" no longer applies.
 - **Scan screen** (phone and Quest, the Channels screen is now a scan screen): a live spectrum of the band on the left, the

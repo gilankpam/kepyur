@@ -72,4 +72,14 @@ class SpectrumTest {
         assertEquals("L1", axisChannels(true, all).first().name)
         assertEquals(8, axisChannels(false, all).size)
     }
+
+    @Test fun top_follows_the_peak_in_15_db_steps_never_under_45() {
+        fun top(vararg db: Float) = spectrumTop(Spectrum(5630.0, 1.0, 0.0, db), spectrumAxis(false))
+        assertEquals(45f, top(), 0f)                            // nothing seen
+        assertEquals(45f, top(10f, Float.NaN, 30f), 0f)          // weak: the fixed 45 dB, noise not blown up
+        assertEquals(60f, top(10f, 46f), 0f)
+        assertEquals(60f, top(60f), 0f)
+        assertEquals(75f, top(61f), 0f)
+        assertEquals(45f, spectrumTop(Spectrum(5000.0, 1.0, 0.0, floatArrayOf(80f)), spectrumAxis(false)), 0f)   // off the axis: not drawn, not counted
+    }
 }

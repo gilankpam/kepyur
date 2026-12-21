@@ -40,3 +40,11 @@ fun peakLabels(pilots: List<Pilot>, s: Spectrum, axis: ClosedFloatingPointRange<
 
 fun axisChannels(lowBand: Boolean, channels: List<Channel>): List<Channel> =
     (if (lowBand) channels.filter { it.name.startsWith("L") } else emptyList()) + channels.filter { it.name.startsWith("R") }
+
+/** The chart's top, dB over the floor: the highest bin on the axis rounded up to the next 15 dB, never under 45 (a weak
+ *  band keeps the fixed scale, its noise not blown up). */
+fun spectrumTop(s: Spectrum?, axis: ClosedFloatingPointRange<Double>): Float {
+    var pk = 0f
+    if (s != null) for (i in s.db.indices) if (s.mhzAt(i) in axis && s.db[i] > pk) pk = s.db[i]   // NaN compares false
+    return maxOf(45f, kotlin.math.ceil(pk / 15f) * 15f)
+}

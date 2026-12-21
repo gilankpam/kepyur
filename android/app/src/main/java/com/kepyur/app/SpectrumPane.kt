@@ -16,8 +16,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.abs
 
-private const val TOP_DB = 45f   // the chart's fixed scale, dB over the floor; higher is clipped
 private const val DB_STEP = 15f  // a grid line every 15 dB
+private val DB_MARKS = Array(20) { "${(DB_STEP * it).toInt()}" }   // labels up to 285 dB, built once
 
 /** The scan screen's left area: the band picture of the looping scan (Native.spectrum), the sweep line,
  *  the channels under it, and a label per listed pilot that picks it. */
@@ -135,7 +135,7 @@ class SpectrumPane(ctx: Context, private val onPick: (Pilot) -> Unit, private va
             typeface = Fonts.mono(ctx, 600); textSize = sp(10f); color = K.TEXT2; textAlign = Paint.Align.CENTER
         }
         private val dbText = Paint(axisText).apply { textAlign = Paint.Align.RIGHT }
-        private val dbMarks = Array(3) { "${(DB_STEP * (it + 1)).toInt()}" }
+        private var top = 45f   // spectrumTop of the picture shown
         private val ascent = -axisText.fontMetrics.ascent
 
         fun channels(chs: List<Channel>) {
@@ -145,12 +145,12 @@ class SpectrumPane(ctx: Context, private val onPick: (Pilot) -> Unit, private va
         }
 
         fun set(s: Spectrum?, axis: ClosedFloatingPointRange<Double>) {
-            this.s = s; lo = axis.start; hi = axis.endInclusive
+            this.s = s; lo = axis.start; hi = axis.endInclusive; top = spectrumTop(s, axis)
             build(); invalidate()
         }
 
         fun xOf(mhz: Double) = (l + (mhz - lo) / (hi - lo) * (r - l)).toFloat()
-        fun yOf(db: Float) = b - db.coerceIn(0f, TOP_DB) / TOP_DB * (b - t)
+        fun yOf(db: Float) = b - db.coerceIn(0f, top) / top * (b - t)
 
         override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
             l = dp(12f + 40f); t = dp(8f + 44f + 30f); r = w - dp(16f); b = h - dp(6f + 18f + 22f)
@@ -186,9 +186,9 @@ class SpectrumPane(ctx: Context, private val onPick: (Pilot) -> Unit, private va
             if (r <= l || b <= t) return
             stroke.pathEffect = null; stroke.strokeWidth = dp(1f)
             stroke.color = K.ROW_LINE
-            for (k in dbMarks.indices) {   // grid at 15, 30, 45 dB over the floor, each labelled in the left margin
-                val y = yOf(DB_STEP * (k + 1)); c.drawLine(l, y, r, y, stroke)
-                c.drawText(dbMarks[k], l - dp(6f), y + ascent / 2f, dbText)
+            for (k in 1..minOf((top / DB_STEP).toInt(), DB_MARKS.size - 1)) {   // grid every 15 dB over the floor up to the top, each labelled in the left margin
+                val y = yOf(DB_STEP * k); c.drawLine(l, y, r, y, stroke)
+                c.drawText(DB_MARKS[k], l - dp(6f), y + ascent / 2f, dbText)
             }
             c.drawText("dB", l - dp(40f), t - dp(10f), axisText)
             stroke.color = K.LINE; c.drawLine(l, b, r, b, stroke)
