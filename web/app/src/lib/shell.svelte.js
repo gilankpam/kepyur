@@ -1,0 +1,147 @@
+// The page's windows (1 to MAX_WINDOWS, one adapter each, each its own worker + createApp): opened one at a time,
+// every stream narrow (10 MS/s) with 2+ open, the Scan dialog's window and its fill, the last session.
+import { createApp, ours } from './app.svelte.js';
+import { AppState } from './signal.js';
+import { MAX_WINDOWS, fillAssignments } from './windows.js';
+
+/** makeRadio: () => ({radio, terminate}), one per window */
+export function createShell({ usb, prefs, makeRadio, now }) {
+  const terminates = new Map(); // id -> its worker's terminate
+  const savedHz = new Map(); // id -> watched hz at its last status: a change saves the session
+  const identifyTimers = new Map();
+  let nextId = 1;
+  let chain = Promise.resolve(); // addWindow: one open at a time (claims are tried in turn)
+  let scanHz = null; // what the scanning window watched when Scan opened (it goes back to it): never handed out
+  let filled = new Map(); // id -> hz this scan handed out, until that window's status shows it
+
+  const shell = $state({
+    windows: [], // {id, app, identify}, grid order: window number = index + 1
+    paired: 0,
+    focusId: null, scanId: null,
+    get free() { return Math.max(0, shell.paired - shell.windows.length); },
+    addWindow, closeWindow, applyNarrow, openScan, closeScan, identify, start, saveSession,
+  });
+
+  const byId = (id) => shell.windows.find((w) => w.id === id);
+  const refresh = () => usb.getDevices().then((d) => void (shell.paired = d.filter(ours).length), () => {});
+  usb.addEventListener('connect', refresh);
+  usb.addEventListener('disconnect', refresh);
+  refresh();
+
+  /** The new window, or null (no free adapter, it failed, or MAX_WINDOWS open). */
+  function addWindow(fromClick) {
+    const p = chain.then(() => open(fromClick));
+    chain = p.catch(() => {}); // a rejected add does not stop the next
+    return p;
+  }
+
+  async function open(fromClick) {
+    if (shell.windows.length >= MAX_WINDOWS) return null;
+    const { radio, terminate } = makeRadio();
+    const app = createApp({ radio, usb, prefs, now, multi: true });
+    app.narrow = shell.windows.length + 1 >= 2;
+    const id = nextId++;
+    radio.on('status', () => statusOf(id)); // after the app's own: its status is parsed by now
+    const ok = await app.connect(fromClick).catch(() => false);
+    await refresh(); // the chooser may have paired one more
+    if (!ok) {
+      terminate();
+      return null;
+    }
+    terminates.set(id, terminate);
+    shell.windows.push({ id, app, identify: false });
+    applyNarrow();
+    saveSession();
+    return byId(id);
+  }
+
+  async function closeWindow(id) {
+    const i = shell.windows.findIndex((w) => w.id === id);
+    if (i < 0) return;
+    const [w] = shell.windows.splice(i, 1);
+    if (shell.focusId === id) shell.focusId = null;
+    if (shell.scanId === id) shell.scanId = null; // the dialog closes with it: no endSurvey
+    savedHz.delete(id);
+    applyNarrow();
+    saveSession();
+    await w.app.close();
+    terminates.get(id)();
+    terminates.delete(id);
+  }
+
+  /** 2+ windows: every stream at 10 MS/s. One window's stuck or failing command never holds up the others. */
+  function applyNarrow() {
+    const on = shell.windows.length >= 2;
+    return Promise.allSettled(shell.windows.filter((w) => w.app.narrow !== on).map((w) => w.app.setNarrow(on)));
+  }
+
+  function openScan(id) {
+    const w = byId(id);
+    if (!w) return;
+    if (shell.scanId != null && shell.scanId !== id) closeScan(null);
+    shell.scanId = id;
+    scanHz = w.app.watched?.hz ?? null;
+    filled = new Map();
+    w.app.survey(prefs.lowBand)?.catch(() => {});
+  }
+
+  /** pickHz: the channel picked in the dialog, or null (back to what it watched, else idle) */
+  function closeScan(pickHz) {
+    const w = byId(shell.scanId);
+    shell.scanId = null;
+    w?.app.endSurvey(pickHz);
+  }
+
+  function statusOf(id) {
+    const w = byId(id);
+    if (!w) return; // still opening, or closed
+    const hz = w.app.watched?.hz ?? null;
+    if (hz !== savedHz.get(id)) {
+      savedHz.set(id, hz);
+      saveSession();
+    }
+    if (id !== shell.scanId) return;
+    if (w.app.state !== AppState.RUNNING) return void (shell.scanId = null); // unplugged or failed mid-scan
+    if (prefs.fillWindows) fill(w.app.status?.pilots ?? []);
+  }
+
+  // idle: running, nothing watched (or handed out), not scanning or testing
+  function fill(pilots) {
+    const others = shell.windows.filter((w) => w.id !== shell.scanId).map(({ id, app }) => {
+      const hz = app.watched?.hz ?? filled.get(id) ?? null;
+      return { id, hz, idle: hz == null && app.state === AppState.RUNNING && (app.status?.mode ?? 'idle') === 'idle' };
+    });
+    for (const a of fillAssignments(pilots, [{ id: shell.scanId, hz: scanHz, idle: false }, ...others])) {
+      filled.set(a.id, a.hz);
+      byId(a.id).app.pick({ hz: a.hz });
+    }
+  }
+
+  function identify(id) {
+    const w = byId(id);
+    if (!w) return;
+    w.identify = true;
+    clearTimeout(identifyTimers.get(id));
+    identifyTimers.set(id, setTimeout(() => (w.identify = false), 2000));
+  }
+
+  /** 'one': one window, not tuned; 'last': the last session's windows (as many as are paired), each on its channel. */
+  async function start() {
+    await refresh();
+    const session = prefs.startWindows === 'last' ? prefs.session.slice(0, shell.paired) : [];
+    if (!session.length) {
+      if (shell.paired) await addWindow(false);
+      return;
+    }
+    for (const hz of session) {
+      const w = await addWindow(false).catch(() => null);
+      if (w && Number.isFinite(hz)) w.app.pick({ hz }); // stored entries are not checked
+    }
+  }
+
+  function saveSession() {
+    prefs.session = shell.windows.map((w) => w.app.watched?.hz ?? null);
+  }
+
+  return shell;
+}

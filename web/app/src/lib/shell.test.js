@@ -1,0 +1,181 @@
+// The shell (createShell): the window list over a fakeWorker per window and fakeUsb(n).
+import { test, expect, vi } from 'vitest';
+import { createShell } from './shell.svelte.js';
+import { createRadio } from './radio.js';
+import { fakeWorker, fakeUsb } from './fakeworker.js';
+import { makePrefs } from './prefs.js';
+import { AppState } from './signal.js';
+
+const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
+const busy = { ok: false, text: 'claim failed (adapter busy?)' };
+
+// replies[i], silent[i]: the i-th worker's; order: every worker's commands as "i cmd"
+function setup({ devices = 2, replies = [], silent = [], throwAt = -1 } = {}) {
+  const usb = fakeUsb(devices);
+  const prefs = makePrefs(memory());
+  const workers = [], terminated = [], order = [];
+  const shell = createShell({ usb, prefs, now: () => 0, makeRadio: () => {
+    const i = workers.length;
+    if (i === throwAt) { workers.push(null); throw new Error('no worker'); }
+    const worker = fakeWorker({ replies: replies[i] ?? {}, silent: silent[i] ?? [] });
+    worker.onCmd = (line) => order.push(`${i} ${line}`);
+    workers.push(worker);
+    return { radio: createRadio(worker), terminate: () => terminated.push(i) };
+  } });
+  return { usb, prefs, shell, workers, terminated, order };
+}
+
+const watching = (mhz) => ({ ev: 'status', st: { mode: 'watch', watch_hz: mhz * 1e6, watch: { mhz, name: '', locked: true }, pilots: [] } });
+const scanning = (pilots, extra = {}) => ({ ev: 'status', st: { mode: 'scan', pilots, ...extra } });
+const R4 = { mhz: 5769, name: 'R4', bars: 4 }, R1 = { mhz: 5658, name: 'R1', bars: 3 }, F4 = { mhz: 5800, name: 'F4', bars: 2 };
+const watches = (w) => w.sent.filter((c) => c.startsWith('watch '));
+
+test('two_windows_go_narrow', async () => {
+  const s = setup();
+  await s.shell.addWindow(false);
+  await s.shell.addWindow(false);
+  expect(s.shell.windows.length).toBe(2);
+  expect(s.workers[0].sent).toContain('narrow 1');
+  expect(s.workers[1].sent).toContain('narrow 1');
+  expect(s.shell.windows.map((w) => w.app.narrow)).toEqual([true, true]);
+  expect([s.shell.paired, s.shell.free]).toEqual([2, 0]);
+});
+
+test('windows_open_one_at_a_time', async () => {
+  const s = setup();
+  const a = s.shell.addWindow(false), b = s.shell.addWindow(false);
+  await Promise.all([a, b]);
+  const firstOfSecond = s.order.findIndex((l) => l.startsWith('1 '));
+  expect(firstOfSecond).toBeGreaterThan(s.order.indexOf('0 open'));
+  expect(firstOfSecond).toBeGreaterThan(s.order.indexOf('0 channels')); // the first window was fully open
+});
+
+test('a_failed_add_does_not_break_the_chain', async () => {
+  const s = setup({ devices: 3, throwAt: 1 });
+  const [a, b, c] = await Promise.allSettled([s.shell.addWindow(false), s.shell.addWindow(false), s.shell.addWindow(false)]);
+  expect(a.value).not.toBe(null);
+  expect(b.status).toBe('rejected'); // the worker could not be made
+  expect(c.value).not.toBe(null);
+  expect(s.shell.windows.length).toBe(2);
+});
+
+test('a_stuck_window_does_not_hold_up_adding', async () => {
+  const stuck = [];
+  const s = setup({ devices: 3, silent: [stuck] });
+  await s.shell.addWindow(false);
+  stuck.push('narrow'); // window 1 opened, then never answers narrow again
+  await s.shell.addWindow(false);
+  expect(await s.shell.addWindow(false)).not.toBe(null);
+  expect(s.shell.windows.length).toBe(3);
+});
+
+test('back_to_one_window_restores_rate', async () => {
+  const s = setup();
+  const one = await s.shell.addWindow(false);
+  const two = await s.shell.addWindow(false);
+  s.workers[0].emit(watching(5769));
+  s.workers[0].sent.length = 0;
+  await s.shell.closeWindow(two.id);
+  await vi.waitFor(() => expect(s.workers[0].sent).toEqual(['narrow 0', 'watch 5769000000']));
+  expect(s.shell.windows.map((w) => w.id)).toEqual([one.id]);
+  expect(s.terminated).toEqual([1]);
+  expect(s.workers[1].sent.at(-1)).toBe('close');
+  expect(s.prefs.session).toEqual([5769e6]);
+});
+
+test('add_with_none_free_leaves_nothing', async () => {
+  const s = setup({ devices: 1, replies: [{}, { open: busy }] });
+  await s.shell.addWindow(false);
+  s.usb.requestDevice = async () => { throw Object.assign(new Error('none'), { name: 'NotFoundError' }); };
+  expect(await s.shell.addWindow(true)).toBe(null);
+  expect(s.shell.windows.length).toBe(1);
+  expect(s.terminated).toEqual([1]);
+  expect(s.shell.windows[0].app.narrow).toBe(false); // still one window: full rate
+});
+
+async function three() {
+  const s = setup({ devices: 3 });
+  for (let i = 0; i < 3; i++) await s.shell.addWindow(false);
+  s.workers[0].emit(watching(5769));
+  return s;
+}
+
+test('fill_gives_idle_windows_channels', async () => {
+  const s = await three();
+  const [w1] = s.shell.windows;
+  s.shell.openScan(w1.id);
+  expect(s.workers[0].sent.at(-1)).toBe('survey 0');
+  s.workers[0].emit(scanning([R4, R1, F4]));
+  expect(watches(s.workers[1])).toEqual(['watch 5658000000']);
+  expect(watches(s.workers[2])).toEqual(['watch 5800000000']);
+  s.workers[0].emit(scanning([R4, R1, F4])); // handed out already: not again
+  expect(watches(s.workers[1]).length + watches(s.workers[2]).length).toBe(2);
+  s.shell.closeScan(null);
+  expect(s.shell.scanId).toBe(null);
+  expect(s.workers[0].sent.at(-1)).toBe('watch 5769000000'); // back to its channel
+});
+
+test('fill_off_assigns_nothing', async () => {
+  const s = await three();
+  s.prefs.fillWindows = false;
+  s.shell.openScan(s.shell.windows[0].id);
+  s.workers[0].emit(scanning([R4, R1, F4]));
+  expect(watches(s.workers[1])).toEqual([]);
+  expect(watches(s.workers[2])).toEqual([]);
+});
+
+test('close_scanning_window_ends_scan', async () => {
+  const s = await three();
+  const w2 = s.shell.windows[1];
+  s.shell.openScan(w2.id);
+  expect(s.shell.scanId).toBe(w2.id);
+  await s.shell.closeWindow(w2.id);
+  expect(s.shell.scanId).toBe(null);
+  expect(s.workers[1].sent.at(-1)).toBe('close'); // no endSurvey
+  s.workers[1].emit(scanning([R1, F4]));
+  expect(watches(s.workers[2])).toEqual([]);
+});
+
+test('unplug_while_scanning_closes_scan', async () => {
+  const s = setup();
+  await s.shell.addWindow(false);
+  await s.shell.addWindow(false);
+  s.shell.openScan(s.shell.windows[0].id);
+  s.workers[0].emit(scanning([], { rx_state: 'lost' }));
+  expect(s.shell.scanId).toBe(null);
+  expect(s.shell.windows[0].app.state).toBe(AppState.NO_ADAPTER);
+  expect(s.shell.windows[1].app.state).toBe(AppState.RUNNING);
+  expect(s.shell.windows.length).toBe(2); // the window stays, showing the unplug
+});
+
+test('last_session_with_fewer_adapters', async () => {
+  const s = setup({ devices: 2 });
+  s.prefs.session = [5658e6, null, 5769e6];
+  s.prefs.startWindows = 'last';
+  await s.shell.start();
+  expect(s.shell.windows.length).toBe(2);
+  expect(s.workers[0].sent).toContain('watch 5658000000');
+  expect(watches(s.workers[1])).toEqual([]);
+});
+
+test('start_one_does_not_tune', async () => {
+  const s = setup({ devices: 2 });
+  s.prefs.remember({ hz: 5769e6 });
+  await s.shell.start();
+  expect(s.shell.windows.length).toBe(1);
+  expect(watches(s.workers[0])).toEqual([]);
+});
+
+test('identify_lasts_two_seconds', async () => {
+  vi.useFakeTimers();
+  try {
+    const s = setup({ devices: 1 });
+    const w = await s.shell.addWindow(false);
+    s.shell.identify(w.id);
+    expect(s.shell.windows[0].identify).toBe(true);
+    vi.advanceTimersByTime(2000);
+    expect(s.shell.windows[0].identify).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
