@@ -1,5 +1,5 @@
 <script>
-  // One window: Tune (with the channel), Scan, Stats, Settings, then Add window with its "N of M free" dots, in the
+  // One window: Tune (with the channel), Scan, Stats, Settings, then Add window, in the
   // letterbox opposite the readout. Hidden on idle; a mouse move or a tap brings it back (Shell).
   import Icon from './widgets/Icon.svelte';
   import { controlsSide, Side } from './lib/readout.js';
@@ -8,8 +8,6 @@
 
   const side = $derived(controlsSide(app.placement));
   const channel = $derived(app.watched ? channelLabel(nearestChannel(app.channels, app.watched.hz / 1e6)?.name ?? '', app.watched.hz / 1e6) : '');
-  const used = $derived(shell.windows.length);
-  const paired = $derived(Math.max(shell.paired, used));
 </script>
 
 <div class="col" class:up={!idle} class:left={side === Side.LEFT} inert={idle} aria-hidden={idle}>
@@ -24,10 +22,7 @@
   <div class="rule"></div>
   <!-- none free: the chooser is the only way (an adapter not yet paired), so it still opens it -->
   <button class="item add" class:none={shell.free === 0} onclick={onadd}>
-    <Icon name="add_window" />
-    <span class="two"><span class="word">Add window</span>
-      <span class="free"><span class="dots" aria-hidden="true">{#each { length: paired } as _, i}<span class="dot" class:on={i < used}></span>{/each}</span>{shell.free} of {paired} free</span>
-    </span>
+    <Icon name="add_window" /><span class="word">Add window</span>
   </button>
 </div>
 
@@ -50,8 +45,4 @@
   .add .word { color: var(--accent); }
   .add.none { background: var(--raised); border-color: var(--button-line); color: var(--text3); }
   .add.none .word { color: var(--text2); }
-  .free { display: flex; align-items: center; gap: 6px; margin-top: 3px; font: 500 12px var(--sans); color: var(--text2); }
-  .dots { display: flex; gap: 3px; }
-  .dot { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--text3); }
-  .dot.on { background: var(--accent); border-color: var(--accent); }
 </style>

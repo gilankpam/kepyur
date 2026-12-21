@@ -12,6 +12,9 @@ export const ADAPTERS = [0x0115, 0x012d, 0x0138].map((productId) => ({ vendorId:
   .concat({ vendorId: 0x0bda, productId: 0xb812 });
 export const ours = (d) => ADAPTERS.some((a) => a.vendorId === d.vendorId && a.productId === d.productId);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// another window holds this adapter: Linux fails the claim; on Windows Chrome refuses even a descriptor read while
+// another context has it claimed, so libusb's WebUSB backend skips it and the open reports "adapter not found"
+const BUSY = /claim|busy|adapter not found/i;
 const LOG_LINES = 2000; // 10 minutes of a watch is ~150 lines; Report a problem cuts by time and size (report.js)
 
 // One window (the shell's): it claims the first free paired adapter; an unplug shows as the radio's rx_state 'lost'
@@ -162,7 +165,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
         }
         op = await cmd('open');
         if (stale()) return;
-        if (op.ok || !/claim|busy/i.test(op.text)) break;
+        if (op.ok || !BUSY.test(op.text)) break;
         if (i === n - 1 && fromClick && !asked) { // every one busy: the chooser, for an adapter not yet paired
           asked = true;
           try {
@@ -176,7 +179,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
           n = (await paired()).length;
         }
       }
-      if (!op.ok && /claim|busy/i.test(op.text)) {
+      if (!op.ok && BUSY.test(op.text)) {
         addLog('no free adapter');
         setState(AppState.NO_ADAPTER);
         app.errorDetail = 'No free adapter';

@@ -195,6 +195,27 @@ test('multi_connect_skips_a_busy_adapter', async () => {
   expect(s.app.state).toBe(AppState.RUNNING);
 });
 
+// Windows: Chrome refuses a descriptor read on an adapter another window claimed, so libusb skips it and usb3 / open
+// find nothing; that one is busy too, not a failed start
+const hidden = { ok: false, text: 'adapter not found' };
+
+test('multi_connect_skips_an_adapter_windows_hides', async () => {
+  const s = setupMulti({ devices: 2, replies: { usb3: ['NotFound', 'not_needed'], open: [hidden, 'USB 3'] } });
+  expect(await s.app.connect(false)).toBe(true);
+  expect(s.worker.only).toEqual([0, 1]);
+  expect(s.app.state).toBe(AppState.RUNNING);
+});
+
+test('multi_one_adapter_windows_hides_opens_the_chooser', async () => {
+  const s = setupMulti({ devices: 1, replies: { usb3: 'NotFound', open: hidden } });
+  let asked = 0;
+  s.usb.requestDevice = async () => { asked++; throw Object.assign(new Error('none'), { name: 'NotFoundError' }); };
+  expect(await s.app.connect(true)).toBe(false);
+  expect(asked).toBe(1);
+  expect(s.app.state).toBe(AppState.NO_ADAPTER);
+  expect(s.app.errorDetail).toBe('No free adapter');
+});
+
 test('multi_connect_all_busy_is_no_free_adapter', async () => {
   const s = setupMulti({ devices: 2, replies: { open: busy } });
   expect(await s.app.connect(false)).toBe(false);
