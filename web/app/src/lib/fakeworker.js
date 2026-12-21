@@ -8,15 +8,19 @@ const CHANNELS = JSON.stringify(
 
 /** replies: op -> text | {ok, text} | (line) => {ok, text} | an array of those, used in turn. silent: ops never answered. */
 export function fakeWorker({ replies = {}, silent = [] } = {}) {
-  const defaults = { usb3: 'NotNeeded', open: 'USB 3', channels: CHANNELS };
+  const defaults = { usb3: 'NotNeeded', open: 'USB 3', channels: CHANNELS,
+    narrow: (l) => (l.endsWith('1') ? 'on' : 'off'), survey: 'surveying',
+    spectrum: '{"first_mhz":5630.0,"bin_mhz":0.5,"at_mhz":0.0,"db":[]}' };
   const used = {};
   const w = {
     sent: [],
+    only: [],
     onmessage: null,
     emit(ev) {
       w.onmessage?.({ data: { t: 'ev', json: ev } });
     },
     postMessage(m) {
+      if (m.t === 'only') w.only.push(m.index);
       if (m.t !== 'cmd') return;
       w.sent.push(m.text);
       const op = m.text.split(' ')[0];

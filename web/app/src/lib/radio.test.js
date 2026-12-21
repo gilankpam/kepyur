@@ -230,3 +230,12 @@ test('unplug_during_open_then_success_does_not_run', async () => {
   expect(s.app.state).toBe(AppState.NO_ADAPTER);
   expect(s.worker.sent).not.toContain('channels');
 });
+
+test('fake_worker_answers_new_commands', async () => {
+  const w = fakeWorker();
+  const radio = createRadio(w);
+  expect(await radio.cmd('narrow 1')).toMatchObject({ ok: true, text: 'on' });
+  expect(JSON.parse((await radio.cmd('spectrum 5630000000 5955000000')).text).bin_mhz).toBe(0.5);
+  w.postMessage({ t: 'only', index: 1 });
+  expect(w.only).toEqual([1]);
+});

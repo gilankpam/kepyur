@@ -1,9 +1,20 @@
 // Hosts kepyur.wasm (web/kepyur_web.cpp). Its main thread serves libusb's proxied WebUSB calls and the stream's
 // bulk-IN reads; it never blocks.
-// Page -> worker: {t:'cmd', text}, {t:'canvas', canvas} (the video's OffscreenCanvas, once: frames are drawn here).
+// Page -> worker: {t:'cmd', text}, {t:'only', index} (libusb sees only the index-th paired adapter; null = all),
+// {t:'canvas', canvas} (the video's OffscreenCanvas, once: frames are drawn here).
 // Worker -> page: {t:'ready'}, {t:'fatal', msg}, {t:'ev', json}, {t:'painted', n, ms} (each second), {t:'log', text}.
 import createKepyur from './kepyur.js';
-import { wsdrBulkIn } from './wsdr_bulkin.js';
+import { ADAPTERS, wsdrBulkIn } from './wsdr_bulkin.js';
+
+// {t:'only'} sets this; libusb's device lists (usb3, open) go through the wrapper.
+let only = null;
+const allDevices = navigator.usb.getDevices.bind(navigator.usb);
+navigator.usb.getDevices = async () => {
+  const all = await allDevices();
+  if (only === null) return all;
+  const mine = all.filter((d) => ADAPTERS.some(([v, p]) => d.vendorId === v && d.productId === p));
+  return mine[only] ? [mine[only]] : [];
+};
 
 const queue = [];
 let mod = null;
@@ -12,6 +23,8 @@ const handle = (m) => {
     const p = mod.stringToNewUTF8(m.text);
     mod._kp_cmd(p);
     mod._free(p);
+  } else if (m.t === 'only') {
+    only = m.index;
   } else if (m.t === 'canvas') {
     video.canvas = m.canvas;
     video.ctx = m.canvas.getContext('2d', { alpha: false, desynchronized: true });
