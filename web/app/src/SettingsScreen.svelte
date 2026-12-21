@@ -52,7 +52,7 @@
         <div class="col"><div class="head"><b>Analog rate</b><span class="tag"><Icon name="chip" size={12} />More CPU</span></div>
           <p>Analog only. How much the adapter sends over USB, MS/s. 10 halves 20's load; 40 doubles it and keeps the adapter's blind spot out of the picture, with more CPU. Auto starts at 40 and steps down while the link drops data, until the adapter is plugged in again.</p>
           {#if rateNow}<p class="now">{rateNow}</p>{/if}</div>
-        <div class="w240"><Segmented options={['10', '20', '40', 'Auto']} selected={Math.max(rates.indexOf(app.settings.analogRate), 1)}
+        <div class="w240"><Segmented options={['10', '20', '40', 'Auto']} selected={rates.indexOf(app.settings.analogRate)}
           label="Analog rate" onselect={(i) => app.setPref('analogRate', rates[i])} /></div>
       </div>
       <p class="sub foot">If the readout shows dropped frames, turn these off first.</p>

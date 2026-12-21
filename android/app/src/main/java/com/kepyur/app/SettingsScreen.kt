@@ -156,7 +156,7 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
         rowLine(row("Diversity", cpu(), "Combine adds both antennas (A and B) together: the steadiest picture through fades, more CPU. Best receives on the better one alone: less CPU.", null)
             .apply { addView(seg, LayoutParams(d(200f), -2).apply { marginStart = d(16f) }) })
         val rates = listOf("10", "20", "40", "auto")
-        val rateSeg = Segmented(context, listOf("10", "20", "40", "Auto"), rates.indexOf(prefs.analogRate).coerceAtLeast(1), 42f) {
+        val rateSeg = Segmented(context, listOf("10", "20", "40", "Auto"), rates.indexOf(prefs.analogRate), 42f) {
             prefs.analogRate = rates[it]; onChanged("analog_rate")
         }
         rowLine(row("Analog rate", cpu(), "Analog only. How much the adapter sends over USB, MS/s. 10 halves 20's load; 40 doubles it and keeps the adapter's blind spot out of the picture, with more CPU. Auto starts at 40 and steps down while the link drops data, until the adapter is plugged in again.",
