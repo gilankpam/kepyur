@@ -63,3 +63,5 @@ jobs:
           branch: gh-pages
           folder: build/web/site
           clean-exclude: preview
+          # rebase onto a preview pushed meanwhile (preview.yml) instead of force-pushing over it
+          force: false
