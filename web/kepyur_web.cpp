@@ -16,7 +16,7 @@
 //   diversity 0|1|2            one / combine / best, from the next watch
 //   stabilize 0|1              the picture steadied (Settings' Stabilize), from the next field
 //   watchrate 1|2|3|-1         analog watch at 40 / 20 / 10 MS/s or Auto, from the next watch (Settings' Analog rate)
-//   narrow 0|1                 every stream at 10 MS/s, from the next watch or scan
+//   narrow 0|1                 every stream at 10 MS/s, from the next open, watch or scan; an idle stream at once
 //   survey 0|1                 loop the scan as the band picture (1 = the low band too)
 //   spectrum LO_HZ HI_HZ       text = the band picture's JSON (as Native.spectrum)
 //   test RATE_SEL SECS         stream test (?debug)

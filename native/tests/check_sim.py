@@ -77,6 +77,10 @@ def analog(sim):
     check(any(abs(q['mhz'] - 5769) < 3 and q['name'] == 'R4' for q in st.get('pilots', [])),
           'narrow survey: R4 listed (as R4, not B3, which shares its step)', st)
     band_peak('narrow survey')
+    # an idle stream follows too: opened at 40 MS/s, idle, then narrow (a second window opens) -> 10 MS/s
+    st, _ = run(sim, ['--idle', '--narrow-at', '2'], 5, **env)
+    fs = [s['fs'] for s in LINES]
+    check(st['mode'] == 'idle' and fs[0] == 40e6 and fs[-1] == 10e6, 'narrow on an idle stream: %s MS/s' % [f / 1e6 for f in fs], st)
     st, _ = run(sim, ['--watch', '5769', '--narrow', '--rate', '40'], 8, **env)
     check(st['watch']['locked'] and abs(st.get('watch_msps', 0) - 10) < 0.1,
           'narrow watch: locked at 10 MS/s despite --rate 40', st)

@@ -326,6 +326,12 @@ void Radio::idle() {
   _mode_epoch++;
 }
 
+void Radio::set_narrow(bool on) {
+  std::lock_guard<std::mutex> l(_m);
+  _narrow = on;
+  if (on && _mode == Mode::Idle) _mode_epoch++;  // the DSP loop's fresh Idle retunes the stream to 10 MS/s
+}
+
 void Radio::stop_scan() {
   std::lock_guard<std::mutex> l(_m);
   if (_mode != Mode::Scan) return;
@@ -488,6 +494,14 @@ void Radio::dsp_loop() {
         _test_fs = wsdr::Receiver::rate_of(rate);
         KP_LOGI("radio: stream test at %.1f MS/s", _test_fs / 1e6);
         tune(5769e6, rate);
+      } else if (mode == Mode::Idle && _narrow) {  // (never on Android: idle stays at the rate it was left at)
+        double hz;
+        int rate;
+        {
+          std::lock_guard<std::mutex> l(_m);
+          hz = _req_hz, rate = _req_rate;
+        }
+        if (rate != 3) tune(hz, 3);
       }
     }
     switch (mode) {

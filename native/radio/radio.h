@@ -78,8 +78,9 @@ public:
   void set_watch_rate(int rate_sel);
   // Web multi-window: while on, every stream is 10 MS/s (rate_sel 3): open, idle, every watch whatever set_watch_rate
   // says, and the scan, which steps through narrow_scan_plan of the standard channels (main band, then the low band as
-  // now) instead of 40 MHz spans. From the next open, watch or scan pass. Off (the default): as before.
-  void set_narrow(bool on) { _narrow = on; }
+  // now) instead of 40 MHz spans. From the next open, watch or scan pass; an idle stream retunes at once. Off (the
+  // default): as before.
+  void set_narrow(bool on);
   // Gain from the next tune on. >= kGainAuto (the default): one of three rungs, 30 dB for a weak signal, 15 or 0 for
   // one that would reach the receiver's ceiling (analog_gain.h AnalogGain, fpvDROID's; a scan and the stream test at
   // kGainScan); the chip's AGC steps upset the picture. 0 .. 49: fixed, dB. < 0: the chip's AGC (debug).

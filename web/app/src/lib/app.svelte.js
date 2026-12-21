@@ -131,6 +131,8 @@ export function createApp({ radio, usb, prefs, now = () => performance.now(), mu
       setState(AppState.OPENING);
       await radio.ready();
       if (stale()) return;
+      await cmd(`narrow ${app.narrow ? 1 : 0}`); // before open: the radio opens (and idles) at 10 MS/s when narrow
+      if (stale()) return;
       // multi: two adapters look alike (same serial, no bus/port), so each paired one in turn, shown alone to libusb;
       // one another window holds fails its claim. Else libusb sees them all: one candidate.
       let n = multi ? (await paired()).length : 1, switches = 0, asked = false, op;
@@ -191,7 +193,6 @@ export function createApp({ radio, usb, prefs, now = () => performance.now(), mu
       }
       await cmd(`diversity ${prefs.diversity === 'best' ? DIV_BEST : DIV_COMBINE}`);
       await cmd(`stabilize ${prefs.stabilize ? 1 : 0}`);
-      await cmd(`narrow ${app.narrow ? 1 : 0}`);
       await cmd(`watchrate ${rateSel(prefs.analogRate)}`);
       if (stale()) return;
       const ch = await cmd('channels');
@@ -315,7 +316,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now(), mu
     if (app.status?.watch && app.state === AppState.RUNNING) await watch(watchingHz);
   }
 
-  // 2+ windows: every stream at 10 MS/s; the rate takes effect on a watch
+  // 2+ windows: every stream at 10 MS/s; the radio retunes an idle stream itself, a watch is watched again
   async function setNarrow(on) {
     app.narrow = on;
     await cmd(`narrow ${on ? 1 : 0}`);

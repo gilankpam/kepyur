@@ -320,13 +320,27 @@ test('set_narrow_rewatches', async () => {
   expect(s.prefs.analogRate).toBe(makePrefs(memory()).analogRate); // the stored rate is never changed by narrow
 });
 
-test('connect_sends_narrow_before_watchrate', async () => {
-  const s = setup();
+// the radio opens at the rate narrow says: a window added as the second streams at 10 MS/s from its open
+test('connect_sends_narrow_before_open', async () => {
+  const s = setupMulti();
   s.app.narrow = true;
   await s.app.connect(false);
   const at = (c) => s.worker.sent.findIndex((x) => x.startsWith(c));
   expect(at('narrow 1')).toBeGreaterThanOrEqual(0);
-  expect(at('narrow 1')).toBeLessThan(at('watchrate'));
+  expect(at('narrow 1')).toBeLessThan(at('usb3'));
+  expect(at('narrow 1')).toBeLessThan(at('open'));
+  expect(s.worker.sent.filter((c) => c.startsWith('narrow'))).toEqual(['narrow 1']);
+});
+
+// an idle window: the radio retunes its idle stream itself on narrow (Radio::set_narrow); no idle or watch from here,
+// which could undo a pick whose status has not come yet
+test('set_narrow_on_an_idle_window_sends_only_narrow', async () => {
+  const s = setupMulti();
+  await s.app.connect(false);
+  s.worker.emit({ ev: 'status', st: { mode: 'idle', pilots: [] } });
+  s.worker.sent.length = 0;
+  await s.app.setNarrow(true);
+  expect(s.worker.sent).toEqual(['narrow 1']);
 });
 
 test('survey_then_close_resumes', async () => {
