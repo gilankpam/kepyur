@@ -4,11 +4,13 @@
 // 2. Offline: install caches the whole site (precache.json, written by scripts/build-web.sh) under a cache named
 //    by the build; the site's files are served from it first. A new deploy installs beside the old one and takes
 //    over on a later load (sw-register.js); old caches go once no other window may still run an old build.
-import { cacheName, shouldCache, cachesToDelete } from './swcache.js';
+//    Caches are named by the worker's scope too, so the main site and each PR preview keep their own.
+import { cacheName, shouldCache, cachesToDelete, inPreview } from './swcache.js';
 
 // scripts/build-web.sh writes the build's commit here: the cache's name, known offline, and a new sw.js per deploy
 const BUILD = '__KEPYUR_BUILD__';
-const CACHE = cacheName(BUILD);
+const SCOPE = self.registration.scope;
+const CACHE = cacheName(BUILD, SCOPE);
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
@@ -23,7 +25,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     await self.clients.claim();
     const windows = (await self.clients.matchAll({ type: 'window' })).length;
-    for (const k of cachesToDelete(await caches.keys(), CACHE, windows)) await caches.delete(k);
+    for (const k of cachesToDelete(await caches.keys(), CACHE, windows, SCOPE)) await caches.delete(k);
   })());
 });
 
@@ -43,6 +45,7 @@ function isolated(response) {
 self.addEventListener('fetch', (event) => {
   const r = event.request;
   if (r.cache === 'only-if-cached' && r.mode !== 'same-origin') return;
+  if (inPreview(r.url, SCOPE)) return; // the network answers; the preview registers its own worker
   event.respondWith((async () => {
     if (shouldCache(r, self.location.origin)) {
       const cache = await caches.open(CACHE);
