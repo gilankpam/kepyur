@@ -384,11 +384,20 @@ test('spectrum_and_close', async () => {
 });
 
 test('multi_all_busy_chooser_adds_one', async () => {
-  const s = setupMulti({ replies: { open: [busy, 'USB 3'] } });
+  const s = setupMulti({ replies: { open: [busy, busy, 'USB 3'] } });
   const t4u = (await s.usb.getDevices())[0];
   let list = [t4u];
   s.usb.getDevices = async () => list;
   s.usb.requestDevice = async () => (list = [t4u, { ...t4u }])[1]; // the user pairs a second adapter
   expect(await s.app.connect(true)).toBe(true);
-  expect(s.worker.only).toEqual([0, 1]);
+  expect(s.worker.only).toEqual([0, 0, 1]); // paired one more: the list's order may differ, so from the first again
+});
+
+// the claim loop outlasts the click's activation: the chooser then refuses, as if closed
+test('multi_all_busy_chooser_refused_is_no_free_adapter', async () => {
+  const s = setupMulti({ replies: { open: busy } });
+  s.usb.requestDevice = async () => { throw Object.assign(new Error('needs a user gesture'), { name: 'SecurityError' }); };
+  expect(await s.app.connect(true)).toBe(false);
+  expect(s.app.state).toBe(AppState.NO_ADAPTER);
+  expect(s.app.errorDetail).toBe('No free adapter');
 });

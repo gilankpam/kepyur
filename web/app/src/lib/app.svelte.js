@@ -138,7 +138,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now(), mu
       let n = multi ? (await paired()).length : 1, switches = 0, asked = false, op;
       for (let i = 0; i < n; i++) {
         if (multi) radio.post({ t: 'only', index: i });
-        if (switches < n) { // at most one switch per adapter: one on a USB 2 port comes back at USB 2 each time
+        if (switches < n) { // at most n switches per connect: one on a USB 2 port comes back at USB 2 each time
           switching = true;
           const sw = await cmd('usb3');
           if (stale()) return (switching = false);
@@ -168,8 +168,10 @@ export function createApp({ radio, usb, prefs, now = () => performance.now(), mu
           asked = true;
           try {
             await usb.requestDevice({ filters: ADAPTERS });
+            i = -1; // paired one more: the list's order may have changed, so from the first again (as after a switch)
           } catch (e) {
-            if (e.name !== 'NotFoundError') throw e; // NotFoundError: the chooser was closed
+            // NotFoundError: the chooser was closed; SecurityError: the claims outlasted the click's activation
+            if (e.name !== 'NotFoundError' && e.name !== 'SecurityError') throw e;
           }
           if (stale()) return;
           n = (await paired()).length;

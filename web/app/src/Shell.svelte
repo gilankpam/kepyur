@@ -51,7 +51,8 @@
   async function add() {
     if (await shell.addWindow(true).catch(() => null)) return;
     const a = shell.lastAdd;
-    say(a?.state === AppState.ERROR ? a.errorTitle : a?.state === AppState.USB2 ? 'USB 2 · move it to a USB 3 port for video' : 'No free adapter');
+    // an error body that repeats its title says it all ("did not come back after switching to USB 3. Unplug it ...")
+    say(a?.state === AppState.ERROR ? (a.errorBody.startsWith(a.errorTitle) ? a.errorBody : a.errorTitle) :a?.state === AppState.USB2 ? 'USB 2 · move it to a USB 3 port for video' : 'No free adapter');
   }
 
   const openTune = (id) => (tuneId = id);
