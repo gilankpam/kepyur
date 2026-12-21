@@ -290,7 +290,8 @@ void Radio::place_narrow(double hz) {
     }
     if (!why && !_placed_lock) {
       const DecoderStats &st = _vstats;
-      if (levels_trusted(st.acquiring, st.lock_recent, st.sync_snr)) {
+      // (only the current decoder's: the one before a move still publishes while its last blocks drain)
+      if (_vstats_fe.lock() == _fe && levels_trusted(st.acquiring, st.lock_recent, st.sync_snr)) {
         _placed_lock = true;
         const auto [a, b] = level_swing(st.tip, st.blank, st.sign, std::strcmp(st.std_name, "PAL") == 0);
         lo = hz + a * 1e6, hi = hz + b * 1e6, why = "the picture's levels";
@@ -357,6 +358,7 @@ void Radio::decode_analog_loop() {
       const auto s = cur->stats();
       std::lock_guard<std::mutex> l(_m);
       _vstats = s;
+      _vstats_fe = cur;
       for (int i = 0; i < 5; i++) _lat[i] = _lat_n ? static_cast<float>(_lat_sum[i] / _lat_n) : 0, _lat_sum[i] = 0;
       _lat_n = 0;
       _fps = static_cast<float>((s.frames - _frames_at_last) * 1000.0 / (t - _fps_t0_ms));

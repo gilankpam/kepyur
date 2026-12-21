@@ -330,6 +330,7 @@ private:
   std::vector<Hump> _humps;  // this step's candidates (from the first kPsdSpan of the capture)
   // video stats for status
   DecoderStats _vstats;
+  std::weak_ptr<FrontEnd> _vstats_fe;  // the decoder _vstats are from (a 10 MS/s move builds a new one)
   uint64_t _frames_at_last = 0;
   int64_t _fps_t0_ms = 0;
   float _fps = 0;
