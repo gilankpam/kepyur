@@ -74,6 +74,43 @@ static void a_step_in_the_line_timing() {
   CHECK(st.acquisitions == 1 && st.losses == 0);
 }
 
+// Each hsync's edge a sample or two early or late at random, the picture where it was (what noise does to the
+// edge): the picture's lines stay straight. A dark-to-bright edge 30 us into every line, found in each row of the
+// last picture to a fraction of a pixel, wanders 0.39 px rms (0.18 with every hsync on time: the rows' own
+// rounding); the line PLL taking 60 % of each hsync's error, as before tinkerglass's calmer loop, 0.53 px.
+static void hsyncs_off_by_a_sample_leave_the_lines_straight() {
+  Noise nz{12345};
+  constexpr double kEdgeUs = 30;
+  const Watched w = watched(video(0.4, on_the_grid, [&](Signal &s, int64_t, double start) {
+    s.put(start + 9.4 * kUs, start + kEdgeUs * kUs, 0.5f);
+    const int j = static_cast<int>(nz.uniform() * 5) - 2;  // -2 .. 2 samples
+    if (j < 0) s.put(start + j, start, kTip);
+    else s.put(start, start + j, kBlank);
+  }), PictureOpts{});
+  CHECK(w.st.acquisitions == 1 && w.st.losses == 0 && !w.pics.empty());
+  if (w.pics.empty()) return;
+  constexpr int kWidth = 720;
+  const PictureWindow &win = kNtsc.window;
+  const int x0 = static_cast<int>((kEdgeUs - 2 - win.start_us) / win.width_us * kWidth), x1 = x0 + 54;
+  std::vector<double> at;
+  for (int y = 100; y < 380; y++) {
+    const uint8_t *row = w.pics.back().px.data() + static_cast<size_t>(y) * kWidth * 4 + 1;  // green
+    const double mid = 0.5 * (row[4 * x0] + row[4 * x1]);
+    for (int x = x0; x < x1; x++)
+      if (row[4 * x] < mid && row[4 * (x + 1)] >= mid) {
+        at.push_back(x + (mid - row[4 * x]) / (row[4 * (x + 1)] - row[4 * x]));
+        break;
+      }
+  }
+  CHECK(at.size() > 250);
+  double m = 0, v = 0;
+  for (const double a : at) m += a / at.size();
+  for (const double a : at) v += (a - m) * (a - m) / at.size();
+  const bool ok = std::sqrt(v) < 0.46;
+  CHECK(ok);
+  if (shown(ok)) std::fprintf(stderr, "  the edge wanders %.2f px rms over %zu rows\n", std::sqrt(v), at.size());
+}
+
 // ---------------------------------------------------------------------------------------- strips
 
 // With strips on, the pictures are the same as without them, lines and times, and every field goes out in strips
@@ -828,6 +865,7 @@ int main() {
   a_dip_ahead_of_the_hsync();
   a_gap_in_the_hsync();
   a_step_in_the_line_timing();
+  hsyncs_off_by_a_sample_leave_the_lines_straight();
   strips_add_up_to_the_frames();
   frames_say_when_their_lines_were_taken();
   the_window_keeps_the_whole_picture();
