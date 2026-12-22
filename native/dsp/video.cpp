@@ -201,6 +201,7 @@ private:
   int miss_run = 0, stray_run = 0;
   double last_stray = -1;
   int calm_n = 0;  // hsyncs followed since the grid was last put on the signal (on_hsync's two speeds)
+  double last_err = 0;  // how far from where it was due the last hsync followed was (on_hsync: a signal that has moved)
   uint64_t rephases = 0;
   // fpvDROID: lock quality over a sliding window of lines (the spike counted since acquisition)
   static constexpr int kRecent = 1024;
@@ -705,7 +706,7 @@ private:
     }
     const LineHold::Verdict v = hold.line(s, {line_start, next, line_idx, line_in_field(), lines, broad, T, levels.sign,
                                               {levels.tip, levels.blank}, snr_now});
-    T = steady_T(v.T);
+    T = v.T;
     if (v.levels) levels.set(v.levels->tip, v.levels->blank);
     if (v.rephased) {  // the signal had moved, and the grid is on it again
       calm_n = 0;
@@ -739,44 +740,6 @@ private:
     return stray_run >= 2 && last_stray >= 0 && std::fabs(edge - last_stray - T) < 0.03 * T;
   }
 
-  // The line period, within 250 ppm of the standard's (tinkerglass: a lock taken in noise ran 0.15 % off, and the
-  // picture sheared and went dark with no clean hsync to undo it). Cameras run on crystals, a few ppm off; so does
-  // the adapter's clock.
-  double steady_T(double t) const {
-    const double nom = std_->T_us * 1e-6 * fs, e = nom * 250e-6;
-    return std::clamp(t, nom - e, nom + e);
-  }
-
-  // Where an hsync that the threshold found at `edge` began, by its own line's levels (tinkerglass's own_edge): the
-  // area between the front porch's level and the tip's over the samples around the edge, on the discriminator's
-  // output as it is (R with the comb filter, always on in the app: without it R holds the notch chain's luma, with
-  // a delay of its own, and the threshold's edge is taken as before), less what the sync path's low-pass delays its
-  // crossing by. The threshold's crossing moves with what is no timing: the picture's right edge, which the low-pass
-  // smears over the front porch, and the level, which sags and comes back within every field (an AC-coupled camera)
-  // while the threshold follows some lines late. kSyncLateUs: the raw edge's mean lead on the crossing, measured on
-  // clean recordings at 10, 20 and 40 MS/s (0.302-0.308 us; the decoder runs at 20 MS/s for all three). The edge
-  // where the levels make no sync of the usual depth, or which is far from the threshold's (a click), is the
-  // threshold's.
-  static constexpr double kSyncLateUs = 0.305, kEdgeNearUs = 0.4, kEdgePorchUs = 1.2, kEdgeTipUs = 2.1, kEdgeMostUs = 0.33;
-  double own_edge(double edge) const {
-    const double us = 1e-6 * fs;
-    const int near = static_cast<int>(std::lround(kEdgeNearUs * us));
-    const int before = static_cast<int>(std::lround(kEdgePorchUs * us)), after = static_cast<int>(std::lround(kEdgeTipUs * us));
-    const int64_t c = std::llround(edge - kSyncLateUs * us);
-    if (!R.has(c - before, c + after)) return edge;
-    float porch = 0, tip = 0, area = 0;
-    for (int i = -before; i < -near; i++) porch += R.luma[(c + i) & R.mask];
-    for (int i = near; i < after; i++) tip += R.luma[(c + i) & R.mask];
-    for (int i = -near; i < near; i++) area += R.luma[(c + i) & R.mask];
-    const float s = levels.sign, lo = s * tip / (after - near), h = s * porch / (before - near) - lo,
-                depth = levels.blank - levels.tip;
-    if (!(h > 0.5f * depth && h < 1.5f * depth)) return edge;
-    // the step from h to 0 over [c - near, c + near) leaves an area of h for every sample before it (sample i
-    // covers i - 1/2 .. i + 1/2)
-    const double at = (c - near) - 0.5 + (s * area - 2.0 * near * lo) / h + kSyncLateUs * us;
-    return std::fabs(at - edge) > kEdgeMostUs * us ? edge : at;
-  }
-
   // An hsync-width pulse has ended: it began at edge and was len samples long.
   void on_hsync(double edge, double len) {
     if (line_start < 0) {
@@ -795,9 +758,7 @@ private:
     // for the lines after it to pull back.)
     const double by_end = edge + len - hs_len;
     const bool odd = hs_len > 0 && std::fabs(len - hs_len) > 0.1e-6 * fs;
-    const double at = odd    ? (std::fabs(by_end - pred) < std::fabs(edge - pred) ? by_end : edge)
-                      : comb ? own_edge(edge)
-                             : edge;
+    const double at = odd && std::fabs(by_end - pred) < std::fabs(edge - pred) ? by_end : edge;
     // How far from where it was due a pulse may begin and still be the line's hsync: the line PLL's own window, or
     // less where the hold says so (LineHold::pulses).
     //  - Held by the fold, a pulse where the grid has the hsync counts as that line's, and steers nothing. One
@@ -824,8 +785,14 @@ private:
         // mostly noise (and the level's sag within a field): following 60 % of it, as before, put that sideways
         // into every line.
         const double err = at - pred, b = std::max(0.004 * 32 / (32 + calm_n), 0.004 / 16);
-        ns = pred + (calm_n < 64 ? 0.15 : 1.0 / 16) * err;
-        T = steady_T(T + b * err);
+        // ... but two hsyncs running off the same way by more than noise moves one (0.25 us) are the signal having
+        // moved (a gap in the stream inside the window), and that is followed at once, as it was: at a sixteenth a
+        // step of 4 us left more than a field out of place.
+        const double far = 0.25e-6 * fs;
+        const bool moved = std::fabs(err) > far && std::fabs(last_err) > far && err * last_err > 0;
+        last_err = err;
+        ns = pred + (moved ? 0.6 : calm_n < 64 ? 0.15 : 1.0 / 16) * err;
+        T += b * err;
         if (calm_n < 1 << 20) calm_n++;
       }
       miss_run = 0;

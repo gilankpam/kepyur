@@ -180,13 +180,20 @@ a flight, a PAL recording (the tests' PAL is synthetic).
 
 **The line PLL, after tinkerglass** (2026-12-22, ideas from [tinkerglass-mod-analog](https://github.com/tinkerglass-org/tinkerglass-mod-analog)'s
 `SYNC.md`; AGPL code, none of it copied): each hsync moves the line's start a sixteenth of its error (15 % for the first
-64 after the grid is put on the signal), where it moved 60 %; the line period stays within 250 ppm of the standard's;
-and with the comb filter an hsync's edge is timed from its own line's front porch and tip on the discriminator's output
-(the area between them), not where the 1 MHz sync path crosses the threshold (0.305 us behind it, at 10, 20 and 40
-MS/s alike: `video.cpp` `own_edge`). Lock counts unchanged on every recording; rows of a still picture off by more than a
-pixel sideways, before → after, `--cnr 4`: `r4-g15-10` 1.86 → 0.56 %, `r4-g15-20` 2.26 → 0.64 %, `r3-g15-40` 1.78 →
-0.23 %; strong takes 0.18 → 0.12 px rms. A held signal (`edge-gone`, `snow20`) comes out byte for byte the same: the
-hold steers the grid there. Test: `hsyncs_off_by_a_sample_leave_the_lines_straight`.
+64 after the grid is put on the signal), where it moved 60 %, and the line period a share that falls from 0.4 % to
+0.025 %. Two hsyncs running off the same way by more than 0.25 us are the signal having moved (a gap in the stream
+inside the window), and those are followed at 60 % as before: at a sixteenth a step of 4 us left more than a field out
+of place. No lock lost or gained on any recording, lines locked the same to 0.1 %; rows of a still picture off by more
+than a pixel sideways, before → after, `--cnr 4`: `r4-g15-10` 2.13 → 0.51 %, `r4-g15-20` 2.14 → 0.42 %, `r3-g15-40`
+1.76 → 0.23 %; strong takes 0.18 → 0.12 px rms; a moving picture (`indoor-night`, lines 0.5 to 2 px off the line above
+them) 8.2 → 2.1 % where it is strong, 22.5 → 16.0 % where it is weak. While the grid is held the output is byte for
+byte the same (`snow20`; `edge-gone` until its hold ends): the hold steers it there. Not taken: their `own_edge` (each
+hsync's edge from its own line's porch and tip, for a camera whose level swings within every field). On these
+recordings, all of one camera, it gained on `ab-still` alone (3.6 → 2.9 %) and cost a little in noise (`spot-5765`
+9.0 → 9.8 %). Nor their limit on the line period, 250 ppm either side of the standard's: it never acted on these
+recordings (35 to 51 ppm off, camera and adapter together), and a camera 500 ppm off stood 3 px to the side. Tests:
+`hsyncs_off_by_a_sample_leave_the_lines_straight`, `a_step_is_followed_within_a_few_lines`,
+`a_camera_off_the_standard_is_drawn_in_place`.
 
 Not fpvDROID's as it was: the front end keeps kepyur's hand-vectorised DC sum and halfband, the channel filter is
 four outputs at a time by hand, the luma, colour and sync filters run in one pass a piece ahead of the pulse

@@ -74,34 +74,43 @@ static void a_step_in_the_line_timing() {
   CHECK(st.acquisitions == 1 && st.losses == 0);
 }
 
+// A dark-to-bright edge kEdgeUs into every picture line, and where it lies in each of a picture's rows [y0, y1), in
+// pixels to a fraction (NaN: none within reach of its place): how straight the picture's lines are.
+constexpr double kEdgeUs = 30;
+static void edge_line(Signal &s, int64_t, double start) { s.put(start + 9.4 * kUs, start + kEdgeUs * kUs, 0.5f); }
+static std::vector<double> edge_rows(const Picture &p, int y0, int y1) {
+  constexpr int kWidth = 720;
+  const PictureWindow &win = kNtsc.window;
+  const int x0 = static_cast<int>((kEdgeUs - 7 - win.start_us) / win.width_us * kWidth), x1 = x0 + 200;
+  std::vector<double> at(y1 - y0, NAN);
+  for (int y = y0; y < y1; y++) {
+    const uint8_t *row = p.px.data() + static_cast<size_t>(y) * kWidth * 4 + 1;  // green
+    const double mid = 0.5 * (row[4 * x0] + row[4 * x1]);
+    for (int x = x0; x < x1; x++)
+      if (row[4 * x] < mid && row[4 * (x + 1)] >= mid) {
+        at[y - y0] = x + (mid - row[4 * x]) / (row[4 * (x + 1)] - row[4 * x]);
+        break;
+      }
+  }
+  return at;
+}
+
 // Each hsync's edge a sample or two early or late at random, the picture where it was (what noise does to the
-// edge): the picture's lines stay straight. A dark-to-bright edge 30 us into every line, found in each row of the
-// last picture to a fraction of a pixel, wanders 0.39 px rms (0.18 with every hsync on time: the rows' own
-// rounding); the line PLL taking 60 % of each hsync's error, as before tinkerglass's calmer loop, 0.53 px.
+// edge): the picture's lines stay straight. The edge, found in each row of the last picture, wanders 0.39 px rms
+// (0.18 with every hsync on time: the rows' own rounding); the line PLL taking 60 % of each hsync's error, as before
+// tinkerglass's calmer loop, 0.53 px.
 static void hsyncs_off_by_a_sample_leave_the_lines_straight() {
   Noise nz{12345};
-  constexpr double kEdgeUs = 30;
-  const Watched w = watched(video(0.4, on_the_grid, [&](Signal &s, int64_t, double start) {
-    s.put(start + 9.4 * kUs, start + kEdgeUs * kUs, 0.5f);
+  const Watched w = watched(video(0.4, on_the_grid, [&](Signal &s, int64_t line, double start) {
+    edge_line(s, line, start);
     const int j = static_cast<int>(nz.uniform() * 5) - 2;  // -2 .. 2 samples
     if (j < 0) s.put(start + j, start, kTip);
     else s.put(start, start + j, kBlank);
   }), PictureOpts{});
   CHECK(w.st.acquisitions == 1 && w.st.losses == 0 && !w.pics.empty());
   if (w.pics.empty()) return;
-  constexpr int kWidth = 720;
-  const PictureWindow &win = kNtsc.window;
-  const int x0 = static_cast<int>((kEdgeUs - 2 - win.start_us) / win.width_us * kWidth), x1 = x0 + 54;
-  std::vector<double> at;
-  for (int y = 100; y < 380; y++) {
-    const uint8_t *row = w.pics.back().px.data() + static_cast<size_t>(y) * kWidth * 4 + 1;  // green
-    const double mid = 0.5 * (row[4 * x0] + row[4 * x1]);
-    for (int x = x0; x < x1; x++)
-      if (row[4 * x] < mid && row[4 * (x + 1)] >= mid) {
-        at.push_back(x + (mid - row[4 * x]) / (row[4 * (x + 1)] - row[4 * x]));
-        break;
-      }
-  }
+  std::vector<double> at = edge_rows(w.pics.back(), 100, 380);
+  std::erase_if(at, [](double a) { return std::isnan(a); });
   CHECK(at.size() > 250);
   double m = 0, v = 0;
   for (const double a : at) m += a / at.size();
@@ -109,6 +118,46 @@ static void hsyncs_off_by_a_sample_leave_the_lines_straight() {
   const bool ok = std::sqrt(v) < 0.46;
   CHECK(ok);
   if (shown(ok)) std::fprintf(stderr, "  the edge wanders %.2f px rms over %zu rows\n", std::sqrt(v), at.size());
+}
+
+// ... and a signal that has really moved is still followed at once. Every line from one in the middle of a picture
+// on comes 4 us later (a gap in the stream that the line PLL's window still takes in): 8 of the rows drawn after it
+// are more than a pixel out of place with the PLL at 60 %, 464 (more than a field, by up to 50 px) with the calmer
+// loop taking a sixteenth of that error like any other, 36 now. (Colour off: these signals have no burst.)
+static void a_step_is_followed_within_a_few_lines() {
+  const Watched w = watched(video(0.6, [](int64_t line) { return line >= 5630 ? 4.0 * kUs : 0.0; }, edge_line),
+                            PictureOpts{}, nullptr, DecoderOpts{.colour = false});
+  CHECK(w.st.rephases == 0 && w.st.losses == 0 && w.pics.size() > 20);
+  if (w.pics.size() <= 20) return;
+  const std::vector<double> last = edge_rows(w.pics.back(), 100, 380);
+  const double place = last[last.size() / 2];
+  int off = 0;
+  for (size_t i = 8; i < w.pics.size(); i++)  // (the first pictures are the lock's)
+    for (const double a : edge_rows(w.pics[i], 8, 476)) off += !(std::fabs(a - place) <= 1);
+  const bool ok = off < 60;
+  CHECK(ok);
+  if (shown(ok)) std::fprintf(stderr, "  %d rows more than a pixel out of place after a step of 4 us\n", off);
+}
+
+// A camera whose line is 500 ppm longer than the standard's (a clock that is no crystal) has its picture where any
+// other has it: the line period follows the camera's. (Kept within 250 ppm of the standard, as tinkerglass has it,
+// the grid trailed such a camera's hsyncs, and the whole picture stood 3 px to the side.)
+static void a_camera_off_the_standard_is_drawn_in_place() {
+  Tv off = kNtscTv;
+  off.line_us *= 1 + 500e-6;
+  double place[2] = {};
+  for (int i = 0; i < 2; i++) {
+    const Watched w = watched(video(0.6, on_the_grid, edge_line, i ? off : kNtscTv), PictureOpts{}, nullptr,
+                              DecoderOpts{.colour = false});
+    CHECK(w.st.losses == 0 && !w.pics.empty());
+    if (w.pics.empty()) return;
+    std::vector<double> at = edge_rows(w.pics.back(), 100, 380);
+    std::nth_element(at.begin(), at.begin() + at.size() / 2, at.end());
+    place[i] = at[at.size() / 2];
+  }
+  const bool ok = std::fabs(place[1] - place[0]) < 1;
+  CHECK(ok);
+  if (shown(ok)) std::fprintf(stderr, "  a camera 500 ppm off is drawn %+.1f px from its place\n", place[1] - place[0]);
 }
 
 // ---------------------------------------------------------------------------------------- strips
@@ -866,6 +915,8 @@ int main() {
   a_gap_in_the_hsync();
   a_step_in_the_line_timing();
   hsyncs_off_by_a_sample_leave_the_lines_straight();
+  a_step_is_followed_within_a_few_lines();
+  a_camera_off_the_standard_is_drawn_in_place();
   strips_add_up_to_the_frames();
   frames_say_when_their_lines_were_taken();
   the_window_keeps_the_whole_picture();
