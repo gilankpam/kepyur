@@ -34,7 +34,7 @@
       case AppState.OPENING: return { icon: 'pulse', tone: Tone.ACCENT, ring: true, title: 'Starting the radio…',
         body: 'Setting the adapter up as a 5.8 GHz video receiver.', buttons: [] };
       case AppState.USB2: return { icon: 'warning', tone: Tone.CAUTION, title: 'The adapter is running at USB 2',
-        body: 'Video needs USB 3. Plug the adapter into a USB 3 port (usually blue), not a hub or a USB 2 port, and replug it.',
+        body: 'Video needs USB 3. Unplug the adapter and plug it back in. If it still says USB 2, use another port (USB 3 ones are usually blue) or cable, not a hub.',
         buttons: [tryAgain] };
       case AppState.ERROR: return { icon: 'warning', tone: Tone.CRITICAL, title: app.errorTitle, body: app.errorBody, detail: app.errorDetail,
         buttons: [tryAgain, { label: copied ? 'Copied' : 'Copy details', onclick: copy },

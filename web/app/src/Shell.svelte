@@ -55,7 +55,7 @@
     if (await shell.addWindow(true).catch(() => null)) return;
     const a = shell.lastAdd;
     // an error body that repeats its title says it all ("did not come back after switching to USB 3. Unplug it ...")
-    say(a?.state === AppState.ERROR ? (a.errorBody.startsWith(a.errorTitle) ? a.errorBody : a.errorTitle) : a?.state === AppState.USB2 ? 'USB 2 · move it to a USB 3 port for video' : 'No free adapter');
+    say(a?.state === AppState.ERROR ? (a.errorBody.startsWith(a.errorTitle) ? a.errorBody : a.errorTitle) : a?.state === AppState.USB2 ? 'USB 2 · replug the adapter, or use another port or cable' : 'No free adapter');
   }
 
   const openTune = (id) => (tuneId = id);

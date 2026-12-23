@@ -143,7 +143,7 @@
               <span class="ad-icon"><Icon name="usb" size={18} /></span>
               <span class="ad-col">
                 <span class="ad-name">Adapter in window {i + 1}</span>
-                {#if st && !st.usb3}<span class="ad-sub usb2">USB 2 · move it to a USB 3 port for video</span>
+                {#if st && !st.usb3}<span class="ad-sub usb2">USB 2 · replug it, or use another port or cable</span>
                 {:else}<span class="ad-sub">{st?.chip || 'RTL8812BU'}{st ? ' · USB 3' : ''}</span>{/if}
               </span>
               <span class="ad-ch"><span class="num">{i + 1}</span>{w.app.watched ? chLabel(w.app, w.app.watched.hz) : 'No channel'}</span>

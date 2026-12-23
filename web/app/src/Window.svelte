@@ -30,7 +30,7 @@
     // an add in flight (the chooser may be open): no Retry or Close until it has opened or gone
     if (win.opening) return { title: app.state === AppState.SWITCHING ? 'Switching the adapter to USB 3…' : 'Opening adapter…', body: '', busy: true };
     if (app.state === AppState.ERROR) return { title: app.errorTitle, body: app.errorBody };
-    if (app.state === AppState.USB2) return { title: 'The adapter is running at USB 2', body: 'USB 2 · move it to a USB 3 port for video' };
+    if (app.state === AppState.USB2) return { title: 'The adapter is running at USB 2', body: 'Video needs USB 3. Unplug it and plug it back in. If it still says USB 2, use another port or cable.' };
     if (app.state === AppState.NO_ADAPTER) return { title: app.errorDetail === 'No free adapter' ? 'No free adapter' : 'No adapter', body: '' };
     return { title: app.state === AppState.SWITCHING ? 'Switching the adapter to USB 3…' : 'Starting the radio…', body: '', busy: true };
   });
