@@ -125,7 +125,9 @@ struct DecoderOpts {
   bool follow_carrier = false;
   // On an arm64 core with ARMv8.2's 16-bit float arithmetic (half.h: a Quest, most phones since 2018), fpvDROID's
   // filters in 16-bit floats, eight to a register where 32-bit ones are four: the channel filter and the carrier
-  // follower's, and at 40 MS/s the mixer, the halfband and the discriminator (not with the ridge without the follower). Off (kp_replay --no-half): 32-bit throughout, to compare. Every other machine is 32-bit anyway.
+  // follower's, at 40 MS/s the mixer, the halfband and the discriminator (not with the ridge without the follower),
+  // and the comb filter's passes over a line with the noise filter's (line_separator.h). Off (kp_replay --no-half):
+  // 32-bit throughout, to compare. Every other machine is 32-bit anyway.
   bool half_floats = true;
 };
 

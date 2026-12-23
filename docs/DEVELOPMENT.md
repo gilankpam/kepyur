@@ -570,8 +570,8 @@ over lost samples (the follower is not told of a dropped block), its demod threa
 eight values to a register where 32-bit floats are four: the channel filter and the follower's narrower filter at
 every rate (`EvenFir`, which is now the channel filter's filter in 32-bit floats too, in place of kepyur's own loop),
 and at 40 MS/s the mixer, the halfband and the discriminator as well (`half_demod.h`; not with the ridge, which
-reads the 32-bit stream). The decoder's comb and the combiner are fpvDROID's in 16-bit floats too and are not taken:
-both are other code here. A PC and the web stay 32-bit. Quest 3S, `kp_replay` on a fast core at 1.65 GHz, ms a
+reads the 32-bit stream). The decoder's comb in 16-bit floats came after (below). The combiner is fpvDROID's in 16-bit
+floats too and is not taken: it is other code here, and was no faster there. A PC and the web stay 32-bit. Quest 3S, `kp_replay` on a fast core at 1.65 GHz, ms a
 second of signal, 32-bit as committed before → 16-bit:
 
 | weak stretch | | combine | demod | decode |
@@ -587,6 +587,29 @@ pictures are the same: on the 40 MS/s stretch 16-bit against 32-bit differ by 0.
 have acquired, which they do some frames apart. On the PC nothing moves: all 45 two-antenna recordings read the same
 lines, off and on. Combine and demod share the DSP thread, so the boost at 40 MS/s on a weak signal is 990 ms a
 second of it on a Quest (1150 before): too much for one thread still.
+
+**The comb and the noise filter in 16-bit floats** (2026-12-23; `line_separator.h`, fpvDROID's of its a03c0bb in place
+of the one kepyur had, which was its 201f303 with the noise filter hooked in: taken as it is but for the picture's
+black and white points and the lost rows, which kepyur's decoder does not have). The separator's passes are written
+once over a lane type (`lanes.h`): `Lanes32` on any machine, `Lanes16` on an arm64 core with FP16
+(`LineSeparator::make`, by `DecoderOpts::half_floats`; `kp_replay --no-half` for 32-bit), a line being 16-bit from the
+pixel grid to its pixels, and the noise filter with it. fpvDROID's separator had also become cheaper in 32-bit since
+(its 4765a41), which comes along. Quest 3S, `kp_replay` on cpu2 at 1.92 GHz (the headset awake; not the 1.65 GHz of
+the tables above), both antennas, decode ms a second of signal, the comb before -> now in 16-bit (now in 32-bit):
+
+| | boost off | boost on |
+|---|---|---|
+| 40 MS/s strong (`rec/ab-still`, first 2.1 s) | 485 -> 296 (413) | 507 -> 312 |
+| 40 MS/s weak (`rec/home-40` 11 to 13 s) | 562 -> 364 (435) | 647 -> 420 |
+| 20 MS/s weak (2.4 s) | 565 -> 356 (445) | 649 -> 415 |
+| 40 MS/s, the ridge in (`home-40` 2 to 4.1 s with noise added) | 483 -> 301 (321) | 478 -> 293 |
+
+The same frames and lines that find their hsync in every row. Pictures there, the comb before against 16-bit, boost
+on: the strong clip 59.4 dB PSNR, no byte more than 3 of 255 apart; the weak one 60.0 dB, 2. On the PC (32-bit) the
+pictures are the ones before to a level (98 to 102 dB PSNR on `ab-still`, `ab-move`, `home-20`, `home-40`,
+`gone-for-good-20`, boost off and on) and decode takes 12 to 27 % less (`ab-still` 162 -> 137 ms, `home-20` with
+the boost 207 -> 174). No test runs the 16-bit path (the PC's are 32-bit; fpvDROID has `kp_half_lines_tests` for a
+phone, not taken): it is checked by hand as above. Not run live.
 
 Diversity **Best** (`kp_live --antennas best`, `kp_replay --select`; debug: `--es diversity best|combine`, and
 `--ei antennas 1` for antenna A alone, which the settings no longer offer) receives on one antenna at a time,

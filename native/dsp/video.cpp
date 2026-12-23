@@ -47,7 +47,7 @@ public:
   // picture: the switches, which whoever owns the decoder may change at any time (FrontEnd::set_picture)
   Decoder(double fs, FrameSink sink, const DecoderOpts &o, const std::atomic<PictureOpts> &picture)
       : fs(fs), sink(std::move(sink)), o(o), picture(picture), levels(fs, o.follow_levels), filter_colour(fs),
-        drawer(o.width, fs, filter_colour), sep(fs, o.width, filter_colour),
+        drawer(o.width, fs, filter_colour), sep(LineSeparator::make(fs, o.width, filter_colour, o.half_floats && half::cpu_has_fp16())),
         comb(picture.load(std::memory_order_relaxed).comb), burst(o.hold), filt(fs, o.colour),
         flip(fs), torn(fs), spare_row(static_cast<size_t>(o.width)), hold(fs, o.coast ? o.coast_s : 0) {
     acq.resize(static_cast<size_t>(fs * kAcqS));
@@ -172,7 +172,7 @@ private:
   // With the comb filter (PictureOpts::comb): the whole-line separator (line_separator.h), in place of the notch
   // chain and LineDrawer, off the discriminator's output as it is. It draws each line once the lines it is combed
   // with are in: one line late (NTSC, with the lines above and below it) or two (PAL, with the lines two away).
-  LineSeparator sep;
+  std::unique_ptr<LineSeparator> sep;
   const bool comb;            // the lines go through it (PictureOpts::comb as the decoder was made)
   uint64_t stream_epoch = 0;  // bumped where the sample stream may have jumped: lines across it don't comb
   BurstLock burst;  // fpvDROID: colour. The reference the lines' bursts give (PAL: and each line's V switch)
@@ -372,7 +372,7 @@ private:
     torn.set_std(s);
     part_y = 0;
     filt.set_std(s);
-    sep.set_std(s);
+    sep->set_std(s);
     stream_epoch++;
     drawer.set_std(s);
     burst.set_std(&s == &kPal);
@@ -555,10 +555,10 @@ private:
   // lines after the picture's last bring its last rows.)
   void comb_line(const LineInfo &l, bool picture, bool locked) {
     const LineSeparator::Place at{l.field, l.k, stream_epoch};
-    if (picture) sep.refer(colour(sep.take(R, l.ls, at, levels.sign, drawn_against(l)), locked));
-    else sep.pass(at);
-    const int64_t above = l.k - sep.lag();
-    if (in_picture(above) && sep.draw(row_to_draw(above))) row_drawn(above);
+    if (picture) sep->refer(colour(sep->take(R, l.ls, at, levels.sign, drawn_against(l)), locked));
+    else sep->pass(at);
+    const int64_t above = l.k - sep->lag();
+    if (in_picture(above) && sep->draw(row_to_draw(above))) row_drawn(above);
   }
 
   // What the burst lock makes of a line's burst (b; none: it was not there to measure): whether the line is in
@@ -587,7 +587,7 @@ private:
   // keeps what the frame before had. The line is drawn all the same, for what the drawers carry on from one row
   // into the next (PAL's mean with the line before, a noisy signal's calm colour).
   uint32_t *row_to_draw(int64_t k) {
-    const bool held = pic.hold_torn && torn.hold_row(cur_field, k, comb ? sep.lag() : 0);
+    const bool held = pic.hold_torn && torn.hold_row(cur_field, k, comb ? sep->lag() : 0);
     return held ? spare_row.data() : field_row(k);
   }
 
@@ -731,7 +731,7 @@ private:
       if (noise.round()) {
         if (const float snr = noise.snr(depth); snr > 0) {
           burst.sync_snr(snr);  // (colour goes by it ...
-          sep.sync_snr(snr);    // ... and how much fine detail the whole-line separator keeps)
+          sep->sync_snr(snr);    // ... and how much fine detail the whole-line separator keeps)
         }
         snr_now = noise.snr(depth, SyncNoise::kEvery);
       }
