@@ -61,7 +61,7 @@ struct XrScreen::Impl {
     uint64_t frames = 0, rendered = 0;
     // From other threads.
     std::atomic<bool> view_passthrough{false}, menu_request{false};
-    std::atomic<float> view_size{40}, view_distance{1};
+    std::atomic<float> view_opacity{1}, view_size{40}, view_distance{1};
     std::atomic<int> video_fps{0};
     std::atomic<float> screen_ms{0};
     // The left hand (XR_EXT_hand_tracking), for the gesture that opens the menu window.
@@ -82,6 +82,8 @@ struct XrScreen::Impl {
     PFN_xrPassthroughPauseFB pt_pause = nullptr;
     PFN_xrPassthroughLayerResumeFB pt_layer_resume = nullptr;
     PFN_xrPassthroughLayerPauseFB pt_layer_pause = nullptr;
+    PFN_xrPassthroughLayerSetStyleFB pt_style = nullptr;   // null: the opacity does nothing
+    float opacity_set = 1;   // what the layer was last told
     PFN_xrDestroyPassthroughFB pt_destroy = nullptr;
     PFN_xrDestroyPassthroughLayerFB pt_layer_destroy = nullptr;
 
@@ -299,6 +301,7 @@ void XrScreen::Impl::make_passthrough() {
     xrGetInstanceProcAddr(instance, "xrPassthroughPauseFB", (PFN_xrVoidFunction*)&pt_pause);
     xrGetInstanceProcAddr(instance, "xrPassthroughLayerResumeFB", (PFN_xrVoidFunction*)&pt_layer_resume);
     xrGetInstanceProcAddr(instance, "xrPassthroughLayerPauseFB", (PFN_xrVoidFunction*)&pt_layer_pause);
+    xrGetInstanceProcAddr(instance, "xrPassthroughLayerSetStyleFB", (PFN_xrVoidFunction*)&pt_style);
     xrGetInstanceProcAddr(instance, "xrDestroyPassthroughFB", (PFN_xrVoidFunction*)&pt_destroy);
     xrGetInstanceProcAddr(instance, "xrDestroyPassthroughLayerFB", (PFN_xrVoidFunction*)&pt_layer_destroy);
     XrPassthroughCreateInfoFB pc{XR_TYPE_PASSTHROUGH_CREATE_INFO_FB};   // made paused
@@ -319,8 +322,9 @@ jobject XrScreen::overlay_surface() const { return d_->overlay_surface; }
 void XrScreen::follow_video(int fps) { d_->video_fps = fps; }
 float XrScreen::screen_ms() const { return d_->screen_ms; }
 
-void XrScreen::set_view(bool passthrough, float size_deg, float distance_m) {
+void XrScreen::set_view(bool passthrough, float opacity, float size_deg, float distance_m) {
     d_->view_passthrough = passthrough;
+    d_->view_opacity = opacity;
     d_->view_size = size_deg;
     d_->view_distance = distance_m;
 }
@@ -472,6 +476,12 @@ bool XrScreen::frame() {
             d.passthrough_running = false;
         }
         LOG("xr: passthrough %s", d.passthrough_running ? "on" : "off");
+    }
+    if (const float opacity = d.view_opacity; d.passthrough_running && d.pt_style && opacity != d.opacity_set) {
+        XrPassthroughStyleFB style{XR_TYPE_PASSTHROUGH_STYLE_FB};
+        style.textureOpacityFactor = opacity;
+        ok(d.pt_style(d.passthrough_layer, &style), "passthrough opacity");
+        d.opacity_set = opacity;   // also when it failed: said once, not every frame
     }
     XrCompositionLayerPassthroughFB room{XR_TYPE_COMPOSITION_LAYER_PASSTHROUGH_FB};
     room.flags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;

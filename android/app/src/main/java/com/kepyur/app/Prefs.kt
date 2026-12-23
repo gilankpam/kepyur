@@ -64,6 +64,10 @@ class Prefs(ctx: Context) {
     var passthrough: Boolean
         get() = p.getBoolean("passthrough", false)
         set(v) = p.edit().putBoolean("passthrough", v).apply()
+    /** How strongly the room shows, % (passthroughAt) */
+    var passthroughPct: Int
+        get() = passthroughAt(passthroughStep(p.getInt("passthrough_pct", 100)))
+        set(v) = p.edit().putInt("passthrough_pct", v).apply()
     /** The picture's width in the view, degrees (sizeAt) */
     var pictureDeg: Int
         get() = p.getInt("picture_deg", 40)

@@ -24,6 +24,17 @@ class QuestViewTest {
         assertEquals(10, sizeStep(40)); assertEquals(0, sizeStep(10)); assertEquals(SIZE_STEPS, sizeStep(75))
     }
 
+    // the Passthrough opacity slider: 10-100 % in 5 % steps (0 would be black at passthrough's CPU cost)
+    @Test fun passthrough_slider_ends() {
+        assertEquals(18, PASSTHROUGH_STEPS)
+        assertEquals(10, passthroughAt(0)); assertEquals(100, passthroughAt(PASSTHROUGH_STEPS)); assertEquals(60, passthroughAt(10))
+    }
+
+    @Test fun passthrough_position_clamps_and_snaps() {
+        assertEquals(PASSTHROUGH_STEPS, passthroughStep(100)); assertEquals(0, passthroughStep(0))
+        assertEquals(PASSTHROUGH_STEPS, passthroughStep(400)); assertEquals(10, passthroughStep(62))
+    }
+
     @Test fun menu_closed_by_user_on_start_screen_stays_closed() = assertEquals(true, panelAfterMenuClosed(shown = true, held = true))
     @Test fun menu_closed_by_user_while_watching() = assertEquals(false, panelAfterMenuClosed(shown = true, held = false))
     // the app closed it (a pick, an unplug): panelHeld may still be the last render's, stale

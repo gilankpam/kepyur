@@ -24,9 +24,9 @@ class XrScreen {
     // One frame: the runtime's events, then the layers. False once the session is over (the user
     // quit the app) or failed. Sleeps 10 ms while the session is not running (Home, headset off).
     bool frame();
-    // Passthrough around the picture or black, how wide the picture is in the view (degrees) and
+    // Passthrough around the picture or black, how strongly it shows (0-1, over black), how wide the picture is in the view (degrees) and
     // how far (m); from the next frame.
-    void set_view(bool passthrough, float size_deg, float distance_m);
+    void set_view(bool passthrough, float opacity, float size_deg, float distance_m);
     // The camera's rate (pictures a second, 0: not known): the headset's refresh follows it.
     void follow_video(int fps);
     // From a picture posted to its layer until the panel lights it (ms, from one headset's measurement; 0 before

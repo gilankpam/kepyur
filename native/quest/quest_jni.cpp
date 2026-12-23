@@ -22,7 +22,7 @@ std::atomic<bool> g_stop{false}, g_passthrough{false};
 std::mutex g_m;                            // g_screen and the view it is given
 quest::XrScreen* g_screen = nullptr;       // while the XR thread runs it
 bool g_view_pt = false;
-float g_view_deg = 40, g_view_m = 1;
+float g_view_opacity = 1, g_view_deg = 40, g_view_m = 1;
 int g_fps = 0;
 
 void call(JNIEnv* env, const char* name, const char* sig, jobject a = nullptr, jobject b = nullptr) {
@@ -41,7 +41,7 @@ void run() {
         if (screen.init(g_vm, g_activity)) {
             {
                 std::lock_guard<std::mutex> l(g_m);
-                screen.set_view(g_view_pt, g_view_deg, g_view_m);
+                screen.set_view(g_view_pt, g_view_opacity, g_view_deg, g_view_m);
                 screen.follow_video(g_fps);
                 g_passthrough = screen.passthrough_available();
                 g_screen = &screen;
@@ -81,12 +81,14 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_QuestXr_stop(JNIEnv*, jclass) {
     if (g_thread.joinable()) g_thread.join();
 }
 
-JNIEXPORT void JNICALL Java_com_kepyur_app_QuestXr_setView(JNIEnv*, jclass, jboolean passthrough, jfloat deg, jfloat m) {
+JNIEXPORT void JNICALL Java_com_kepyur_app_QuestXr_setView(JNIEnv*, jclass, jboolean passthrough, jfloat opacity, jfloat deg,
+                                                               jfloat m) {
     std::lock_guard<std::mutex> l(g_m);
     g_view_pt = passthrough;
+    g_view_opacity = opacity;
     g_view_deg = deg;
     g_view_m = m;
-    if (g_screen) g_screen->set_view(passthrough, deg, m);
+    if (g_screen) g_screen->set_view(passthrough, opacity, deg, m);
 }
 
 JNIEXPORT void JNICALL Java_com_kepyur_app_QuestXr_followVideo(JNIEnv*, jclass, jint fps) {

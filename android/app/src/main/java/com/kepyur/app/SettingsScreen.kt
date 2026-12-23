@@ -179,11 +179,21 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
     }
 
     private fun questView(q: QuestOptions) = page("Quest view", "Applies on Meta Quest only.").apply {
-        val pt = toggle("Passthrough", prefs.passthrough, "passthrough") { prefs.passthrough = it }
+        lateinit var opacity: SeekBar
+        val syncOpacity = {
+            val on = q.passthroughAvailable && prefs.passthrough
+            opacity.isEnabled = on; (opacity.tag as View).alpha = if (on) 1f else 0.5f
+        }
+        val pt = toggle("Passthrough", prefs.passthrough, "passthrough") { prefs.passthrough = it; syncOpacity() }
         if (!q.passthroughAvailable) { pt.isEnabled = false; pt.alpha = 0.5f }
         rowLine(row("Passthrough", tag("More CPU", R.drawable.ic_chip),
             if (q.passthroughAvailable) "Your room around the picture instead of black. Holds the CPU to the speed of the flat app, so Diversity may drop frames with it on."
             else "This headset has no passthrough.", pt))
+        opacity = sliderRow("Passthrough opacity", "How strongly your room shows. Lower fades it towards black; the picture stays the same.",
+            PASSTHROUGH_STEPS, passthroughStep(prefs.passthroughPct), { "${passthroughAt(it)} %" }) {
+            prefs.passthroughPct = passthroughAt(it); onChanged("passthrough_opacity")
+        }
+        syncOpacity()
         sliderRow("Picture size", "How wide the picture is in your view, 30° to 60°. Smaller is easier on the eyes.",
             SIZE_STEPS, sizeStep(prefs.pictureDeg), { "${sizeAt(it)}°" }) { prefs.pictureDeg = sizeAt(it); onChanged("picture_size") }
         sliderRow("Distance", "How far the picture sits from your eyes.",
@@ -194,8 +204,9 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
             Toggle(context, "Stats") { q.onStats(it) }.also { it.checked = q.statsOn }))
     }
 
-    // A row with a slider across it, live while dragging: the picture changes as the thumb moves.
-    private fun LinearLayout.sliderRow(title: String, desc: String, steps: Int, at: Int, text: (Int) -> String, set: (Int) -> Unit) {
+    // A row with a slider across it, live while dragging: the picture changes as the thumb moves. Returns the
+    // slider, its tag the row.
+    private fun LinearLayout.sliderRow(title: String, desc: String, steps: Int, at: Int, text: (Int) -> String, set: (Int) -> Unit): SeekBar {
         val value = label(context, text(at), 15f, 600, K.TEXT, mono = true).apply { gravity = Gravity.END }
         val bar = SeekBar(context).apply {
             max = steps
@@ -217,8 +228,11 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
             addView(bar, LayoutParams(0, d(48f), 1f))
             addView(value, LayoutParams(d(64f), -2))
         }
-        rowLine(row(title, null, desc, null, slider))
+        val r = row(title, null, desc, null, slider)
+        rowLine(r)
+        bar.tag = r
         slider.layoutParams = slider.layoutParams.apply { width = LayoutParams.MATCH_PARENT }   // row() wraps what goes below
+        return bar
     }
 
     private fun about(version: String) = page("About", null).apply {

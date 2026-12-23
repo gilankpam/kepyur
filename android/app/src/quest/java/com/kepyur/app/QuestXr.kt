@@ -8,7 +8,8 @@ object QuestXr {
     @JvmStatic external fun start(activity: Activity): Boolean
     /** Ends the session and joins the thread. */
     @JvmStatic external fun stop()
-    @JvmStatic external fun setView(passthrough: Boolean, sizeDeg: Float, distanceM: Float)
+    /** [opacity]: how strongly the passthrough room shows, 0-1 */
+    @JvmStatic external fun setView(passthrough: Boolean, opacity: Float, sizeDeg: Float, distanceM: Float)
     /** The camera's rate (0: not known): the headset's refresh follows it. */
     @JvmStatic external fun followVideo(fps: Int)
     /** Known once the scene is made (onXrSurfaces). */

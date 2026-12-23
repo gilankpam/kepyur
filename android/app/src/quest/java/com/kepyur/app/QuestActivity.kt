@@ -67,7 +67,7 @@ class QuestActivity : MainActivity() {
 
     override fun settingChanged(key: String) {
         super.settingChanged(key)
-        if (key == "passthrough" || key == "picture_size" || key == "distance_cm") xrView()
+        if (key == "passthrough" || key == "passthrough_opacity" || key == "picture_size" || key == "distance_cm") xrView()
     }
 
     override fun rendered(rs: RadioStatus) {
@@ -75,7 +75,8 @@ class QuestActivity : MainActivity() {
         if (f != fps) { fps = f; QuestXr.followVideo(f) }
     }
 
-    internal fun xrView() = QuestXr.setView(prefs.passthrough, prefs.pictureDeg.toFloat(), prefs.distanceCm / 100f)
+    internal fun xrView() = QuestXr.setView(prefs.passthrough, prefs.passthroughPct / 100f, prefs.pictureDeg.toFloat(),
+        prefs.distanceCm / 100f)
 
     // ---- the menu window (QuestMenuActivity) in place of the phone's sheets
 
