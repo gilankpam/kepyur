@@ -22,15 +22,16 @@ class QuestHudLayoutTest {
             for (i in pieces.indices) for (j in 0 until i) assertFalse(at, over(pieces[i], pieces[j]))
         }
     }
-    @Test fun left_readout_at_40() {   // as the board
+    @Test fun left_readout_at_40() {   // half the board's size, at the middle of the picture's side
         val r = hudLayout(Pos.LEFT, 40, 2, false, false).readout
-        assertEquals(374f, r.r, 1f); assertEquals(222f, r.w, 0.1f); assertEquals(300f, r.t, 1f); assertEquals(480f, r.h, 1f)
+        assertEquals(374f, r.r, 1f); assertEquals(111f, r.w, 0.1f); assertEquals(420f, r.t, 1f); assertEquals(240f, r.h, 1f)
     }
-    @Test fun one_antenna_is_narrower() = assertEquals(56f,
+    @Test fun top_readout_at_40() {
+        val r = hudLayout(Pos.TOP, 40, 2, false, false).readout
+        assertEquals(560f, r.l, 1f); assertEquals(320f, r.w, 1f); assertEquals(274f, r.b, 1f); assertEquals(63f, r.h, 0.1f)
+    }
+    @Test fun one_antenna_is_narrower() = assertEquals(28f,
         hudLayout(Pos.LEFT, 40, 2, false, false).readout.w - hudLayout(Pos.LEFT, 40, 1, false, false).readout.w, 0.1f)
-    @Test fun tight_from_53_degrees() {
-        assertFalse(hudLayout(Pos.LEFT, 52, 2, false, false).tight); assertTrue(hudLayout(Pos.LEFT, 53, 2, false, false).tight)
-    }
     @Test fun pill_goes_under_only_for_top() {
         for (p in Pos.values()) { val l = hudLayout(p, 40, 2, false, true); assertEquals(p == Pos.TOP, l.pillTop > l.picture.b) }
     }

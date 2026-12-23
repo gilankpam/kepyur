@@ -16,8 +16,8 @@ data class HudState(val v: VideoState, val pos: Pos, val deg: Int, val plate: Bo
 private const val PLATE = 0xD6040608.toInt()   // Void at 84 %, as the phone's pill
 
 /** Around the Quest's picture: the edge meters (antenna bars with the dB at their end, channel, fps and latency), the
- *  Stats on the opposite side, and the status pill. The user's canvas "Kepyur Quest stats HUD", A.1. All in
- *  QuestHudLayout's units. */
+ *  Stats on the opposite side, and the status pill. The user's canvas "Kepyur Quest stats HUD", A.1. Each piece
+ *  is drawn in the canvas's sizes, scaled into its box (HUD_SCALE). */
 class QuestHud(ctx: Context) : View(ctx) {
     private var s: HudState? = null
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -39,20 +39,22 @@ class QuestHud(ctx: Context) : View(ctx) {
         val beside = s.pos == Pos.LEFT || s.pos == Pos.RIGHT
         val l = hudLayout(s.pos, s.deg, s.v.antennas.size, s.plate, s.v.pill != null)
         if (s.readout) {
-            val b = ground(c, l.readout, l.pad)
-            if (beside) meters(c, b, s, l.tight) else lines(c, b, s, l.tight)
+            piece(c, l.readout, l.pad) { if (beside) meters(c, it, s) else lines(c, it, s) }
         }
         if (s.sys.isNotEmpty()) {
-            val b = ground(c, l.stats, l.pad)
-            if (beside) statsColumn(c, b, s) else statsRows(c, b, s, narrow = l.picture.w < 520)
+            piece(c, l.stats, l.pad) { if (beside) statsColumn(c, it, s) else statsRows(c, it, s, narrow = l.picture.w < 520) }
         }
         s.v.pill?.let { pill(c, l, it) }
     }
 
-    /** The plate, if there is one; returns what is inside it. */
-    private fun ground(c: Canvas, b: Box, pad: Float): Box {
-        if (pad > 0) box(c, b.l, b.t, b.r, b.b, PLATE, 12f)
-        return Box(b.l + pad, b.t + pad, b.r - pad, b.b - pad)
+    /** The canvas scaled into [b], with the plate if there is one: [draw] gets what is inside it. */
+    private inline fun piece(c: Canvas, b: Box, pad: Float, draw: (Box) -> Unit) {
+        val w = b.w / HUD_SCALE; val h = b.h / HUD_SCALE
+        c.save()
+        c.translate(b.l, b.t); c.scale(HUD_SCALE, HUD_SCALE)
+        if (pad > 0) box(c, 0f, 0f, w, h, PLATE, 12f)
+        draw(Box(pad, pad, w - pad, h - pad))
+        c.restore()
     }
 
     private fun box(c: Canvas, l: Float, t: Float, r: Float, b: Float, color: Int, radius: Float = 0f) {
@@ -101,13 +103,13 @@ class QuestHud(ctx: Context) : View(ctx) {
     }
 
     /** Left and right: the bars standing beside the picture, the texts outside them, down at their foot. */
-    private fun meters(c: Canvas, b: Box, s: HudState, tight: Boolean) {
+    private fun meters(c: Canvas, b: Box, s: HudState) {
         val v = s.v
-        val textW = if (tight) 92.4f else 102f
+        val textW = 102f
         val right = s.pos == Pos.LEFT   // the texts end at the bars
         val x = if (right) b.l + textW else b.r - textW
-        val mid = if (tight) 24f else 28f
-        val small = if (tight) 18f else 20f
+        val mid = 28f
+        val small = 20f
         var y = b.b - 2                 // each line's foot, going up
         figure(c, v.lat, mid, 16f, 6f, toneColor(v.latTone), x, y - mid / 8, right)
         y -= mid + 14
@@ -116,18 +118,18 @@ class QuestHud(ctx: Context) : View(ctx) {
         val (big, under) = heading(v.channel)
         pen(small, K.TEXT2); put(c, under, x, y - small / 8, right)
         y -= small + 8
-        val head = if (big.firstOrNull()?.isDigit() != true) 48f else if (tight) 36f else 40f   // no name: a longer word
+        val head = if (big.firstOrNull()?.isDigit() != true) 48f else 40f   // no name: a longer word
         pen(head, K.TEXT, true); put(c, big, x, y - head / 8, right)
 
-        val colW = if (tight) 40f else 50f
-        val gap = if (tight) 2f else 6f
+        val colW = 50f
+        val gap = 6f
         val n = v.antennas.size
         val x0 = if (right) b.r - n * colW - (n - 1) * gap else b.l
         v.antennas.forEachIndexed { i, a ->
             val cx = x0 + i * (colW + gap) + colW / 2
             val color = toneColor(a.tone)
             val (value, unit) = valueUnit(a.text)
-            val size = if (value == "lost") 17f else if (tight) 31f else 38f
+            val size = if (value == "lost") 17f else 38f
             pen(size, color, true); put(c, value, cx - ink.measureText(value) / 2, b.t + 56 - (if (unit.isEmpty()) 3f else 19f) - size / 8)
             pen(16f, color); put(c, unit, cx - ink.measureText(unit) / 2, b.t + 54)
             val top = b.t + 64; val foot = b.b - 32; val h = foot - top
@@ -141,9 +143,9 @@ class QuestHud(ctx: Context) : View(ctx) {
     }
 
     /** Above and under: a line of text, and the bars lying between it and the picture. */
-    private fun lines(c: Canvas, b: Box, s: HudState, tight: Boolean) {
+    private fun lines(c: Canvas, b: Box, s: HudState) {
         val v = s.v
-        val gap = if (tight) 10f else 14f
+        val gap = 14f
         val textT = if (s.pos == Pos.TOP) b.t else b.b - 38
         val barsT = if (s.pos == Pos.TOP) b.t + 38 + gap else b.t
         val base = textT + 38 * 7 / 8f
@@ -208,21 +210,24 @@ class QuestHud(ctx: Context) : View(ctx) {
 
     private fun pill(c: Canvas, l: HudLayout, p: Pill) {
         val warns = p.tone == Tone.CRITICAL || p.tone == Tone.CAUTION
-        val big = if (l.tight) 20f else 24f
-        val small = if (l.tight) 16f else 19f
+        val big = 24f
+        val small = 19f
         val titleW = pen(big, 0, face = title).measureText(p.title)
-        val words = TextUtils.ellipsize(p.detail, pen(small, 0, face = detail), l.picture.w - titleW - 56, TextUtils.TruncateAt.END).toString()
+        val words = TextUtils.ellipsize(p.detail, pen(small, 0, face = detail), l.picture.w / HUD_SCALE - titleW - 56, TextUtils.TruncateAt.END).toString()
         val wordsW = if (words.isEmpty()) 0f else 12 + ink.measureText(words)
         val w = 44 + titleW + wordsW
-        val x = (SHEET_W - w) / 2; val y = l.pillTop; val r = l.pillH / 2
-        box(c, x, y, x + w, y + l.pillH, if (warns) toneColor(p.tone) else PLATE, r)
+        val h = l.pillH / HUD_SCALE; val x = -w / 2; val r = h / 2
+        c.save()
+        c.translate(SHEET_W / 2, l.pillTop); c.scale(HUD_SCALE, HUD_SCALE)
+        box(c, x, 0f, x + w, h, if (warns) toneColor(p.tone) else PLATE, r)
         if (!warns) {
             fill.style = Paint.Style.STROKE; fill.strokeWidth = 1.5f
-            box(c, x, y, x + w, y + l.pillH, K.LINE, r)
+            box(c, x, 0f, x + w, h, K.LINE, r)
             fill.style = Paint.Style.FILL
         }
-        val cy = y + r
+        val cy = r
         pen(big, if (warns) K.ON_LIGHT else toneColor(p.tone), face = title); put(c, p.title, x + 22, cy + big * 0.35f)
         pen(small, if (warns) K.ON_LIGHT else K.TEXT2, face = detail); put(c, words, x + 34 + titleW, cy + small * 0.35f)
+        c.restore()
     }
 }

@@ -19,10 +19,13 @@ data class Box(val l: Float, val t: Float, val r: Float, val b: Float) {
 enum class Pos { LEFT, RIGHT, TOP, BOTTOM }
 fun posOf(pref: String): Pos = when (pref) { "right" -> Pos.RIGHT; "top" -> Pos.TOP; "bottom" -> Pos.BOTTOM; else -> Pos.LEFT }
 
-/** [tight]: a big picture leaves less room around it. [pad]: the plate's, 0 without one. The boxes include it.
- *  [glow]: how far the warning reaches out from the picture. */
-data class HudLayout(val picture: Box, val tight: Boolean, val pad: Float, val readout: Box, val stats: Box,
-                     val pillTop: Float, val pillH: Float, val glow: Float)
+/** The HUD against the user's canvas, whose sizes it is laid out and drawn in: at full size it was too big in the headset. */
+const val HUD_SCALE = 0.5f
+
+/** [pad]: the plate's, 0 without one, in the canvas's size; the boxes include it. [glow]: how far the warning reaches
+ *  out from the picture. */
+data class HudLayout(val picture: Box, val pad: Float, val readout: Box, val stats: Box, val pillTop: Float, val pillH: Float,
+                     val glow: Float)
 
 fun pictureBox(deg: Int): Box {
     val w = 2 * FOCAL * tan(deg * PI.toFloat() / 360)
@@ -33,33 +36,33 @@ fun pictureBox(deg: Int): Box {
 /** [bars]: antennas in the readout. [plate]: a dark ground under the texts. [pill]: it shows, so Stats on its side move out. */
 fun hudLayout(pos: Pos, deg: Int, bars: Int, plate: Boolean, pill: Boolean): HudLayout {
     val p = pictureBox(deg)
-    val tight = p.w > 860
-    fun size(normal: Float, tightly: Float) = if (tight) tightly else normal
-    val gap = size(26f, 14f)
+    val gap = 26f
     val beside = pos == Pos.LEFT || pos == Pos.RIGHT
-    val pad = if (!plate) 0f else if (beside) size(8f, 6f) else size(10f, 6f)
+    val pad = if (!plate) 0f else if (beside) 8f else 10f
+    val cx = SHEET_W / 2; val cy = SHEET_H / 2
 
-    // a box on a side of the picture, [deep] outward from it, [out] further away
-    fun dock(side: Pos, deep: Float, out: Float, high: Float = p.h): Box {
-        val d = gap + out
+    // a box at the middle of a side of the picture, [deep] outward from it and [long] beside it, [out] further away
+    fun dock(side: Pos, deep: Float, long: Float, out: Float = 0f): Box {
+        val d = gap + out; val half = long / 2
         return when (side) {
-            Pos.LEFT -> Box(p.l - d - deep, p.t, p.l - d, p.t + high)
-            Pos.RIGHT -> Box(p.r + d, p.t, p.r + d + deep, p.t + high)
-            Pos.TOP -> Box(p.l, p.t - d - deep, p.r, p.t - d)
-            Pos.BOTTOM -> Box(p.l, p.b + d, p.r, p.b + d + deep)
+            Pos.LEFT -> Box(p.l - d - deep, cy - half, p.l - d, cy + half)
+            Pos.RIGHT -> Box(p.r + d, cy - half, p.r + d + deep, cy + half)
+            Pos.TOP -> Box(cx - half, p.t - d - deep, cx + half, p.t - d)
+            Pos.BOTTOM -> Box(cx - half, p.b + d, cx + half, p.b + d + deep)
         }
     }
-    val readoutDeep = 2 * pad + if (beside) {
-        size(102f, 92.4f) + if (bars == 0) 0f else size(14f, 8f) + bars * size(50f, 40f) + (bars - 1) * size(6f, 2f)
+    val long = HUD_SCALE * if (beside) p.h else p.w
+    val readoutDeep = HUD_SCALE * (2 * pad + if (beside) {
+        102 + if (bars == 0) 0 else 14 + bars * 50 + (bars - 1) * 6
     } else {
-        38 + if (bars == 0) 0f else size(14f, 10f) + bars * 36 + (bars - 1) * 2
-    }
+        38 + if (bars == 0) 0 else 14 + bars * 36 + (bars - 1) * 2
+    })
     val pillSide = if (pos == Pos.TOP) Pos.BOTTOM else Pos.TOP
-    val pillH = size(48f, 40f)
+    val pillH = HUD_SCALE * 48
     val opposite = when (pos) { Pos.LEFT -> Pos.RIGHT; Pos.RIGHT -> Pos.LEFT; Pos.TOP -> Pos.BOTTOM; Pos.BOTTOM -> Pos.TOP }
-    val stats = if (beside) dock(opposite, 176 + 2 * pad, 0f, high = 304 + 2 * pad)
-                else dock(opposite, 77 + 2 * pad, if (pill) pillH + size(14f, 8f) else 0f)
-    return HudLayout(p, tight, pad, dock(pos, readoutDeep, 0f), stats, dock(pillSide, pillH, 0f).t, pillH, size(36f, 20f))
+    val stats = if (beside) dock(opposite, HUD_SCALE * (176 + 2 * pad), HUD_SCALE * (304 + 2 * pad))
+                else dock(opposite, HUD_SCALE * (77 + 2 * pad), long, if (pill) pillH + HUD_SCALE * 14 else 0f)
+    return HudLayout(p, pad, dock(pos, readoutDeep, long), stats, dock(pillSide, pillH, long).t, pillH, 36f)
 }
 
 /** The channel's label (channelLabel): what is big and what is small under it. Without a name the frequency is big. */
