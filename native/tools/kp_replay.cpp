@@ -5,6 +5,7 @@
 //       [--no-levels] [--no-flywheel] [--no-hold] [--no-coast] [--no-filter] [--ridge] [--hold-torn] [--noise-filter] [--follow]
 //       --hold-torn, --noise-filter: the picture switches of video.h (PictureOpts). --follow: the carrier followed while
 //       the signal is weak (DecoderOpts::follow_carrier; with --ridge: the ridge under where it has a picture).
+//       --brightness N, --contrast N, --saturation N: the picture adjusted, -100 to 100 each (PictureOpts::look).
 //       --no-half: 32-bit floats throughout, on a core that has 16-bit ones (DecoderOpts::half_floats).
 //       --ridge: the ridge demodulator while the signal is weak (dsp/ridge.h). The five --no-... before it:
 //       what the decoder does to keep a weak signal's picture, each off to see the others by themselves (DecoderOpts)
@@ -17,6 +18,7 @@
 //       what the recording itself shows is printed first.
 //   kp_replay REC.cs16 --frames | ffplay -f rawvideo -pixel_format rgb0 -video_size 720x484 -i -
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -41,6 +43,18 @@ static double json_number(const std::string &txt, const char *key) {
   if (p == std::string::npos) return NAN;
   const auto c = txt.find(':', p + std::strlen(key) + 2);  // after the key (sigmf keys contain ':')
   return std::atof(txt.c_str() + c + 1);
+}
+
+// One of the picture's three values off the command line.
+static int8_t percent(const std::string &option, const char *text) {
+  int v = 0;
+  const char *const end = text + std::strlen(text);
+  const auto [stop, err] = std::from_chars(text, end, v);
+  if (err != std::errc() || stop != end || v < -100 || v > 100) {
+    std::fprintf(stderr, "%s: a whole number from -100 to 100\n", option.c_str());
+    std::exit(2);
+  }
+  return static_cast<int8_t>(v);
 }
 
 int main(int argc, char **argv) {
@@ -71,6 +85,9 @@ int main(int argc, char **argv) {
     else if (k == "--ridge") o.ridge = true;  // the ridge demodulator while the signal is weak (dsp/ridge.h)
     else if (k == "--hold-torn") pic.hold_torn = true;  // Hold torn lines (dsp/torn_lines.h)
     else if (k == "--noise-filter") pic.noise_filter = true;  // Noise filter (dsp/noise_filter.h)
+    else if (k == "--brightness") pic.brightness = percent(k, v());
+    else if (k == "--contrast") pic.contrast = percent(k, v());
+    else if (k == "--saturation") pic.saturation = percent(k, v());
     else if (k == "--no-half") o.half_floats = false;  // 32-bit floats throughout (DecoderOpts::half_floats)
     else if (k == "--follow") o.follow_carrier = true;  // Weak signal recovery (dsp/carrier_track.h)
     else if (k == "--b") file_b = v();
@@ -82,7 +99,8 @@ int main(int argc, char **argv) {
     else if (k[0] != '-') file = k;
     else {
       std::fprintf(stderr, "usage: kp_replay REC.cs16 [--offset HZ] [--start S] [--seconds S] [--cnr DB] [--frames] [--woven] [-v]\n"
-                           "       [--no-levels] [--no-flywheel] [--no-hold] [--no-coast] [--no-filter]\n");
+                           "       [--no-levels] [--no-flywheel] [--no-hold] [--no-coast] [--no-filter]\n"
+                           "       [--brightness N] [--contrast N] [--saturation N]\n");
       return 2;
     }
   }
