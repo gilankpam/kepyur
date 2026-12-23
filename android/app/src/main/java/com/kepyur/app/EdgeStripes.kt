@@ -47,6 +47,6 @@ class EdgeStripes(ctx: Context) : View(ctx) {
         glowL.setBounds(bi, 0, bi + g, height); glowR.setBounds(width - bi - g, 0, width - bi, height)
         glowL.alpha = (255 * a).toInt(); glowR.alpha = glowL.alpha
         glowL.draw(c); glowR.draw(c)
-        if (fade.pulsing) postInvalidateDelayed(40)
+        fade.drawn()
     }
 }

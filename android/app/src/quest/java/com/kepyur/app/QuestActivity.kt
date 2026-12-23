@@ -105,7 +105,7 @@ class QuestActivity : MainActivity() {
     override fun cardUp(up: Boolean) {
         carded = up
         backing.visibility = if (up) View.VISIBLE else View.GONE
-        if (up) { hud.show(null); glow.show(Tone.NONE, false) }
+        if (up) { hud.show(null); glow.clear() }   // no 2 s hold: the card is smaller than the glow
     }
 
     override fun layoutPanel() {}   // the picture never slides here

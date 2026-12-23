@@ -25,6 +25,7 @@ class QuestGlow(ctx: Context) : View(ctx) {
     }
 
     fun show(t: Tone, pulse: Boolean) = fade.show(t, pulse)
+    fun clear() = fade.clear()
 
     // shortcut: first guess at the strength and its falloff, tune in the headset
     private fun make() {
@@ -56,6 +57,6 @@ class QuestGlow(ctx: Context) : View(ctx) {
             paint.shader = shader; paint.alpha = a
             c.drawRect(b.l, b.t, b.r, b.b, paint)
         }
-        if (fade.pulsing) postInvalidateDelayed(40)
+        fade.drawn()
     }
 }
