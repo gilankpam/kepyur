@@ -10,6 +10,7 @@
 
 #include "carrier_track.h"
 #include "channel_filter.h"
+#include "discriminator.h"
 #include "half_demod.h"
 #include "torn_lines.h"
 #include "ridge.h"
@@ -40,20 +41,6 @@ void FrontEnd::tune(double hz) {
 #endif
 }
 
-namespace {
-// branch-free atan2 (a polynomial, max error ~1e-4 rad) so the discriminator loop vectorises
-inline float atan2_bf(float y, float x) {
-  const float ax = std::fabs(x), ay = std::fabs(y);
-  const float mx = ax > ay ? ax : ay, mn = ax > ay ? ay : ax;
-  const float a = mn / (mx + 1e-20f);
-  const float s = a * a;
-  float r = ((-0.0464964749f * s + 0.15931422f) * s - 0.327622764f) * s * a + a;
-  r = ay > ax ? 1.57079637f - r : r;
-  r = x < 0 ? 3.14159274f - r : r;
-  return y < 0 ? -r : r;
-}
-}  // namespace
-
 // x2: zeros between the samples, through the halfband (twice its taps). Its odd places are zero but the centre, so each
 // input sample gives one output that is itself (kHb / 4 + 0.5 samples back) and one between, from the even places,
 // which are the same from both ends: six products for each, over I and Q as straight arrays so they vectorise.
@@ -82,83 +69,21 @@ void FrontEnd::bring_up(const cf *x, size_t n) {
   std::copy(_uxi.end() - D, _uxi.end(), _uxi.begin()), _uxi.resize(D);
 }
 
-// The antennas' DC kept up, and with `mix` their streams made for the ridge: m samples behind kLate of history, the
-// mixer as it stands at the first of them.
-void FrontEnd::mix_antennas(const cf *xa, const cf *xb, int m, bool mix) {
-  constexpr int kLate = ChannelFilter::kHistory / 2;
-  const cf *src[2] = {xa, xb};
-  const float pr = _rot.real(), pi = _rot.imag();
-  const float *tr = _tr.data(), *ti = _ti.data();
-  for (int k = 0; k < 2; k++) {
-    if (_ar[k].empty()) _ar[k].assign(kLate + kTab, 0.f), _aq[k].assign(kLate + kTab, 0.f);
-    const float *xf = reinterpret_cast<const float *>(src[k]);  // re, im, re, im ...
-    float sr = 0, si = 0;
-    for (int i = 0; i < m; i++) sr += xf[2 * i], si += xf[2 * i + 1];
-    _adc[k] += (cf(sr / m, si / m) - _adc[k]) * 0.3f;
-    if (!mix) continue;
-    const float er = _adc[k].real(), ei = _adc[k].imag();
-    // the stream of the call before stays in front: its last kLate samples are this one's first
-    float *ar = _ar[k].data(), *aq = _aq[k].data();
-    std::memmove(ar, ar + _alen, kLate * sizeof(float)), std::memmove(aq, aq + _alen, kLate * sizeof(float));
-    ar += kLate, aq += kLate;
-    // (four at a time by hand, the turn worked out once for the two, was no faster on a Quest)
-    for (int i = 0; i < m; i++) {
-      const float xr = src[k][i].real() - er, xi = src[k][i].imag() - ei;
-      const float cr = pr * tr[i] - pi * ti[i], ci = pr * ti[i] + pi * tr[i];
-      ar[i] = xr * cr - xi * ci;
-      aq[i] = xr * ci + xi * cr;
-    }
-  }
-  if (mix) _alen = m;
-}
-
-// demod() with nothing of the combined stream: no channel filter, no discriminator. Zeros go to the ridge, which puts
-// its own in their place (ridge.h), and the carrier's span is kept up by antenna A's stream.
-void FrontEnd::demod_alone(size_t n, std::vector<float> &out, const cf *xa, const cf *xb) {
-  constexpr int kLate = ChannelFilter::kHistory / 2;
-  if (_chan->retune()) tune(_shift + _chan->centre() * 1e6);
-  const float centre = _chan->centre();
-  const bool look = _chan->in_use().width > 0;
-  out.resize(n);  // (zeros)
-  for (float *d = out.data(); n > 0;) {
-    const int m = static_cast<int>(std::min<size_t>(n, kTab));
-    if (look) {
-      mix_antennas(xa, xb, m, true);
-      _chan->look(_ar[0].data() + kLate, _aq[0].data() + kLate, m);
-      _ridge->run(nullptr, nullptr, d, m, centre, true, _ar[0].data(), _aq[0].data(), _ar[1].data(), _aq[1].data());
-    } else {
-      _ridge->run(nullptr, nullptr, d, m, centre, false);
-    }
-    // the mixer on, as demod() has it
-    const cf rot = _rot;
-    _rot *= _stepN;
-    if (m < kTab) _rot = rot * cf(_tr[m], _ti[m]);
-    _rot /= std::abs(_rot);
-    xa += m, xb += m, d += m, n -= m;
-  }
-}
-
-void FrontEnd::demod(const cf *xs, size_t n, std::vector<float> &out, const cf *xa, const cf *xb,
-                     std::vector<uint8_t> *noisy) {
-  demod_any(xs, nullptr, nullptr, n, out, xa, xb, noisy);
+void FrontEnd::demod(const cf *xs, size_t n, std::vector<float> &out, std::vector<uint8_t> *noisy) {
+  demod_any(xs, nullptr, nullptr, n, out, noisy);
 }
 
 void FrontEnd::demod_halves(const uint16_t *r, const uint16_t *q, size_t n, std::vector<float> &out,
                             std::vector<uint8_t> *noisy) {
-  demod_any(nullptr, r, q, n, out, nullptr, nullptr, noisy);
+  demod_any(nullptr, r, q, n, out, noisy);
 }
 
 // xs, or the same stream in 16-bit floats (hr, hq: with _half_demod only)
 void FrontEnd::demod_any(const cf *xs, const uint16_t *hr, const uint16_t *hq, size_t n, std::vector<float> &out,
-                         const cf *xa, const cf *xb, std::vector<uint8_t> *noisy) {
-  (void)hq;  // (arm64's alone)
+                         std::vector<uint8_t> *noisy) {
+  (void)hr, (void)hq;  // (arm64's alone)
   out.clear();
   if (noisy) noisy->clear();
-  _can_alone = _ridge && !_track && xa && xb && !_decimate && !_interpolate;
-  if (!xs && !hr) {  // alone(): the ridge reads the antennas' own streams, and nothing else is worked out
-    if (_can_alone) demod_alone(n, out, xa, xb);
-    return;
-  }
   if (_interpolate) {
     bring_up(xs, n);
     xs = _up.data();
@@ -259,14 +184,6 @@ void FrontEnd::demod_any(const cf *xs, const uint16_t *hr, const uint16_t *hq, s
       wr[i] = xr * cr - xi * ci;
       wi[i] = xr * ci + xi * cr;
     }
-    // The two antennas' own streams for the ridge: the same DC removal and mixer, and as late as the channel filter
-    // makes the stream (without its filtering: a bin at the edge takes a fifth more noise from the halving).
-    // Only while the ridge's output goes out: while it only looks, it looks at the combined stream, which is there
-    // anyway. (The antennas' DC is kept up all the while it looks, so that it is right when their streams are wanted.
-    // Their kLate samples of history are then old ones: a hop of a spectrum that is a little off.)
-    // shortcut: at 20 MS/s only; at 40 and 10 the ridge searches the combined stream
-    const bool ants = look && _can_alone && _ridge->in();
-    if (look && _can_alone) mix_antennas(xa, xb, m, ants);
     _rot *= _stepN;
     if (m < kTab) {  // a short chunk: the next one starts at step^m, not step^kTab
       _rot = cf(pr, pi) * cf(tr[m], ti[m]);
@@ -328,26 +245,16 @@ void FrontEnd::demod_any(const cf *xs, const uint16_t *hr, const uint16_t *hq, s
       yr = r - CarrierTrack::kDelay, yi = q - CarrierTrack::kDelay;
       if (!followed) _prev = cf(yr[-1], yi[-1]);
     }
-    float lr = _prev.real(), li = _prev.imag();
     if (followed) {
       if (_ridge) hand_over(yr, yi, d, ny, centre, look);
     } else if (ny > 0) {
-      d[0] = atan2_bf(yi[0] * lr - yr[0] * li, yr[0] * lr + yi[0] * li) * k;
-      for (int j = 1; j < ny; j++) {
-        const float re = yr[j] * yr[j - 1] + yi[j] * yi[j - 1];
-        const float im = yi[j] * yr[j - 1] - yr[j] * yi[j - 1];
-        d[j] = atan2_bf(im, re) * k;
-      }
+      discriminate(yr, yi, ny, _prev.real(), _prev.imag(), k, d);
       _prev = cf(yr[ny - 1], yi[ny - 1]);
       if (centre != 0)
         for (int j = 0; j < ny; j++) d[j] += centre;
       if (_ridge && _track) hand_over(yr, yi, d, ny, centre, look);
-      else if (_ridge) {
-        if (ants) _ridge->run(yr, yi, d, ny, centre, look, _ar[0].data(), _aq[0].data(), _ar[1].data(), _aq[1].data());
-        else _ridge->run(yr, yi, d, ny, centre, look);
-      }
+      else if (_ridge) _ridge->run(yr, yi, d, ny, centre, look);
     }
-    if (xa && xb) xa += m, xb += m;
     xs += m;
     n -= m;
   }

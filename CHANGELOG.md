@@ -11,7 +11,8 @@
   noise, lines torn by interference are held from the picture before, and colour noise is smoothed (the three are
   from fpvDROID). At the very edge of range, where that picture is gone too, a soft picture without colour is kept
   for a little longer before the snow; at 10 MS/s that soft picture is all the boost gives. The usual picture comes
-  back as the signal does. Uses more CPU on a weak signal. Not in the web app yet, and not yet flown.
+  back as the signal does. Uses more CPU on a weak signal. Not in the web app yet. Flown once
+  so far, on a Quest; not yet tried on a phone.
 - **Less CPU for analog on a Quest and on recent phones**: the receiver's filters, the colour (comb) filter, the
   noise filter, combining two antennas at 40 MS/s and following a weak signal (Weak signal boost) count in 16-bit
   floats where the processor has them (mostly from fpvDROID). On a Quest 3S the demodulator takes a quarter less

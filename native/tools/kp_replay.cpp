@@ -2,14 +2,12 @@
 // or .sigmf-data + .sigmf-meta) and print lock numbers. The bench for lock robustness.
 //
 //   kp_replay REC.cs16 [--offset HZ] [--start S] [--seconds S] [--cnr DB] [--frames] [--woven] [--stabilize] [-v]
-//       [--no-levels] [--no-flywheel] [--no-hold] [--no-coast] [--no-filter] [--ridge] [--ridge-sum] [--hold-torn] [--noise-filter] [--follow]
+//       [--no-levels] [--no-flywheel] [--no-hold] [--no-coast] [--no-filter] [--ridge] [--hold-torn] [--noise-filter] [--follow]
 //       --hold-torn, --noise-filter: the picture switches of video.h (PictureOpts). --follow: the carrier followed while
 //       the signal is weak (DecoderOpts::follow_carrier; with --ridge: the ridge under where it has a picture).
 //       --no-half: 32-bit floats throughout, on a core that has 16-bit ones (DecoderOpts::half_floats).
-//       --ridge: the ridge demodulator while the signal is weak (dsp/ridge.h); --ridge-sum:
-//       the same on the two antennas' spectra added (with --b) instead of the combined stream's while it is in,
-//       and nothing combined or demodulated beside it then (FrontEnd::alone). The five before them: what the decoder does to keep a weak signal's picture, each off to see the others by
-//       themselves (DecoderOpts)
+//       --ridge: the ridge demodulator while the signal is weak (dsp/ridge.h). The five --no-... before it:
+//       what the decoder does to keep a weak signal's picture, each off to see the others by themselves (DecoderOpts)
 //   kp_replay REC.cs16 --b REC-b.cs16 [--only-b] [--select] [--skew N]
 //       the second antenna's recording beside it (kepyur's own two-antenna recordings): both are combined
 //       (dsp/combine.h) and decoded. --undc (with or without --b): the adapter's DC filter undone first
@@ -49,7 +47,6 @@ int main(int argc, char **argv) {
   std::string file, file_b;
   double offset = NAN, start = 0, seconds = 0, cnr = 0, fs = 40e6, mix = 0;
   bool frames = false, woven = false, as20 = false, stabilize = false, only_b = false, select = false, undc = false;
-  bool ridge_sum = false;
   PictureOpts pic;
   int skew = -1;
   DecoderOpts o;
@@ -71,8 +68,7 @@ int main(int argc, char **argv) {
     else if (k == "--no-hold") o.hold = false;
     else if (k == "--no-coast") o.coast = false;
     else if (k == "--no-filter") o.channel_filter = false;
-    else if (k == "--ridge") o.ridge = true;
-    else if (k == "--ridge-sum") o.ridge = ridge_sum = true;  // ... on the two antennas' spectra added (with --b), not the combined stream's  // the ridge demodulator while the signal is weak (dsp/ridge.h)
+    else if (k == "--ridge") o.ridge = true;  // the ridge demodulator while the signal is weak (dsp/ridge.h)
     else if (k == "--hold-torn") pic.hold_torn = true;  // Hold torn lines (dsp/torn_lines.h)
     else if (k == "--noise-filter") pic.noise_filter = true;  // Noise filter (dsp/noise_filter.h)
     else if (k == "--no-half") o.half_floats = false;  // 32-bit floats throughout (DecoderOpts::half_floats)
@@ -265,7 +261,6 @@ int main(int argc, char **argv) {
   const bool both = fb && !only_b;
   std::vector<float> dbuf;
   std::vector<uint8_t> noisy;  // the carrier follower's marks of dbuf (FrontEnd::demod)
-  std::vector<cf> xa;
   // The antennas combined into 16-bit floats and demodulated from them where the radio would (Radio::watch_analog;
   // --no-half: never): x16, the ADC's integers again, which is not timed (the radio has them from the bank's words)
   std::vector<int16_t> x16[4];
@@ -275,8 +270,6 @@ int main(int argc, char **argv) {
   size_t done = 0, next_report = static_cast<size_t>(fs);
   uint64_t last_frames = 0;
   const auto t0 = std::chrono::steady_clock::now();
-  bool was_alone = false;
-  size_t n_alone = 0, alone_starts = 0;
   while (done < total) {
     const size_t n = read_block(std::min<size_t>(65536, total - done));
     if (!n) break;
@@ -294,53 +287,36 @@ int main(int argc, char **argv) {
       nn = dec20(x.data(), n, hist20, ph20);
       if (both) dec20(xb.data(), n, hist20_b, ph20_b);
     }
-    // --ridge-sum: the ridge is given the antennas' own streams, and while it alone is read (FrontEnd::alone) nothing
-    // is combined. In stretches of a bank's length there, so that alone() is asked as often as the watch would.
-    const bool sum = both && ridge_sum && !as20;
-    for (size_t at = 0, m; at < nn; at += m) {
-      m = sum ? std::min<size_t>(4096, nn - at) : nn;
-      cf *xp = x.data() + at, *bp = xb.data() + at;
-      bool half = false;
+    bool half = false;
 #if defined(__aarch64__)
-      half = both && !sum && !undc && !as20 && noise_sd == 0 && mix == 0 && fs_dec >= 40e6 && fe.takes_halves() && combiner.halves(m);
-      if (half) {
-        for (int t = 0; t < 4; t++) {
-          x16[t].resize(m);
-          const cf *from = t < 2 ? xp : bp;
-          for (size_t i = 0; i < m; i++) x16[t][i] = static_cast<int16_t>(t % 2 ? from[i].imag() : from[i].real());
-        }
-        h16.resize(2 * m + 16);
+    half = both && !undc && !as20 && noise_sd == 0 && mix == 0 && fs_dec >= 40e6 && fe.takes_halves() && combiner.halves(nn);
+    if (half) {
+      for (int t = 0; t < 4; t++) {
+        x16[t].resize(nn);
+        const cf *from = t < 2 ? x.data() : xb.data();
+        for (size_t i = 0; i < nn; i++) x16[t][i] = static_cast<int16_t>(t % 2 ? from[i].imag() : from[i].real());
       }
-#endif
-      const auto tc = std::chrono::steady_clock::now();
-      const bool alone = sum && fe.alone();
-      if (sum && !alone) xa.assign(xp, xp + m);  // (antenna A as it was: the combiner writes over it)
-#if defined(__aarch64__)
-      if (half) {
-        const int16_t *const p[4] = {x16[0].data(), x16[1].data(), x16[2].data(), x16[3].data()};
-        combiner.process(p, m, h16.data(), h16.data() + m);
-        n_half += m;
-      } else
-#endif
-      if (both && !alone) {
-        if (was_alone) combiner.restart();
-        combiner.process(xp, bp, m);
-      }
-      if (alone && !was_alone) alone_starts++;
-      was_alone = alone;
-      if (alone) n_alone += m;
-      const auto ta = std::chrono::steady_clock::now();
-      t_combine += std::chrono::duration<double>(ta - tc).count();
-      noisy.clear();
-      if (half) fe.demod_halves(h16.data(), h16.data() + m, m, dbuf, &noisy);
-      else if (alone) fe.demod(nullptr, m, dbuf, xp, bp);
-      else if (sum) fe.demod(xp, m, dbuf, xa.data(), bp);
-      else fe.demod(xp, m, dbuf, nullptr, nullptr, &noisy);
-      const auto tb = std::chrono::steady_clock::now();
-      fe.decode(dbuf, 0, noisy.empty() ? nullptr : noisy.data());
-      t_demod += std::chrono::duration<double>(tb - ta).count();
-      t_decode += std::chrono::duration<double>(std::chrono::steady_clock::now() - tb).count();
+      h16.resize(2 * nn + 16);
     }
+#endif
+    const auto tc = std::chrono::steady_clock::now();
+#if defined(__aarch64__)
+    if (half) {
+      const int16_t *const p[4] = {x16[0].data(), x16[1].data(), x16[2].data(), x16[3].data()};
+      combiner.process(p, nn, h16.data(), h16.data() + nn);
+      n_half += nn;
+    } else
+#endif
+    if (both) combiner.process(x.data(), xb.data(), nn);
+    const auto ta = std::chrono::steady_clock::now();
+    t_combine += std::chrono::duration<double>(ta - tc).count();
+    noisy.clear();
+    if (half) fe.demod_halves(h16.data(), h16.data() + nn, nn, dbuf, &noisy);
+    else fe.demod(x.data(), nn, dbuf, &noisy);
+    const auto tb = std::chrono::steady_clock::now();
+    fe.decode(dbuf, 0, noisy.empty() ? nullptr : noisy.data());
+    t_demod += std::chrono::duration<double>(tb - ta).count();
+    t_decode += std::chrono::duration<double>(std::chrono::steady_clock::now() - tb).count();
     done += n;
     if (done >= next_report) {
       next_report += static_cast<size_t>(fs);
@@ -365,9 +341,6 @@ int main(int argc, char **argv) {
                (unsigned long long)s.level_jumps, (unsigned long long)s.fields_coasted, (unsigned long long)s.starts_put_right,
                (unsigned long long)s.holds, (unsigned long long)s.filter_changes,
                s.lines ? 100.0 * s.lines_locked / s.lines : 0.0);
-  if (alone_starts)
-    std::fprintf(stderr, "ridge alone: %.1f%% of the time, begun %zu times (%.0f a second)\n", 100.0 * n_alone / done, alone_starts,
-                 alone_starts / (done / fs));
   if (both && select) std::fprintf(stderr, "select: %lu switches (%.0f a second)\n", combiner.switches(), combiner.switches() / (done / fs));
   if (stabilize && steady_n)
     std::fprintf(stderr, "stabilize: %.2f ms a field, %d of %d fields with nothing to measure, corrections up to %.1f px and %.2f degrees\n",

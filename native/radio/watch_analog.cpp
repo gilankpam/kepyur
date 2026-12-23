@@ -289,7 +289,6 @@ void Radio::watch_analog(Bank &b) {
     if (b.gain_db >= 0 && std::fabs(b.gain_db - gain) >= 1) gain = std::round(b.gain_db);
     _repair.bank({b.fs, b.shift_hz, gain}, now_ms(), _iq, _combiner ? &_iq_b : nullptr);
   }
-  // (The ridge reads the combined stream: its reading of the antennas' own, FrontEnd::alone, is the bench's alone.)
   if (_combiner && !half) {
     _combiner->process(_iq.data(), _iq_b.data(), _iq.size());
     if (_ant_active >= 0) _ant_active = _combiner->selected();
@@ -342,7 +341,7 @@ void Radio::demod_analog_loop() {
       }
     }
     if (blk.n) blk.fe->demod_halves(blk.half.data(), blk.half.data() + blk.n, blk.n, d, &noisy);
-    else blk.fe->demod(blk.iq.data(), blk.iq.size(), d, nullptr, nullptr, &noisy);
+    else blk.fe->demod(blk.iq.data(), blk.iq.size(), d, &noisy);
     {
       std::lock_guard<std::mutex> l(_mqm);
       if (blk.n && _hpool.size() < 256) _hpool.push_back(std::move(blk.half));

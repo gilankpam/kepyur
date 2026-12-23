@@ -38,14 +38,7 @@ public:
   // output (MHz); it becomes the output kDelay samples back: the discriminator's, or the ridge's where the signal was
   // weak. look: the stream is worth searching (the front end: the channel filter is in); without it nothing is
   // searched and the discriminator's goes through.
-  // ar, aq, br, bq: the two antennas' own streams, mixed as r, q are and in step with them (null: none). With them
-  // the spectrum is taken of each and the energies added, bin by bin, each over its own noise: nothing has to be
-  // lined up, and nothing cancels where the combiner that made r, q had the antennas' phase wrong (a fast fade).
-  // The streams may be other ones from one call to the next: the search goes on (they hold the same carrier).
-  // r, q null (with the antennas' streams): nothing was demodulated, d holds nothing. What comes out for these
-  // samples is the ridge's, and for the kSettle after them, whatever the signal's strength by then.
-  void run(const float *r, const float *q, float *d, int n, float centre, bool look, const float *ar = nullptr,
-           const float *aq = nullptr, const float *br = nullptr, const float *bq = nullptr);
+  void run(const float *r, const float *q, float *d, int n, float centre, bool look);
 
   // The line's length in samples and the lines in a field (262.5 / 312.5): where the lines above and below and the
   // field before are. Any thread.
@@ -54,15 +47,9 @@ public:
     _field_lines.store(static_cast<float>(field_lines), std::memory_order_relaxed);
   }
   bool in() const { return _in.load(std::memory_order_relaxed); }       // the ridge's output is going out
-  // run()'s side: the signal is weak by the latch, so the ridge's output goes out for what is coming in now (as far
-  // as can be told two blocks behind) and the discriminator's is not looked at
-  bool weak() const { return _use; }
   // The latch from outside, for whoever knows the signal's strength better (the front end with the carrier follower,
   // demod.cpp): from the next block searched the ridge's output goes out, or does not. Never called: its own measure.
   void told(bool weak) { _told = weak; }
-  // Samples a stream that is demodulated again after a stretch that was not takes to be whole: two blocks of the
-  // combiner (Combiner::restart) and the channel filter's history.
-  static constexpr int kSettle = 3 * 1024;
   float peak() const { return _peak.load(std::memory_order_relaxed); }  // the strongest bin over the noise, lately
 
 private:
@@ -71,11 +58,12 @@ private:
   static constexpr int kHist = 128;         // hops of a search's scores kept: a block and the look ahead
   static constexpr int kTrack = 32768;      // hops of the first search's track kept: more than a field
   static constexpr int kOut = 8192;         // samples of output kept
-  float kLamMhz = 7, kPull = 12, kPullField = 24, kCap = 0.4f;  // TEMP tunable
-  static constexpr bool kCap3 = true;       // (pulls() writes three bins a pull: kCap under a bin and a half, 0.47 MHz)
-  float kIn = 30, kOutAt = 45;
+  static constexpr float kLamMhz = 7;       // what a jump costs, a MHz
+  static constexpr float kPull = 12, kPullField = 24;  // the pull to the lines above and below, and to the field before
+  static constexpr float kCap = 0.4f;       // MHz a pull reaches (three bins are written: under a bin and a half, 0.47)
+  static constexpr float kIn = 30, kOutAt = 45;  // the block's mean strongest bin over the noise: in below, out above
   static constexpr int kPhases = 96;        // hops in the longest line, and some
-  float kFold = 6;         // how much the lines' fold counts beside a hop's own energy  // the block's mean strongest bin over the noise: in below, out above
+  static constexpr float kFold = 6;         // how much the lines' fold counts beside a hop's own energy
 
   // One of the two searches: its scores go on hop by hop, each hop taken once.
   struct Pass {
@@ -85,8 +73,8 @@ private:
     void start(uint64_t h);
   };
 
-  void hops4(uint64_t h, float centre, const float *const in[2][2]);  // hops h .. h + 3
-  // e: hop h's energies by slot, over the noise, the antennas' added; pk: the most of them
+  void hops4(uint64_t h, float centre, const float *const in[2]);  // hops h .. h + 3
+  // e: hop h's energies by slot, over the noise; pk: the most of them
   void take(uint64_t h, const float *e, float pk, float centre);
   void block(uint64_t b);
   // The pass's scores on through the hops before `to`, then its track back from there: the bins of [g0, g0 + kBlock).
@@ -103,15 +91,13 @@ private:
   uint64_t _fresh = 0;                       // ... of them looked at without a break, to now
   uint64_t _first = 0;                       // the first hop of this stretch of looking
   uint64_t _blocks = 0;                      // blocks searched once so far (the next: _blocks)
-  int _ants = 1;                             // streams searched: the one, or the two antennas'
   static constexpr int kSpan = 5 * kHopIn;   // samples under four hops: each 32, a hop apart
-  float _tail[2][2][kSpan] = {};             // each stream's (r, q) last samples of the call before
+  float _tail[2][kSpan] = {};                // the stream's (r, q) last samples of the call before
   std::vector<float> _e;                     // kRing x kSlots: energy over noise
   std::vector<float> _cen;                   // kRing: `centre` at each hop
   std::vector<float> _pk;                    // kRing: the strongest bin over the noise
-  float _noise[2] = {};                      // each stream's noise in a bin ...
-  int _noise_n[2] = {};                      // ... and of how many groups of hops it is the mean (up to 256)
-  uint64_t _good = 0;                        // the first sample whose discriminator output is whole (kSettle)
+  float _noise = 0;                          // the noise in a bin ...
+  int _noise_n = 0;                          // ... and of how many groups of hops it is the mean (up to 256)
   // What is the same in every line (the sync pulse, the porches): each bin's energy by where in the line the hop is,
   // averaged over some 32 lines, less the noise; and how much of it is in one place (0 to 1). A hop's energies have
   // this added where it is sharp. It is why the track goes down into the sync pulses of a signal too weak for one

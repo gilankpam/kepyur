@@ -121,7 +121,7 @@ struct DecoderOpts {
   // what the lines before say of it, ahead of the discriminator, through a filter the narrower the weaker the signal.
   // Keeps the colour. With it the stream reaches the decoder 23 samples later, always. With the ridge as well, the
   // ridge is in by the follower's reading of the carrier, under where the follower has a picture and over where
-  // there is no signal at all (FrontEnd::hand_over, demod.cpp), and it reads the combined stream only.
+  // there is no signal at all (FrontEnd::hand_over, demod.cpp).
   bool follow_carrier = false;
   // On an arm64 core with ARMv8.2's 16-bit float arithmetic (half.h: a Quest, most phones since 2018), fpvDROID's
   // filters in 16-bit floats, eight to a register where 32-bit ones are four: the channel filter and the carrier
@@ -193,22 +193,13 @@ public:
   // The two halves, for running them on two threads: demod() -> discriminator output (MHz at fs_demod),
   // decode() -> frames. Each half is single-threaded.
   // t_end: when the adapter took the last sample of d (steady clock, s; 0: not known), for the frames' LineTimes.
-  // a, b: the two antennas' own streams, x being the two combined (null: none; used by the ridge demodulator alone,
-  // which while its output goes out adds their spectra instead of searching the combined stream's: ridge.h).
-  // x null: as alone() allows.
   // noisy (null: not wanted): filled with decode()'s marks of out where the carrier follower has them, else emptied.
-  void demod(const cf *x, size_t n, std::vector<float> &out, const cf *a = nullptr, const cf *b = nullptr,
-             std::vector<uint8_t> *noisy = nullptr);
+  void demod(const cf *x, size_t n, std::vector<float> &out, std::vector<uint8_t> *noisy = nullptr);
   // The same of a stream in 16-bit floats (their bits: every I at r, every Q at q; in ADC steps, as
   // Combiner::process makes it of the ADC's integers): only where takes_halves() says so (fpvDROID's IqBlock).
   void demod_halves(const uint16_t *r, const uint16_t *q, size_t n, std::vector<float> &out,
                     std::vector<uint8_t> *noisy = nullptr);
   bool takes_halves() const { return _half_demod != nullptr; }
-  // demod()'s side. True: the signal is so weak that the ridge demodulator's output is what goes out, and it reads
-  // the antennas' own streams: the next demod() may be given no x (null) with a and b, and the caller need not make
-  // one (the combiner's work, and here the channel filter's and the discriminator's, is left out). When it is false
-  // again x must be whole within Ridge::kSettle samples of being given again (Combiner::restart).
-  bool alone() const;
   // noisy: of every 32 of d (TornLines::kMark), whether they are noise more than signal (null: not known).
   void decode(const std::vector<float> &d, double t_end = 0, const uint8_t *noisy = nullptr);
   DecoderStats stats() const;
@@ -242,24 +233,18 @@ private:
   void set_shift(double shift_hz);
   void tune(double hz);
   Decoder *_dec;
-  cf _adc[2]{};                    // the antennas' own streams for the ridge: their DC, and mixed, with the channel
-  std::vector<float> _ar[2], _aq[2];  // filter's delay of history in front
   Ridge *_ridge = nullptr;         // the ridge demodulator (ridge.h); null: none (DecoderOpts::ridge)
-  bool _can_alone = false;         // the last demod() had the antennas' streams, at a rate the ridge reads them at
-  int _alen = 0;                   // samples of _ar, _aq behind their history
-  void mix_antennas(const cf *a, const cf *b, int m, bool mix);
-  void demod_alone(size_t n, std::vector<float> &out, const cf *a, const cf *b);
   void hand_over(const float *r, const float *q, float *d, int n, float centre, bool look);
   // The carrier followed, behind the channel filter (DecoderOpts::follow_carrier; null: not); that filter's output
   // with the samples before it in front, which the follower reads back over and the discriminator reads as late;
   // the decoder's line period (decode()'s, 0: it has none), and the one the demod() in hand follows by (0: it does not)
   CarrierTrack *_track = nullptr;
-  // At 40 MS/s on a core with 16-bit floats (DecoderOpts::half_floats; not with the ridge alone): demod()'s mixer,
+  // At 40 MS/s on a core with 16-bit floats (DecoderOpts::half_floats; not with the ridge without the follower): demod()'s mixer,
   // halfband, channel filter and discriminator in them (half_demod.h, fpvDROID's). Null: in 32-bit floats.
   class HalfDemod;
   HalfDemod *_half_demod = nullptr;
-  void demod_any(const cf *x, const uint16_t *hr, const uint16_t *hq, size_t n, std::vector<float> &out, const cf *a,
-                 const cf *b, std::vector<uint8_t> *noisy);
+  void demod_any(const cf *x, const uint16_t *hr, const uint16_t *hq, size_t n, std::vector<float> &out,
+                 std::vector<uint8_t> *noisy);
   static constexpr int kPast = 64;
   WithHistory<float, kPast> _past_r, _past_q;
   std::atomic<float> _period{0};

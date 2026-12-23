@@ -46,6 +46,13 @@ add_executable(kp_replay tools/kp_replay.cpp)
 target_link_libraries(kp_replay PRIVATE kepyur_dsp)
 target_compile_options(kp_replay PRIVATE -O2 -Wall)
 
+# ---- the 16-bit floats against the 32-bit ones: arm64 only (scripts/test-half.sh runs it in an emulator) ----
+if(ANDROID)
+  add_executable(kp_half_tests EXCLUDE_FROM_ALL tests/half_tests.cpp)
+  target_link_libraries(kp_half_tests PRIVATE kepyur_dsp)
+  target_compile_options(kp_half_tests PRIVATE -O2 -Wall -Wextra)
+endif()
+
 # ---- desktop tools and tests: ctest -L kp (wifi-sdr / devourer register their own, which are not built here) ----
 if(NOT ANDROID)
   find_package(Threads REQUIRED)
@@ -57,6 +64,9 @@ if(NOT ANDROID)
   target_link_libraries(kp_combine_test PRIVATE kepyur_dsp)
   target_compile_options(kp_combine_test PRIVATE -O2 -Wall -Wextra -UNDEBUG)
   add_test(NAME combine COMMAND kp_combine_test)
+  # the arm64 code in 16-bit floats, in an emulator (skipped without the NDK or qemu)
+  add_test(NAME half COMMAND ${KEPYUR_ROOT}/scripts/test-half.sh)
+  set_tests_properties(half PROPERTIES LABELS kp SKIP_RETURN_CODE 77 PROCESSORS 5)
   # the analog decoder's strips, on a recording from rec/ (not in the repository): only where it is
   if(EXISTS "${KEPYUR_ROOT}/rec/rec-164411.cs16")
     add_executable(kp_strips_test tests/strips_test.cpp)

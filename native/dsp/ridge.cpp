@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <cstring>
 
 #include "vec.h"
@@ -85,68 +84,62 @@ Ridge::Ridge(double fs)
       _phase(kRing), _track(kTrack), _out(kOut) {
   static_assert(kHist >= kBlock + kAhead && kRing >= 3 * kBlock + kAhead);
   _line.store(static_cast<float>(fs * 63.5556e-6 / kHopIn));
-  auto env = [](const char *k, float &v) { if (const char *s = std::getenv(k)) v = static_cast<float>(std::atof(s)); };  // TEMP
-  env("KP_R_LAM", kLamMhz), env("KP_R_PULL", kPull), env("KP_R_FIELD", kPullField), env("KP_R_CAP", kCap);
-  env("KP_R_IN", kIn), env("KP_R_OUT", kOutAt), env("KP_R_FOLD", kFold);
   _p1.hist.resize(kHist * 2 * W), _p2.hist.resize(kHist * 2 * W);
   const float lam = static_cast<float>(kLamMhz * _df);
   for (int s = 0; s < W; s++) _ramp[s] = lam * bin_at(s);
 }
 
-// The energies of hops h .. h + 3, of each stream, each over its noise; all of it four hops side by side. in[a]:
-// stream a's r and q, the kSpan samples from the first hop's first.
-void Ridge::hops4(uint64_t h, float centre, const float *const in[2][2]) {
+// The energies of hops h .. h + 3 over the noise, all of it four hops side by side. in: r and q, the kSpan samples
+// from the first hop's first.
+void Ridge::hops4(uint64_t h, float centre, const float *const in[2]) {
   f4 sum[W];
-  for (int i = 0; i < W; i++) sum[i] = all4(i < S ? 0.f : kNever);
-  for (int a = 0; a < _ants; a++) {
-    // at half rate (pairs summed), then sample i of the four hops side by side: half-rate samples i, i + 8, i + 16,
-    // i + 24
-    f4 x[2][16];
-    for (int c = 0; c < 2; c++) {
-      f4 half[10];
-      for (int k = 0; k < 10; k++) {
-        const f4 lo = load4(in[a][c] + 8 * k), hi = load4(in[a][c] + 8 * k + 4);
-        half[k] = __builtin_shufflevector(lo, hi, 0, 2, 4, 6) + __builtin_shufflevector(lo, hi, 1, 3, 5, 7);
-      }
-      for (int k = 0; k < 4; k++) across(half[k], half[k + 2], half[k + 4], half[k + 6], &x[c][4 * k]);
+  for (int i = S; i < W; i++) sum[i] = all4(kNever);
+  // at half rate (pairs summed), then sample i of the four hops side by side: half-rate samples i, i + 8, i + 16,
+  // i + 24
+  f4 x[2][16];
+  for (int c = 0; c < 2; c++) {
+    f4 half[10];
+    for (int k = 0; k < 10; k++) {
+      const f4 lo = load4(in[c] + 8 * k), hi = load4(in[c] + 8 * k + 4);
+      half[k] = __builtin_shufflevector(lo, hi, 0, 2, 4, 6) + __builtin_shufflevector(lo, hi, 1, 3, 5, 7);
     }
-    // bin i of the 21 is bin i - 10 of the 32: the even ones from the one FFT, the odd from the other (the samples
-    // first turned by half a bin)
-    f4 e[S], all{};
-    {
-      f4 re[16], im[16];
-      for (int i = 0; i < 16; i++) re[i] = x[0][i] * kT.win[i], im[i] = x[1][i] * kT.win[i];
-      fft16(re, im);
-      for (int i = 0; i < S; i += 2) {
-        const int at = rev(((i - kHalf) & 31) >> 1);
-        e[i] = re[at] * re[at] + im[at] * im[at], all += e[i];
-      }
-    }
-    {
-      f4 re[16], im[16];
-      for (int i = 0; i < 16; i++) {
-        re[i] = x[0][i] * kT.turn_r[i] - x[1][i] * kT.turn_i[i];
-        im[i] = x[0][i] * kT.turn_i[i] + x[1][i] * kT.turn_r[i];
-      }
-      fft16(re, im);
-      for (int i = 1; i < S; i += 2) {
-        const int at = rev(((i - kHalf) & 31) >> 1);
-        e[i] = re[at] * re[at] + im[at] * im[at], all += e[i];
-      }
-    }
-    // the noise: the bins but the five in a row that hold the most (the carrier in the window's main lobe), the
-    // four hops' as one
-    f4 five = e[0] + e[1] + e[2] + e[3] + e[4], most = five;
-    for (int i = 5; i < S; i++) five += e[i] - e[i - 5], most = max4(most, five);
-    const float noise = sum4(all - most) * (1.f / (4 * (S - 5)));
-    // (a plain mean of the first 256 groups: after a change of streams the first group's alone is 12 % out, and
-    // the latch goes by it)
-    _noise_n[a] = std::min(_noise_n[a] + 1, 256);
-    _noise[a] += (noise - _noise[a]) / static_cast<float>(_noise_n[a]);
-    const float g = 1 / std::max(_noise[a], 1e-20f);
-    // shortcut: the antennas count alike; by each one's strength when one of them is far the weaker
-    for (int i = 0; i < S; i++) sum[i] += e[i] * g;
+    for (int k = 0; k < 4; k++) across(half[k], half[k + 2], half[k + 4], half[k + 6], &x[c][4 * k]);
   }
+  // bin i of the 21 is bin i - 10 of the 32: the even ones from the one FFT, the odd from the other (the samples
+  // first turned by half a bin)
+  f4 e[S], all{};
+  {
+    f4 re[16], im[16];
+    for (int i = 0; i < 16; i++) re[i] = x[0][i] * kT.win[i], im[i] = x[1][i] * kT.win[i];
+    fft16(re, im);
+    for (int i = 0; i < S; i += 2) {
+      const int at = rev(((i - kHalf) & 31) >> 1);
+      e[i] = re[at] * re[at] + im[at] * im[at], all += e[i];
+    }
+  }
+  {
+    f4 re[16], im[16];
+    for (int i = 0; i < 16; i++) {
+      re[i] = x[0][i] * kT.turn_r[i] - x[1][i] * kT.turn_i[i];
+      im[i] = x[0][i] * kT.turn_i[i] + x[1][i] * kT.turn_r[i];
+    }
+    fft16(re, im);
+    for (int i = 1; i < S; i += 2) {
+      const int at = rev(((i - kHalf) & 31) >> 1);
+      e[i] = re[at] * re[at] + im[at] * im[at], all += e[i];
+    }
+  }
+  // the noise: the bins but the five in a row that hold the most (the carrier in the window's main lobe), the
+  // four hops' as one
+  f4 five = e[0] + e[1] + e[2] + e[3] + e[4], most = five;
+  for (int i = 5; i < S; i++) five += e[i] - e[i - 5], most = max4(most, five);
+  const float noise = sum4(all - most) * (1.f / (4 * (S - 5)));
+  // (a plain mean of the first 256 groups: at the start of a stretch the first group's alone is 12 % out, and
+  // the latch goes by it)
+  _noise_n = std::min(_noise_n + 1, 256);
+  _noise += (noise - _noise) / static_cast<float>(_noise_n);
+  const float g = 1 / std::max(_noise, 1e-20f);
+  for (int i = 0; i < S; i++) sum[i] = e[i] * g;
   f4 pk = sum[0];
   for (int i = 1; i < S; i++) pk = max4(pk, sum[i]);
   // from a bin's four hops side by side to a hop's bins by slot: row r is bins r, 6 + r, 12 + r, 18 + r
@@ -171,9 +164,9 @@ void Ridge::take(uint64_t h, const float *e, float pk, float centre) {
   const int p = std::min(static_cast<int>(_ph), kPhases - 1);
   _phase[at] = static_cast<uint8_t>(p);
   float *f = &_fold[p * W], *fw = &_foldw[p * W], most = 0, all = 0;
-  const float quiet = _ants == 2 ? 2.f : 1.f;  // noise alone: 1 a stream
   for (int s = 0; s < W; s++) {
-    f[s] += (e[s] - quiet - f[s]) * (1.f / 32);
+    // (noise alone: 1)
+    f[s] += (e[s] - 1 - f[s]) * (1.f / 32);
     fw[s] = std::max(f[s], 0.f);
     most = std::max(most, fw[s]), all += fw[s];
   }
@@ -204,7 +197,7 @@ void Ridge::pulls(uint64_t h0, int n, float *add) const {
   const double back[4] = {line, -line, field, field + line};
   const float weight[4] = {kPull, kPull, kPullField / 2, kPullField / 2};
   const int64_t first = static_cast<int64_t>(_first), end = static_cast<int64_t>(_blocks * kBlock);
-  static_assert(kCap3 && kWhere[S + 2] == W - 1);
+  static_assert(kWhere[S + 2] == W - 1);
   std::memset(add, 0, static_cast<size_t>(n) * W * sizeof(float));
   for (int k = 0; k < 4; k++) {
     // (the track there lies between two hops, the same part of the way for all n)
@@ -330,10 +323,8 @@ void Ridge::block(uint64_t b) {
   if (_told >= 0) _use = _told;
   else if (_use ? strength > kOutAt : strength < kIn) _use = !_use;
   const uint64_t g0 = h0 - 2 * kBlock;
-  // ... and where there is no discriminator's output, or not a whole one yet (run(): nothing was demodulated)
-  const bool out = _use || kHopIn * g0 < _good;
-  _in.store(out, std::memory_order_relaxed);
-  if (!out) return;  // (the second search is not run for a stream that goes out as the discriminator had it)
+  _in.store(_use, std::memory_order_relaxed);
+  if (!_use) return;  // (the second search is not run for a stream that goes out as the discriminator had it)
   if (_p2.next != g0 + kAhead) _p2.start(g0), _have_last = false;  // in just now: it starts here
   search(_p2, g0, g0 + kBlock + kAhead, true, bins);
   for (int t = 0; t < kBlock; t++) {
@@ -356,43 +347,29 @@ void Ridge::block(uint64_t b) {
   }
 }
 
-void Ridge::run(const float *r, const float *q, float *d, int n, float centre, bool look, const float *ar,
-                const float *aq, const float *br, const float *bq) {
+void Ridge::run(const float *r, const float *q, float *d, int n, float centre, bool look) {
   constexpr int kMost = 4096;  // (the ring holds the delay and this much)
   static_assert(kDelay + kMost <= kOut);
   if (n <= 0) return;
-  const int ants = ar && aq && br && bq ? 2 : 1;
   if (n > kMost) {
-    run(r, q, d, kMost, centre, look, ar, aq, br, bq);
-    const int o = ants == 2 ? kMost : 0, ro = r ? kMost : 0;
-    run(r + ro, q + ro, d + kMost, n - kMost, centre, look, ar + o, aq + o, br + o, bq + o);
+    run(r, q, d, kMost, centre, look);
+    run(r + kMost, q + kMost, d + kMost, n - kMost, centre, look);
     return;
   }
-  if (!r && ants == 2) _good = _n + n + kSettle;
-  if (!r && ants != 2) look = false;  // (no stream at all)
   const size_t in = _n & (kOut - 1), in1 = std::min<size_t>(n, kOut - in);
   std::memcpy(&_out[in], d, in1 * sizeof(float)), std::memcpy(&_out[0], d + in1, (n - in1) * sizeof(float));
-  if (ants != _ants) {
-    // Other streams from here on. The hops in hand are finished as if the stream before were each of the new ones
-    // (it holds the same carrier: a hop or two of a spectrum that is a little off), and the noise is taken anew.
-    if (ants == 2) std::memcpy(_tail[1], _tail[0], sizeof _tail[0]);
-    _noise_n[0] = _noise_n[1] = 0;
-    _ants = ants;
-  }
-  // shortcut: a stream not looked at any more straight after one that was not demodulated has nothing to go out for
-  // its last kDelay samples (0.2 ms of zeros, as the channel filter leaves); the ridge kept on to _good if it shows
   if (!look) _fresh = 0, _use = false, _in.store(false, std::memory_order_relaxed);
   else {
     if (_fresh == 0) {  // a new stretch: nothing of the one before is used
       _blocks = ((_n + 2 * kHopIn) / kHopIn + kBlock - 1) / kBlock;  // the first whole block
       _first = _blocks * kBlock;
       _p1.start(_first), _p2.start(0);
-      _have_last = false, _use = false, _noise_n[0] = _noise_n[1] = 0, _ph = 0, _good = 0;
+      _have_last = false, _use = false, _noise_n = 0, _ph = 0;
       std::fill(_fold.begin(), _fold.end(), 0.f), std::fill(_foldw.begin(), _foldw.end(), 0.f);
       _in.store(false, std::memory_order_relaxed);
     }
     _fresh += n;
-    const float *src[2][2] = {{ants == 2 ? ar : r, ants == 2 ? aq : q}, {br, bq}};
+    const float *src[2] = {r, q};
     // the four hops h .. h + 3 are whole with sample 16 h + kSpan - 1: sample 15 of every 64
     for (uint64_t s = _n + ((15 - _n) & 63); s < _n + n; s += 4 * kHopIn) {
       if (s + 1 < kSpan + kHopIn) continue;
@@ -400,16 +377,15 @@ void Ridge::run(const float *r, const float *q, float *d, int n, float centre, b
       if (h < _first) continue;
       // their samples: this call's, or the first of them the call before's
       const int from = static_cast<int>(static_cast<int64_t>(s + 1 - kSpan) - static_cast<int64_t>(_n));
-      float joined[2][2][kSpan];
-      const float *in[2][2] = {};
-      for (int a = 0; a < ants; a++)
-        for (int c = 0; c < 2; c++) {
-          in[a][c] = src[a][c] + from;
-          if (from >= 0) continue;
-          std::memcpy(joined[a][c], _tail[a][c] + kSpan + from, -from * sizeof(float));
-          std::memcpy(joined[a][c] - from, src[a][c], (kSpan + from) * sizeof(float));
-          in[a][c] = joined[a][c];
-        }
+      float joined[2][kSpan];
+      const float *in[2] = {};
+      for (int c = 0; c < 2; c++) {
+        in[c] = src[c] + from;
+        if (from >= 0) continue;
+        std::memcpy(joined[c], _tail[c] + kSpan + from, -from * sizeof(float));
+        std::memcpy(joined[c] - from, src[c], (kSpan + from) * sizeof(float));
+        in[c] = joined[c];
+      }
       hops4(h, centre, in);
       // block b can be searched once hop b N + N + kAhead - 1 is in
       if (h + 4 >= kBlock + kAhead && (h + 4 - kAhead) % kBlock == 0) {
@@ -417,12 +393,11 @@ void Ridge::run(const float *r, const float *q, float *d, int n, float centre, b
         if (b >= _blocks && b * kBlock >= _first) block(b);
       }
     }
-    for (int a = 0; a < ants; a++)  // the last kSpan samples, for the hops that end in the next call
-      for (int c = 0; c < 2; c++) {
-        const int keep = std::max(0, kSpan - n);
-        std::memmove(_tail[a][c], _tail[a][c] + kSpan - keep, keep * sizeof(float));
-        std::memcpy(_tail[a][c] + keep, src[a][c] + n - (kSpan - keep), (kSpan - keep) * sizeof(float));
-      }
+    for (int c = 0; c < 2; c++) {  // the last kSpan samples, for the hops that end in the next call
+      const int keep = std::max(0, kSpan - n);
+      std::memmove(_tail[c], _tail[c] + kSpan - keep, keep * sizeof(float));
+      std::memcpy(_tail[c] + keep, src[c] + n - (kSpan - keep), (kSpan - keep) * sizeof(float));
+    }
   }
   const size_t at = (_n - kDelay) & (kOut - 1), at1 = std::min<size_t>(n, kOut - at);
   std::memcpy(d, &_out[at], at1 * sizeof(float)), std::memcpy(d + at1, &_out[0], (n - at1) * sizeof(float));

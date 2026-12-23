@@ -173,7 +173,8 @@ int FrontEnd::HalfDemod::run(In in, int m, int &phase, cf dc, cf rot, const floa
                     _chan->taps(), centre, out);
       return ny;
     }
-    discriminate16(y.r - CarrierTrack::kDelay, y.q - CarrierTrack::kDelay, ny, out, k, centre);
+    const int late = _track ? CarrierTrack::kDelay : 0;  // kepyur: as late as if followed, where it can be (demod.cpp)
+    discriminate16(y.r - late, y.q - late, ny, out, k, centre);
     return ny;
   }
   y.r[-1] = _prev_r, y.q[-1] = _prev_i;

@@ -18,7 +18,7 @@
 #                                            two-antenna take (default rec/ab-still.cs16), one antenna and both, on
 #                                            a fastest core and on one of the next class. BENCH_SKIP=SECONDS starts
 #                                            that far into the take (its weak part), BENCH_FLAGS adds kp_replay options:
-#                                            BENCH_SKIP=11 BENCH_FLAGS=--ridge-sum scripts/phone.sh bench rec/indoor-night.cs16
+#                                            BENCH_SKIP=11 BENCH_FLAGS="--follow --ridge" scripts/phone.sh bench rec/indoor-night.cs16
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PKG=com.kepyur.app

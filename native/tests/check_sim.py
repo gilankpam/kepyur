@@ -75,8 +75,8 @@ def analog(sim):
     st, _ = run(sim, ['--watch', '%.1f' % p[0]['mhz'], '--antennas', 'best'], 6, **env)
     check(st['antennas'] == 2 and st['video']['locked'] and len(st.get('ant_snr_db', [])) == 2 and st.get('ant_active') in (0, 1),
           'best: locked, per-antenna SNR %s, receiving %s' % (st.get('ant_snr_db'), st.get('ant_active')), st)
-    # Weak signal boost on a signal that is not weak: the picture as ever (the decoder made with the ridge demodulator,
-    # the antennas' own streams passed on)
+    # Weak signal boost on a signal that is not weak: the picture as ever (the decoder made with the carrier follower and
+    # the ridge demodulator)
     st, _ = run(sim, ['--watch', '%.1f' % p[0]['mhz'], '--antennas', '2', '--ridge'], 6, **env)
     check(st['antennas'] == 2 and st['video']['locked'] and len(st.get('ant_snr_db', [])) == 2,
           'weak signal boost: locked, per-antenna SNR %s' % st.get('ant_snr_db'), st)

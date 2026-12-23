@@ -27,7 +27,7 @@ eye on your own quad, with no goggles and no receiver module.
   signal is followed under the noise, lines torn by interference are held from the picture before, and colour noise
   is smoothed (Settings → Video → Weak signal boost, off by default; phone and Quest). At the very edge of range,
   and at 10 MS/s, the picture goes soft and without colour instead of to snow. The three at 20 and 40 MS/s are from
-  fpvDROID. Not yet flown.
+  fpvDROID. Flown once so far, on a Quest.
 - **In the browser too.** The [web version](https://gilankpam.github.io/kepyur/) runs the same receiver in
   Chrome or Edge on a computer, with the phone app's screens: a laptop ground station
   with nothing to install. It also works offline and can be installed as an app.

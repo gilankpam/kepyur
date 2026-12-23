@@ -904,8 +904,6 @@ FrontEnd::~FrontEnd() {
   delete _dec;
 }
 
-// (width(): the filter as it is wanted, which the next demod() takes: with it out the ridge does not look)
-bool FrontEnd::alone() const { return _can_alone && _ridge->weak() && _chan->width() > 0; }
 CarrierSpan::Span FrontEnd::span() const { return _chan ? _chan->span() : CarrierSpan::Span{}; }
 
 DecoderStats FrontEnd::stats() const {
@@ -933,7 +931,7 @@ void FrontEnd::decode(const std::vector<float> &d, double t_end, const uint8_t *
 }
 
 void FrontEnd::feed(const cf *xs, size_t n) {
-  demod(xs, n, _dbuf, nullptr, nullptr, &_noisy);
+  demod(xs, n, _dbuf, &_noisy);
   decode(_dbuf, 0, _noisy.empty() ? nullptr : _noisy.data());
 }
 
