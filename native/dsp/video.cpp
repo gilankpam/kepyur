@@ -904,7 +904,6 @@ FrontEnd::~FrontEnd() {
 }
 
 // (width(): the filter as it is wanted, which the next demod() takes: with it out the ridge does not look)
-bool FrontEnd::wants_antennas() const { return _ridge && !_track && !_decimate && !_interpolate && _chan->width() > 0; }
 bool FrontEnd::alone() const { return _can_alone && _ridge->weak() && _chan->width() > 0; }
 CarrierSpan::Span FrontEnd::span() const { return _chan ? _chan->span() : CarrierSpan::Span{}; }
 

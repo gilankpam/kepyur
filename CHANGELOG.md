@@ -15,6 +15,9 @@
 - **Less CPU for analog on a Quest and on recent phones**: the receiver's filters count in 16-bit floats where the
   processor has them (from fpvDROID). On a Quest 3S the demodulator takes a quarter less time at 20 MS/s and nearly
   half less at 40 MS/s. The picture is the same.
+- **Analog keeps up on a weak signal with the boost on** (phone, Quest and web): demodulating now has a processor
+  core of its own, apart from combining the antennas. On a Quest 3S the two together needed more than one core gives
+  at 40 MS/s with Weak signal boost on. Not yet tried on a phone, a Quest or a real adapter.
 - **Spectrum scales to the strongest signal** (scan screen, phone and Quest): a transmitter close by is no longer cut
   off flat at 45 dB; the chart grows in 15 dB steps to fit its peak. Weak bands keep the 45 dB scale.
 - **Colour filter always on** (the setting is gone, phone, Quest and web): analog pictures always get the fewer

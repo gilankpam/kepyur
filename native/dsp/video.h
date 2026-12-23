@@ -202,8 +202,6 @@ public:
   // one (the combiner's work, and here the channel filter's and the discriminator's, is left out). When it is false
   // again x must be whole within Ridge::kSettle samples of being given again (Combiner::restart).
   bool alone() const;
-  // demod()'s side. True: demod() has a use for a and b now (the ridge demodulator looks, at a rate it reads them at).
-  bool wants_antennas() const;
   // noisy: of every 32 of d (TornLines::kMark), whether they are noise more than signal (null: not known).
   void decode(const std::vector<float> &d, double t_end = 0, const uint8_t *noisy = nullptr);
   DecoderStats stats() const;

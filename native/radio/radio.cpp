@@ -114,10 +114,12 @@ void Radio::open(int fd) {
   _banks = 0;
   _dropped = 0;
   _ddropped = 0;
+  _mdropped = 0;
   for (auto &g : _usb_gaps) g = 0;
   _stop = false;
   _rx = std::move(rx);
   _dsp = std::thread([this] { dsp_loop(); });
+  _demod = std::thread([this] { demod_analog_loop(); });
   _decoder = std::thread([this] { decode_analog_loop(); });
   start_stream();
 }
@@ -172,10 +174,13 @@ void Radio::close() {
     _rx->stop();
   }
   if (_dsp.joinable()) _dsp.join();
+  _mqcv.notify_all();
+  if (_demod.joinable()) _demod.join();
   _dqcv.notify_all();
   if (_decoder.joinable()) _decoder.join();
   {
-    std::lock_guard<std::mutex> l(_dqm);
+    std::scoped_lock l(_mqm, _dqm);
+    _mq.clear();
     _dq.clear();
   }
   _fe.reset();
@@ -365,7 +370,7 @@ std::vector<Pilot> Radio::pilots() {
 }
 
 uint64_t Radio::drops() const {
-  uint64_t n = _dropped + _ddropped;
+  uint64_t n = _dropped + _mdropped + _ddropped;
   return n;
 }
 
@@ -505,7 +510,7 @@ void Radio::dsp_loop() {
       {
         std::lock_guard<std::mutex> l(_m);
         step = _mode == Mode::Watch && _watch_rate == kRateAuto &&
-               _auto.counts(t, _banks, _dropped + _ddropped + rs.drops + rs.stale);
+               _auto.counts(t, _banks, _dropped + _mdropped + _ddropped + rs.drops + rs.stale);
         watch_hz = _watch_hz;
       }
       if (step) auto_step(watch_hz);
@@ -688,9 +693,9 @@ std::string Radio::status_json() {
     << ",\"mode\":\"" << modes[static_cast<int>(_mode)] << "\",\"freq_hz\":" << _req_hz
     << ",\"watch_hz\":" << _watch_hz << ",\"fs\":" << rs.fs
     << ",\"banks\":" << _banks.load() << ",\"dropped\":" << _dropped.load()
-    << ",\"decode_dropped\":" << _ddropped.load() << ",\"restarts\":" << rs.restarts
+    << ",\"decode_dropped\":" << _mdropped + _ddropped << ",\"restarts\":" << rs.restarts
     << ",\"reopens\":" << _reopens.load() << ",\"usb_unstable\":" << (_faults.unstable(t) ? "true" : "false")
-    << ",\"dsp_load\":" << _load << ",\"antennas\":" << _ants.load() << ",\"gain_db\":" << _gain_now
+    << ",\"dsp_load\":" << std::max(_load, _mload) << ",\"antennas\":" << _ants.load() << ",\"gain_db\":" << _gain_now
     << ",\"gain_auto\":" << (_gain_db >= kGainAuto ? "true" : "false")
     << ",\"watch_msps\":" << (_mode == Mode::Watch ? wsdr::Receiver::rate_of(_req_rate) / 1e6 : 0)
     << ",\"rate_auto\":" << (_watch_rate == kRateAuto ? "true" : "false");

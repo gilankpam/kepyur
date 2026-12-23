@@ -387,7 +387,7 @@ are in the status (`"latency"`) and in the log's `status:` line:
 | part | what | how |
 |---|---|---|
 | usb queue | a bank of samples waiting for the DSP thread | measured |
-| demod | unpack, combine, demod of that bank | measured |
+| demod | unpack, combine, the wait for the demod thread (up to 26 ms when that is behind) and demod of that bank | measured |
 | decode queue | its samples waiting for the decode thread (up to 26 ms when that thread is behind) | measured |
 | decode | from there to the finished frame | measured |
 | field | a field is shown when it is complete: its last line is new, its first most of a field old; the mean | from the standard: NTSC 7.9 ms, PAL 9.4 ms; 1.0 ms where the phone draws straight into the display's buffer: the field then goes up in strips of 32 lines as they are decoded (Settings → Video → Low latency, on by default); the same on the Quest, where every strip is posted to the picture's layer as it comes, the whole picture each time (485 posts a second, never over 0.7 ms for a buffer: the layer keeps the newest) |
@@ -547,7 +547,14 @@ them), the follower's three → with the hand-over:
 | 20 MS/s, the ridge in (`far-5770`, 2.4 s) | 150 | 479 → 798 (832 in 32-bit floats) | 670 → 535 |
 | 40 MS/s, the ridge in (`home-40` 2 to 4.1 s with noise added to a reading of -5 to -8 dB) | 310 | 599 → 832 (1000 in 32-bit) | 677 → 604 |
 
-So at 40 MS/s with the ridge in the shared thread has 1142 to do in 1000 on a Quest: blocks will be dropped there.
+So at 40 MS/s with the ridge in the shared thread had 1142 to do in 1000 on a Quest, and blocks would have been
+dropped there. Since 2026-12-23 demod has a thread of its own (`Radio::demod_analog_loop`, as fpvDROID has it in its
+`analog_watch.h`): the DSP thread unpacks and combines (310 of those), the demod thread has the 832, the decode
+thread the pictures. The status line has each (`cpu dsp / demod / decode`, `dropped usb / demod / decode`); the
+readout's CPU is the busier of the first two, its second DROP the last two together. PC, `kp_sim` on `rec/home-40`
+with both antennas and the boost: the same frames, lock and re-phases as before, DSP thread 28 % -> 18 % and 9 % for
+demod. Not run on a Quest or a phone: three busy threads on a Quest's three cores (with the USB thread and the
+screen's) are what to look at there.
 (Before: the follower alone has no grid to follow by on those clips, and little to do.) The 16-bit path's hand-over
 (`HalfDemod`) reads the same as the 32-bit one there (lines that find their hsync 32.6 % both, the reading the same).
 The
