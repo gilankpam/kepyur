@@ -64,8 +64,8 @@ scripts/phone.sh record2    # while watching: record 5 s of both antennas into r
 
 ## On the Quest 3 / 3S
 
-The `quest` build is an immersive app: the picture is fixed to the head like goggles, the readout
-and edge warnings beside it, black around it or your room (Settings › Quest view › Passthrough).
+The `quest` build is an immersive app: the picture is fixed to the head like goggles, the readout,
+the Stats and a warning glow around it, black behind them or your room (Settings › Quest view › Passthrough).
 The channel list, manual tune and settings open in a Horizon window over the scene: pinch with the
 left hand, palm toward you, or press the left controller's ≡. Picking a channel closes it.
 
@@ -75,11 +75,13 @@ scripts/phone.sh install
 scripts/phone.sh run        # and scan / tune / logs as on the phone
 ```
 
-Settings › Quest view: Passthrough (off by default), Picture size 30-60° (default 40°), Distance
+Settings › Quest view: Passthrough (off by default) and its opacity (10-100 %), Picture size 30-60° (default 40°), Distance
 0.5-5 m, Stats. Passthrough costs CPU: Horizon holds the CPU at 1.65 GHz (level 3) while it is on,
 the speed of a flat app; with it off, levels 4-5 (1.92-2.05 GHz) are allowed (`trade_cpu_for_gpu_amount`
 -1). The headset's refresh follows the video (60 fps: 120 Hz). The picture and the overlay are
-Android-surface layers the compositor reads itself (`native/quest/`).
+Android-surface layers the compositor reads itself (`native/quest/`). The overlay is a sheet of 1440 x 1080 units,
+879 of them from the eye (`view_size.hpp`), drawn at 1920 x 1440 px whatever the picture's size; `QuestHudLayout.kt`
+places the HUD on it, in the same units. The HUD's look and its cost are not yet checked on a headset.
 
 The app runs on cpu3-5 alone (the `immersive` cpuset). Unasked, Horizon picks the CPU level by
 utilization (`crcs` in logcat: "Clock levels changed"), with dips to 1.65 GHz several times a minute and

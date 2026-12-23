@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A new HUD on the Quest**: big antenna bars around the picture with the dB at their end and a mark where a signal
+  is weak, larger channel, fps and latency, and the Stats on the opposite side. It keeps its size whatever the picture's.
+  The warning is a soft glow around the picture (yellow: a poor picture; red, pulsing: signal lost; blue: it is back)
+  in place of the stripes, and nothing of it covers the video. The phone is as it was. Not yet tried on a headset.
+- **Passthrough opacity** (Quest, Settings → Quest view): how strongly your room shows around the picture, 10 to 100 %;
+  lower fades it towards black. Not yet tried on a headset.
 - **Analog at 10 MS/s holds a transmitter that swings wide** (phone, Quest and web): with a PAL camera on R4 the picture
   tore, jumped and lost its colour at 10 MS/s, though it was fine at 20. Its sync lay just past the edge of what the
   adapter sends at that rate and came in at the wrong end, as white. It is now put back where it belongs. On the

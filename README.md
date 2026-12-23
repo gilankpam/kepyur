@@ -12,7 +12,7 @@ eye on your own quad, with no goggles and no receiver module.
 
 - **Analog video.** One scan looks across the 5.8 GHz bands; NTSC and PAL, in colour.
 - **Meta Quest 3 / 3S.** An immersive mode with the picture fixed in front of you like goggles, over black or
-  your room (passthrough). Adjust the picture size and distance to taste.
+  your room (passthrough, as strong or faint as you like). Adjust the picture size and distance to taste.
 - **Two antennas.** The adapter's two antennas are combined for a cleaner picture that holds through fades
   (Settings → Video → Diversity → Combine). Best is there if you want less CPU: it receives on the better
   antenna alone.
