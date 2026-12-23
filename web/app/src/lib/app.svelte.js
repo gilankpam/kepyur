@@ -140,7 +140,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
       // two adapters look alike (same serial, no bus/port), so each paired one in turn, shown alone to libusb;
       // one another window holds fails its claim
       let list = await paired(), n = list.length, switches = 0, asked = false, op = { ok: false, text: 'adapter not found' }; // unplugged mid-start: none to try
-      const switched = new Set(), usb2 = new Set(); // of list: back from a USB 3 switch (one each); opened at USB 2
+      const switched = new Set(), usb2 = new Set(); // of list: back from a USB 3 switch (one each); at USB 2
       for (let i = 0; i < n; i++) {
         if (usb2.has(list[i])) continue;
         radio.post({ t: 'only', index: i });
@@ -168,6 +168,11 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
             continue;
           }
           switching = false;
+        }
+        if (list[i]?.usbVersionMajor < 3) { // still at USB 2: no video, and its open outlasts the command timeout
+          usb2.add(list[i]);
+          op = { ok: false, text: 'USB 2' };
+          continue;
         }
         op = await cmd('open');
         if (stale()) return;

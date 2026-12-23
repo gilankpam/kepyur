@@ -438,3 +438,18 @@ test('multi_each_adapter_gets_its_own_usb3_switch', async () => {
   expect(s.worker.sent.filter((c) => c === 'usb3').length).toBe(2);
   expect(s.worker.only.at(-1)).toBe(1);
 });
+
+// at USB 2 an open takes longer than the command timeout, and the radio is stuck until it ends: such an adapter is
+// passed over unopened (its one switch tried first)
+test('multi_an_adapter_at_usb2_is_never_opened', async () => {
+  for (const versions of [[2, 3], [3, 2], [2, 2]]) {
+    const s = setupMulti({ devices: 2, replies: { usb3: 'already_tried' } });
+    (await s.usb.getDevices()).forEach((d, i) => (d.usbVersionMajor = versions[i]));
+    let opened = [];
+    s.worker.onCmd = (c) => c === 'open' && opened.push(s.worker.only.at(-1));
+    const good = versions.indexOf(3);
+    expect(await s.app.connect(false)).toBe(good >= 0);
+    expect(opened).toEqual(good >= 0 ? [good] : []);
+    expect(s.app.state).toBe(good >= 0 ? AppState.RUNNING : AppState.USB2);
+  }
+});
