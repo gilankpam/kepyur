@@ -881,13 +881,13 @@ FrontEnd::FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderO
   const bool in16 = o.half_floats && half::cpu_has_fp16();
   if (o.channel_filter && o.hold) _chan = new ChannelFilter(_fs_out, fs_in, shift_hz, o.channel_filter_in, in16);
   if (o.ridge && _chan) _ridge = new Ridge(_fs_out);
-  if (o.follow_carrier && _chan && !_ridge) {
+  if (o.follow_carrier && _chan) {
     _track = new CarrierTrack(_fs_out, in16);
     static_assert(kTab <= CarrierTrack::kMost && kPast >= CarrierTrack::kKept);
     for (auto *v : {&_past_r, &_past_q}) *v = WithHistory<float, kPast>(kTab);
   }
 #if defined(__aarch64__)
-  if (in16 && _decimate && !_ridge) _half_demod = new HalfDemod(_h, _chan, _track);
+  if (in16 && _decimate && (!_ridge || _track)) _half_demod = new HalfDemod(_h, _chan, _track);
 #endif
   if (_interpolate) _dec->chip_filter(static_cast<float>(-shift_hz / 1e6));  // (10 MS/s: the 10 MHz channel)
   set_shift(shift_hz);
@@ -904,7 +904,7 @@ FrontEnd::~FrontEnd() {
 }
 
 // (width(): the filter as it is wanted, which the next demod() takes: with it out the ridge does not look)
-bool FrontEnd::wants_antennas() const { return _ridge && !_decimate && !_interpolate && _chan->width() > 0; }
+bool FrontEnd::wants_antennas() const { return _ridge && !_track && !_decimate && !_interpolate && _chan->width() > 0; }
 bool FrontEnd::alone() const { return _can_alone && _ridge->weak() && _chan->width() > 0; }
 CarrierSpan::Span FrontEnd::span() const { return _chan ? _chan->span() : CarrierSpan::Span{}; }
 
@@ -918,6 +918,7 @@ DecoderStats FrontEnd::stats() const {
     s.filter_changes = _chan->changes();
   }
   if (_ridge) s.ridge = _ridge->in(), s.ridge_peak = _ridge->peak();
+  if (_ridge && _track) s.carrier_db = 10 * std::log10(_over.load(std::memory_order_relaxed) + 1e-9f);
   return s;
 }
 

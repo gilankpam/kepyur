@@ -146,7 +146,7 @@ void FrontEnd::HalfDemod::tune(double hz, double fs_in) {
 
 template <class In>
 int FrontEnd::HalfDemod::run(In in, int m, int &phase, cf dc, cf rot, const float *tr, const float *ti, float k,
-                             float centre, float follow, float *out) {
+                             float centre, float follow, float *out, bool measure) {
   const int ny = halve(in, m, phase, dc, rot * kScale, tr, ti);
   if (ny == 0) return 0;
   ChannelFilter::Stream16 y = {_yr.data() + kRoom, _yi.data() + kRoom};
@@ -154,10 +154,15 @@ int FrontEnd::HalfDemod::run(In in, int m, int &phase, cf dc, cf rot, const floa
     _chan->look16(y.r, y.q, ny);
     y = _chan->run16(_yr.data(), _yi.data(), ny);
     y = {_past_r.take(y.r, ny), _past_q.take(y.q, ny)};
-    if (follow > 0) {  // (as FrontEnd::demod in 32-bit floats has it)
+    if (follow > 0 || measure) {  // (as FrontEnd::demod in 32-bit floats has it)
       constexpr int kThen = kRoom - ChannelFilter::kHistory / 2;
       to_floats(y.r - kPast, kPast + ny, _wide[0].data()), to_floats(y.q - kPast, kPast + ny, _wide[1].data());
       to_floats(_yr.data() + kThen, ny, _wide[2].data()), to_floats(_yi.data() + kThen, ny, _wide[3].data());
+    }
+    if (follow <= 0 && measure)
+      _track->measure(_wide[0].data() + kPast, _wide[1].data() + kPast, _wide[2].data(), _wide[3].data(), ny,
+                      _chan->taps());
+    if (follow > 0) {
       _track->demod(_wide[0].data() + kPast, _wide[1].data() + kPast, _wide[2].data(), _wide[3].data(), ny, follow,
                     _chan->taps(), centre, out);
       return ny;
@@ -225,9 +230,9 @@ int FrontEnd::HalfDemod::halve(In in, int m, int &phase, cf dc, cf rot, const fl
 }
 
 template int FrontEnd::HalfDemod::run(FloatSamples, int, int &, cf, cf, const float *, const float *, float, float,
-                                      float, float *);
+                                      float, float *, bool);
 template int FrontEnd::HalfDemod::run(HalfSamples, int, int &, cf, cf, const float *, const float *, float, float,
-                                      float, float *);
+                                      float, float *, bool);
 
 }  // namespace kp
 #endif

@@ -178,7 +178,7 @@ the lines locked are the old decoder's (84.1 % at 5 dB on `r4`) and the frames a
 is what finds the hsyncs, the hold and the flywheel what keeps the fields. Not measured: a real weak signal,
 a flight, a PAL recording (the tests' PAL is synthetic).
 
-**The ridge demodulator** (`ridge.h`, 2026-12-22; `DecoderOpts::ridge`, off: `kp_replay --ridge`, not in the apps yet).
+**The ridge demodulator** (`ridge.h`, 2026-12-22; `DecoderOpts::ridge`, off: `kp_replay --ridge`; in the apps behind Weak signal boost).
 Under the FM threshold (a carrier less than about 9 dB over the noise in the channel filter) the discriminator's output
 is noise before any filter behind it can help: the frames are black and white specks, and a narrower brightness filter
 buys 3 dB a halving, not 9. The ridge demodulator takes no phase steps. It takes the short-time spectrum of the stream
@@ -496,9 +496,9 @@ places:
   decoder has a line grid, the stream is turned back by where the lines before say the carrier is, goes through a
   filter the narrower the weaker the signal, and the discriminator takes that: `FrontEnd::demod`. The colour stays.
   With it the stream is 23 samples late, always. It also says which stretches are noise more than signal, 32 samples
-  at a time, which go with the block to `decode()` for Hold torn lines. Not with the ridge (the antennas' own
-  streams there are not as late): at 10 MS/s the boost is the ridge, which holds more there (`rec/home-10`, lines
-  that find their hsync: follower 88.1 %, ridge 94.1 %), at 20 and 40 the follower.
+  at a time, which go with the block to `decode()` for Hold torn lines. At 10 MS/s the boost is the ridge alone,
+  which holds more there (`rec/home-10`, lines that find their hsync: follower 88.1 %, ridge 94.1 %); at 20 and 40
+  the follower, and the ridge under it (below).
 - *Hold torn lines* (`torn_lines.h`, e1a1f16; `PictureOpts::hold_torn`): a line with a stretch of samples beyond
   anything video reaches, or marked as noise, keeps its row of the picture before, two pictures at most.
 - *The noise filter* (`noise_filter.h`, `lanes.h`; fpvDROID a03c0bb, as first written, which is the separator kepyur
@@ -514,6 +514,47 @@ all three (fpvDROID 1.2.0 on the same take: 12; the ridge on the antennas' spect
 84.0 → 94.1 %; none of the 45 two-antenna recordings has fewer, and off they read what they did. PC, demod a second
 of signal: 66 → 126 ms at 20 MS/s, 112 → 156 at 40; decode about the same. ctest `weak_signal`: a still scene at
 4 dB changes by 6.5 of 255 from picture to picture with the three, 20.6 without; a clean one is the same picture.
+
+**The ridge under the follower** (2026-12-23; `FrontEnd::hand_over` in `demod.cpp`; `kp_replay --follow --ridge`; the
+boost at 20 and 40 MS/s). The follower's picture is the better one while it has one (colour, sharp); under that it
+has snow where the ridge still has a soft grey picture; and with no signal at all the ridge draws black and white
+streaks where snow is what says "no signal". So both are made, the ridge behind the follower: it reads the stream
+the follower was given, as late as the follower's output (the combined stream only: not the antennas' own, which
+since the combiner takes the shared noise off are the worse to search, `rec/gone-for-good-20` seconds 30 to 34: 18 %
+of lines against 41), and its latch is not its own (`Ridge::told`) but the follower's reading of the carrier over the
+noise in 10 MHz (`CarrierStrength::db`, as a ratio capped at 6 dB, over 20 ms; measured too while the decoder has no
+grid and nothing is followed). In under -1.5 dB, out over 0; not in under -8.5 dB (out of that over -7.7): nothing
+there. It looks (spectra and first search, which cost about what the follower does) only under 0 dB, to 1.5; the
+follower rests while the ridge is in and the reading under -1.5. The follower's marks go to the decoder as late as
+the ridge makes the stream (`Ridge::kDelay`, 109 marks), and none where the ridge's output goes out. At 40 MS/s in
+16-bit floats `HalfDemod` hands the stream on in 32-bit ones (`late_r`, `late_q`) where it is wanted.
+Measured on `rec/gone-for-good-20` (20 MS/s, both antennas, a signal that fades to nothing over a minute; PC
+replay): frame-to-frame change of the follower's picture and the ridge's by the reading: 2 to 4 dB 22 and 19, 0 to 2
+dB 28 and 18, -2 to 0 38 and 21, -4 to -2 70 and 34, -6 to -4 106 and 45, -8 to -6 118 and 57; no signal reads -10 to
+-11. Lines that find their hsync over the take: off 45.5 %, the follower's three 55.9, with the hand-over 61.4 (the
+ridge throughout, streaks and all: 63.1); `rec/far-5770` 11.0 → 49.0 % (looked at: the scene where there was snow,
+its levels too bright at first); the other 20 and 40 MS/s recordings read what they did, and with the boost off
+all 45 do. PC, demod a second of signal, the follower's three → with the hand-over: where the ridge is never in
+(`snow20`, `snow40`, `home-20`, `home-40`) 2 to 8 ms more; `far-5770` (in throughout) 133 → 199;
+`gone-for-good-20` 132 → 158 (200 with both always on). Not run live.
+Quest 3S (kp_replay on one core at 1.65 GHz, ms a second of signal; combine and demod share a thread: 1000 between
+them), the follower's three → with the hand-over:
+
+| | combine | demod | decode |
+|---|---|---|---|
+| 20 MS/s, the ridge never in (weak 2.4 s) | 150 | 603 → 628 | 840 |
+| 40 MS/s, the ridge never in (`home-40` 11 to 13 s) | 300 | 701 → 729 | 825 |
+| 20 MS/s, the ridge in (`far-5770`, 2.4 s) | 150 | 479 → 798 (832 in 32-bit floats) | 670 → 535 |
+| 40 MS/s, the ridge in (`home-40` 2 to 4.1 s with noise added to a reading of -5 to -8 dB) | 310 | 599 → 832 (1000 in 32-bit) | 677 → 604 |
+
+So at 40 MS/s with the ridge in the shared thread has 1142 to do in 1000 on a Quest: blocks will be dropped there.
+(Before: the follower alone has no grid to follow by on those clips, and little to do.) The 16-bit path's hand-over
+(`HalfDemod`) reads the same as the 32-bit one there (lines that find their hsync 32.6 % both, the reading the same).
+The
+levels are set on one recording of one adapter: a noise floor that is less white (another adapter, 40 MS/s behind
+the halfband) may read "no signal" higher or lower than -10 dB, and then kNone wants looking at. ctest
+`the_ridge_takes_over_under_the_follower`: a still scene faded to a reading of -5 dB changes by 35 of 255 from
+picture to picture with the ridge in, 122 with the follower alone; on a fair signal and on none the ridge is out.
 Not taken from fpvDROID: its levels from the camera's own range, its colour that holds, its line clock, its running on
 over lost samples (the follower is not told of a dropped block), its demod thread. Not run live.
 

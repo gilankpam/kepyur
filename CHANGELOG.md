@@ -9,8 +9,9 @@
 - **Weak signal boost** (Settings → Video, off by default, phone and Quest): keeps a picture on a signal weak enough
   to go to black and white specks. At 20 and 40 MS/s the picture stays in colour: the signal is followed under the
   noise, lines torn by interference are held from the picture before, and colour noise is smoothed (the three are
-  from fpvDROID). At 10 MS/s a soft picture without colour is kept instead. The usual picture comes back as the
-  signal does. Uses more CPU on a weak signal. Not in the web app yet, and not yet flown.
+  from fpvDROID). At the very edge of range, where that picture is gone too, a soft picture without colour is kept
+  for a little longer before the snow; at 10 MS/s that soft picture is all the boost gives. The usual picture comes
+  back as the signal does. Uses more CPU on a weak signal. Not in the web app yet, and not yet flown.
 - **Less CPU for analog on a Quest and on recent phones**: the receiver's filters count in 16-bit floats where the
   processor has them (from fpvDROID). On a Quest 3S the demodulator takes a quarter less time at 20 MS/s and nearly
   half less at 40 MS/s. The picture is the same.

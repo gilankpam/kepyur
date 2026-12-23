@@ -188,10 +188,11 @@ void Radio::watch_analog(Bank &b) {
   const bool ridge = _ridge.load();
   if (!_fe || b.fs != _fe_fs || b.shift_hz != _fe_shift || ridge != _fe_ridge) {
     DecoderOpts opts;
-    // Weak signal boost: at 20 and 40 MS/s the carrier followed (dsp/carrier_track.h: the colour stays); at 10 the
-    // ridge, which holds more of a picture there (the follower's filters are made for a 20 MS/s stream's signal)
-    opts.ridge = ridge && b.fs < 20e6;
-    opts.follow_carrier = ridge && !opts.ridge;
+    // Weak signal boost: at 20 and 40 MS/s the carrier followed (dsp/carrier_track.h: the colour stays), and the
+    // ridge under where that has a picture (FrontEnd::hand_over); at 10 the ridge alone, which holds more of a
+    // picture there (the follower's filters are made for a 20 MS/s stream's signal)
+    opts.ridge = ridge;
+    opts.follow_carrier = ridge && b.fs >= 20e6;
     _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, [this](const Frame &f) { on_frame(f); }, opts,
                                      PictureOpts{.strips = _strips.load() && !_stabilize.load(), .hold_torn = ridge,
                                                  .noise_filter = ridge});

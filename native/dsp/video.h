@@ -8,6 +8,7 @@
 // Single-threaded: feed() and every callback run on the caller's thread.
 #pragma once
 #include <atomic>
+#include <deque>
 #include <complex>
 #include <cstdint>
 #include <functional>
@@ -73,6 +74,7 @@ struct DecoderStats {
   float sync_snr = 0, depth_ref = 0;
   bool ridge = false;                     // the ridge demodulator's output is going to the decoder (ridge.h) ...
   float ridge_peak = 0;                   // ... and its measure of the signal: the strongest bin over the noise
+  float carrier_db = 0;                   // the carrier over the noise in 10 MHz as the hand-over to the ridge has it
   float filter_mhz = 0;                   // the front end's channel filter: how wide (0: out) ...
   float filter_centre = 0;                // ... its middle as the samples now coming went through it (MHz) ...
   float filter_levels = 0, filter_spectrum = 0;  // ... the width each rule last asked for (ChannelFilter::by_levels) ...
@@ -117,11 +119,13 @@ struct DecoderOpts {
   bool ridge = false;
   // Weak signal recovery (carrier_track.h, fpvDROID's): while the channel filter is in, the carrier is followed by
   // what the lines before say of it, ahead of the discriminator, through a filter the narrower the weaker the signal.
-  // Keeps the colour. With it the stream reaches the decoder 23 samples later, always. (Not with the ridge: off then.)
+  // Keeps the colour. With it the stream reaches the decoder 23 samples later, always. With the ridge as well, the
+  // ridge is in by the follower's reading of the carrier, under where the follower has a picture and over where
+  // there is no signal at all (FrontEnd::hand_over, demod.cpp), and it reads the combined stream only.
   bool follow_carrier = false;
   // On an arm64 core with ARMv8.2's 16-bit float arithmetic (half.h: a Quest, most phones since 2018), fpvDROID's
   // filters in 16-bit floats, eight to a register where 32-bit ones are four: the channel filter and the carrier
-  // follower's, and at 40 MS/s the mixer, the halfband and the discriminator (not with the ridge). Off (kp_replay --no-half): 32-bit throughout, to compare. Every other machine is 32-bit anyway.
+  // follower's, and at 40 MS/s the mixer, the halfband and the discriminator (not with the ridge without the follower). Off (kp_replay --no-half): 32-bit throughout, to compare. Every other machine is 32-bit anyway.
   bool half_floats = true;
 };
 
@@ -240,11 +244,12 @@ private:
   int _alen = 0;                   // samples of _ar, _aq behind their history
   void mix_antennas(const cf *a, const cf *b, int m, bool mix);
   void demod_alone(size_t n, std::vector<float> &out, const cf *a, const cf *b);
+  void hand_over(const float *r, const float *q, float *d, int n, float centre, bool look);
   // The carrier followed, behind the channel filter (DecoderOpts::follow_carrier; null: not); that filter's output
   // with the samples before it in front, which the follower reads back over and the discriminator reads as late;
   // the decoder's line period (decode()'s, 0: it has none), and the one the demod() in hand follows by (0: it does not)
   CarrierTrack *_track = nullptr;
-  // At 40 MS/s on a core with 16-bit floats (DecoderOpts::half_floats; not with the ridge): demod()'s mixer,
+  // At 40 MS/s on a core with 16-bit floats (DecoderOpts::half_floats; not with the ridge alone): demod()'s mixer,
   // halfband, channel filter and discriminator in them (half_demod.h, fpvDROID's). Null: in 32-bit floats.
   class HalfDemod;
   HalfDemod *_half_demod = nullptr;
@@ -253,6 +258,13 @@ private:
   std::atomic<float> _period{0};
   float _follow = 0;
   std::vector<uint8_t> _noisy;  // feed()'s
+  // The hand-over from the follower to the ridge, with both (demod.cpp): the carrier over the noise in 10 MHz as the
+  // follower reads it, a ratio, lately; the ridge is in by it; and the follower's marks on their way to being as
+  // late as the ridge makes the stream
+  std::atomic<float> _over{4};
+  // the ridge looks; no signal at all; the ridge is in; and the follower rests meanwhile
+  bool _armed = false, _none = false, _weak = false, _rest = false;
+  std::deque<uint8_t> _late_marks;
   ChannelFilter *_chan = nullptr;  // the channel filter (channel_filter.h); null: none (DecoderOpts::channel_filter)
 };
 

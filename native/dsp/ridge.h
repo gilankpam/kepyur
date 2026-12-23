@@ -57,6 +57,9 @@ public:
   // run()'s side: the signal is weak by the latch, so the ridge's output goes out for what is coming in now (as far
   // as can be told two blocks behind) and the discriminator's is not looked at
   bool weak() const { return _use; }
+  // The latch from outside, for whoever knows the signal's strength better (the front end with the carrier follower,
+  // demod.cpp): from the next block searched the ridge's output goes out, or does not. Never called: its own measure.
+  void told(bool weak) { _told = weak; }
   // Samples a stream that is demodulated again after a stretch that was not takes to be whole: two blocks of the
   // combiner (Combiner::restart) and the channel filter's history.
   static constexpr int kSettle = 3 * 1024;
@@ -122,6 +125,7 @@ private:
   float _last = 0;                           // the second search's last hop, for the samples up to its next
   bool _have_last = false;
   bool _use = false;                         // the latch: the ridge goes out
+  int8_t _told = -1;                         // ... as told() has it (0, 1); -1: by its own measure
   std::vector<float> _out;                   // kOut: the output by sample
 };
 

@@ -91,9 +91,10 @@ public:
   void set_stabilize(bool on) { _stabilize = on; }
   // Weak signal boost. At 20 and 40 MS/s fpvDROID's three: the carrier followed ahead of the discriminator while
   // the channel filter is in (dsp/carrier_track.h), lines torn by interference held from the picture before
-  // (dsp/torn_lines.h), and the noise filter (dsp/noise_filter.h). At 10 MS/s the ridge demodulator in place of the
-  // discriminator while the signal is too weak for one (dsp/ridge.h: a picture without colour or fine detail where
-  // there were specks), with the last two. The decoder starts again when this changes.
+  // (dsp/torn_lines.h), and the noise filter (dsp/noise_filter.h); and under where the follower has a picture the
+  // ridge demodulator's (dsp/ridge.h: without colour or fine detail, where there was snow; FrontEnd::hand_over). At
+  // 10 MS/s the ridge in place of the discriminator while the signal is too weak for one, with the last two. The
+  // decoder starts again when this changes.
   void set_ridge(bool on) { _ridge = on; }
   // Analog: the adapter's DC filter undone on the watched stream (Blind spot repair: blind_spot_repair.h), on by
   // default. Debug: off to see the picture without it. Takes effect with the next samples.

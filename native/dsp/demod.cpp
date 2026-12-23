@@ -142,7 +142,7 @@ void FrontEnd::demod(const cf *xs, size_t n, std::vector<float> &out, const cf *
                      std::vector<uint8_t> *noisy) {
   out.clear();
   if (noisy) noisy->clear();
-  _can_alone = _ridge && xa && xb && !_decimate && !_interpolate;
+  _can_alone = _ridge && !_track && xa && xb && !_decimate && !_interpolate;
   if (!xs) {  // alone(): the ridge reads the antennas' own streams, and nothing else is worked out
     if (_can_alone) demod_alone(n, out, xa, xb);
     return;
@@ -159,7 +159,7 @@ void FrontEnd::demod(const cf *xs, size_t n, std::vector<float> &out, const cf *
   // shortcut: the follower is not told of samples lost on the way (CarrierTrack::lost, fpvDROID's StreamCut), so the
   // first lines after a dropped block have the carrier followed a little off; tell it when drops are seen to matter
   if (_track) {  // (followed while the channel filter is in and the decoder has a line grid: fpvDROID's rule)
-    _follow = _chan->in_use().width > 0 ? _period.load(std::memory_order_relaxed) : 0;
+    _follow = _chan->in_use().width > 0 && !_rest ? _period.load(std::memory_order_relaxed) : 0;
     if (_follow <= 0) _track->stop();
   }
   const float k = static_cast<float>(_fs_out / (2 * M_PI) / 1e6);  // rad/sample -> MHz
@@ -195,6 +195,19 @@ void FrontEnd::demod(const cf *xs, size_t n, std::vector<float> &out, const cf *
     for (size_t g = o0 / kMark; _follow > 0 && g * kMark + kMark / 2 < o0 + ny; g++)
       if (const size_t i = g * kMark + kMark / 2; i >= o0) (*noisy)[g] = _track->noisy()[i - o0];
   };
+  // The ridge makes the stream Ridge::kDelay later than the follower's marks were made for: so are they, and where the
+  // ridge's output goes out there are none (it is not the stream they tell of).
+  // shortcut: by whole marks and for the whole call, so up to 31 samples a call out; by the sample if Hold torn lines
+  // is seen to hold the wrong rows at a hand-over
+  const auto late_marks = [&] {
+    if (!_ridge || !_track || !noisy) return;
+    _late_marks.resize(std::max<size_t>(_late_marks.size(), Ridge::kDelay / TornLines::kMark), 0);
+    for (uint8_t &g : *noisy) {
+      _late_marks.push_back(g);
+      g = _ridge->in() ? 0 : _late_marks.front();
+      _late_marks.pop_front();
+    }
+  };
 #if defined(__aarch64__)
   if (_half_demod) {  // 40 MS/s in 16-bit floats (half_demod.h): the same steps, and the same _dc, _rot and _phase
     while (n > 0) {
@@ -206,12 +219,14 @@ void FrontEnd::demod(const cf *xs, size_t n, std::vector<float> &out, const cf *
       const size_t o0 = out.size();
       out.resize(o0 + static_cast<size_t>(m / 2 + 1));
       const int ny = _half_demod->run(FloatSamples{xs}, m, _phase, _dc, rot, _tr.data(), _ti.data(), k, centre, _follow,
-                                      out.data() + o0);
+                                      out.data() + o0, look);
       out.resize(o0 + static_cast<size_t>(ny));
       if (_track && ny > 0) mark(o0, ny);
+      if (_ridge && ny > 0) hand_over(_half_demod->late_r(), _half_demod->late_q(), out.data() + o0, ny, centre, look);
       xs += m;
       n -= m;
     }
+    late_marks();
     return;
   }
 #endif
@@ -286,22 +301,21 @@ void FrontEnd::demod(const cf *xs, size_t n, std::vector<float> &out, const cf *
     }
     out.resize(o0 + ny);
     float *d = out.data() + o0;
+    bool followed = false;  // d has the output already
     if (_track && ny > 0) {
       const float *r = _past_r.take(yr, ny), *q = _past_q.take(yi, ny);
-      if (_follow > 0) {  // (the carrier followed: from here to the output. The filter is half its length late.)
-        _track->demod(r, q, fr + P / 2, fq + P / 2, ny, _follow, _chan->taps(), centre, d);
-        mark(o0, ny);
-        xs += m;
-        n -= m;
-        continue;
-      }
-      mark(o0, ny);  // (none)
-      // (not followed, the stream is only as late as if it were)
+      // (the carrier followed: from here to the output. The filter is half its length late.)
+      if ((followed = _follow > 0)) _track->demod(r, q, fr + P / 2, fq + P / 2, ny, _follow, _chan->taps(), centre, d);
+      else if (look) _track->measure(r, q, fr + P / 2, fq + P / 2, ny, _chan->taps());  // (for the hand-over)
+      mark(o0, ny);
+      // (not followed, the stream is only as late as if it were; and so the ridge reads it)
       yr = r - CarrierTrack::kDelay, yi = q - CarrierTrack::kDelay;
-      _prev = cf(yr[-1], yi[-1]);
+      if (!followed) _prev = cf(yr[-1], yi[-1]);
     }
     float lr = _prev.real(), li = _prev.imag();
-    if (ny > 0) {
+    if (followed) {
+      if (_ridge) hand_over(yr, yi, d, ny, centre, look);
+    } else if (ny > 0) {
       d[0] = atan2_bf(yi[0] * lr - yr[0] * li, yr[0] * lr + yi[0] * li) * k;
       for (int j = 1; j < ny; j++) {
         const float re = yr[j] * yr[j - 1] + yi[j] * yi[j - 1];
@@ -311,7 +325,8 @@ void FrontEnd::demod(const cf *xs, size_t n, std::vector<float> &out, const cf *
       _prev = cf(yr[ny - 1], yi[ny - 1]);
       if (centre != 0)
         for (int j = 0; j < ny; j++) d[j] += centre;
-      if (_ridge) {
+      if (_ridge && _track) hand_over(yr, yi, d, ny, centre, look);
+      else if (_ridge) {
         if (ants) _ridge->run(yr, yi, d, ny, centre, look, _ar[0].data(), _aq[0].data(), _ar[1].data(), _aq[1].data());
         else _ridge->run(yr, yi, d, ny, centre, look);
       }
@@ -320,6 +335,37 @@ void FrontEnd::demod(const cf *xs, size_t n, std::vector<float> &out, const cf *
     xs += m;
     n -= m;
   }
+  late_marks();
+}
+
+// With the follower and the ridge both: n samples of the stream as the follower was given it and as late as its
+// output (r, q), and that output (d), through the ridge, which is in by the follower's reading of the carrier over
+// the noise in 10 MHz (CarrierStrength: as a ratio, a strong moment counting as no more than kCap, over kLately).
+// The follower's picture is the better one while it has one: colour, and sharp. MEASURED on rec/gone-for-good-20
+// (a signal that fades to nothing; the change from frame to frame, of 255, the follower's picture and the ridge's):
+// at a reading of 2 to 4 dB 22 and 19, 0 to 2 dB 28 and 18, -2 to 0 38 and 21, -4 to -2 70 and 34, -6 to -4 106
+// and 45, -8 to -6 118 and 57; with no signal at all the reading is -10 to -11 and the ridge draws black and white
+// streaks where the discriminator has snow, which is what says "no signal".
+void FrontEnd::hand_over(const float *r, const float *q, float *d, int n, float centre, bool look) {
+  constexpr float kCap = 4, kLately = 0.02f;
+  constexpr float kIn = 0.71f, kOut = 1.0f;      // the ridge is in under -1.5 dB, out again over 0
+  constexpr float kNone = 0.14f, kSome = 0.17f;  // ... and not under -8.5 dB: nothing there
+  // It looks from 0 dB on, and on to 1.5: its searches cost as much as the follower, which a signal that stays a
+  // little over the hand-over should not pay for. (In cold it has a picture within a few lines.)
+  constexpr float kArm = kOut, kDisarm = 1.41f;
+  float over = kCap;
+  if (look) {
+    over = _over.load(std::memory_order_relaxed);
+    const float now = std::min(std::pow(10.f, _track->db() / 10), kCap);
+    over += std::min(1.f, static_cast<float>(n / (kLately * _fs_out))) * (now - over);
+  }
+  _over.store(over, std::memory_order_relaxed);
+  _none = over < (_none ? kSome : kNone);
+  _armed = look && !_none && over < (_armed ? kDisarm : kArm);
+  _weak = _armed && over < (_weak ? kOut : kIn);
+  _rest = _weak && over < kIn;  // (the follower is not run for nothing: only measured, and followed again before it is wanted)
+  _ridge->told(_weak);
+  _ridge->run(r, q, d, n, centre, _armed);
 }
 
 }  // namespace kp

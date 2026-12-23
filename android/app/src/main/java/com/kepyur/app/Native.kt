@@ -39,7 +39,7 @@ object Native {
      *  next field on. */
     @JvmStatic external fun setStabilize(on: Boolean)
     /** Settings' Weak signal boost: at 20 and 40 MS/s the carrier followed, torn lines held and the noise filter;
-     *  at 10 MS/s a picture without colour or fine detail where the signal is too weak for the usual one
+     *  under where that has a picture, and at 10 MS/s, a picture without colour or fine detail where there was snow
      *  (Radio::set_ridge). The decoder starts again when it changes. */
     @JvmStatic external fun setRidge(on: Boolean)
     /** The adapter's two antennas, from the next watch on. DIV_COMBINE: both combined (through fades, more CPU).

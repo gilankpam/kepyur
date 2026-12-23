@@ -36,9 +36,14 @@ public:
   // for the next chunk), into out: rad a sample times k, and centre. tr, ti: the 32-bit table, for the samples the
   // vectors leave over. follow: the line period by which the carrier is to be followed (0: it is not). Returns how
   // many outputs. In: FloatSamples or HalfSamples.
+  // kepyur: measure: a chunk that is not followed is given to CarrierTrack::measure, and late_r(), late_q() have the
+  // stream as the follower was given it and as late as `out`, in 32-bit floats (FrontEnd::hand_over); so they do of
+  // a chunk that was followed.
   template <class In>
   int run(In in, int m, int &phase, cf dc, cf rot, const float *tr, const float *ti, float k, float centre,
-          float follow, float *out);
+          float follow, float *out, bool measure = false);
+  const float *late_r() const { return _wide[0].data() + kPast - CarrierTrack::kDelay; }
+  const float *late_q() const { return _wide[1].data() + kPast - CarrierTrack::kDelay; }
   // The mean of a chunk of m samples.
   static cf mean(HalfSamples in, int m);
 

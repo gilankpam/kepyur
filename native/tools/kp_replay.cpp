@@ -4,9 +4,9 @@
 //   kp_replay REC.cs16 [--offset HZ] [--start S] [--seconds S] [--cnr DB] [--frames] [--woven] [--stabilize] [-v]
 //       [--no-levels] [--no-flywheel] [--no-hold] [--no-coast] [--no-filter] [--ridge] [--ridge-sum] [--hold-torn] [--noise-filter] [--follow]
 //       --hold-torn, --noise-filter: the picture switches of video.h (PictureOpts). --follow: the carrier followed while
-//       the signal is weak (DecoderOpts::follow_carrier; not with --ridge).
+//       the signal is weak (DecoderOpts::follow_carrier; with --ridge: the ridge under where it has a picture).
 //       --no-half: 32-bit floats throughout, on a core that has 16-bit ones (DecoderOpts::half_floats).
-//       --ridge: the ridge demodulator while the signal is weak (dsp/ridge.h; off in the apps so far); --ridge-sum:
+//       --ridge: the ridge demodulator while the signal is weak (dsp/ridge.h); --ridge-sum:
 //       the same on the two antennas' spectra added (with --b) instead of the combined stream's while it is in,
 //       and nothing combined or demodulated beside it then (FrontEnd::alone). The five before them: what the decoder does to keep a weak signal's picture, each off to see the others by
 //       themselves (DecoderOpts)
@@ -326,6 +326,7 @@ int main(int argc, char **argv) {
                    (unsigned long long)s.acquisitions, (unsigned long long)s.losses, s.tip, s.blank, s.sync_snr, s.filter_mhz,
                    s.holding ? " held" : "", s.ridge ? " ridge" : "", s.ridge_peak, s.colour ? "on" : "off", s.burst_err);
       if (both) std::fprintf(stderr, "         antennas: a %.1f dB, b %.1f dB\n", combiner.snr_db(0), combiner.snr_db(1));
+      if (o.ridge && o.follow_carrier) std::fprintf(stderr, "         the follower reads %.1f dB\n", s.carrier_db);
       last_frames = s.frames;
     }
   }

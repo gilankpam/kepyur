@@ -327,7 +327,8 @@ void Ridge::block(uint64_t b) {
   if (h0 < _first + 2 * kBlock) return;
   // the latch, by how strong the block is (its mean strongest bin; for the block two back, near enough)
   const float strength = pk / kBlock;
-  if (_use ? strength > kOutAt : strength < kIn) _use = !_use;
+  if (_told >= 0) _use = _told;
+  else if (_use ? strength > kOutAt : strength < kIn) _use = !_use;
   const uint64_t g0 = h0 - 2 * kBlock;
   // ... and where there is no discriminator's output, or not a whole one yet (run(): nothing was demodulated)
   const bool out = _use || kHopIn * g0 < _good;

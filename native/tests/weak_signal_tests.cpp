@@ -611,19 +611,21 @@ static void a_weak_signal_under_its_tuning_is_acquired() {
   }
 }
 
+// The last pictures' middles, each against the one before: of a still scene, the noise (of 255).
+static double change(const std::vector<Picture> &v) {
+  double sum = 0;
+  size_t cnt = 0;
+  for (size_t k = v.size() > 8 ? v.size() - 8 : 1; k < v.size(); k++)
+    for (size_t i = v[k].px.size() / 4; i < 3 * v[k].px.size() / 4; i += 4, cnt++)
+      sum += std::abs(static_cast<int>(v[k].px[i + 1]) - static_cast<int>(v[k - 1].px[i + 1]));
+  return cnt ? sum / static_cast<double>(cnt) : 1e9;
+}
+
 // fpvDROID's three for a weak signal's picture, as kepyur has them hooked in: the carrier followed
 // (DecoderOpts::follow_carrier), Hold torn lines and the noise filter (PictureOpts). A still scene in colour, so that
 // what changes from one picture to the next is noise: with the three there is much less of it on a weak signal, and a
 // clean signal's pictures are what they were.
 static void a_weak_signal_is_cleaner_with_fpvdroids_three() {
-  const auto change = [](const std::vector<Picture> &v) {  // the last pictures' middles, each against the one before
-    double sum = 0;
-    size_t cnt = 0;
-    for (size_t k = v.size() > 8 ? v.size() - 8 : 1; k < v.size(); k++)
-      for (size_t i = v[k].px.size() / 4; i < 3 * v[k].px.size() / 4; i += 4, cnt++)
-        sum += std::abs(static_cast<int>(v[k].px[i + 1]) - static_cast<int>(v[k - 1].px[i + 1]));
-    return cnt ? sum / static_cast<double>(cnt) : 1e9;
-  };
   DecoderOpts follow;
   follow.follow_carrier = true;
   const PictureOpts three{.hold_torn = true, .noise_filter = true};
@@ -649,6 +651,31 @@ static void a_weak_signal_is_cleaner_with_fpvdroids_three() {
     if (shown(ok))
       std::fprintf(stderr, "  clean: %zu pictures with the three, %zu without, rows held %llu\n", with.pics.size(),
                    without.pics.size(), (unsigned long long)with.st.rows_held);
+  }
+}
+
+// The follower and the ridge together (FrontEnd::hand_over), on the same still scene. While the follower has a
+// picture the ridge stays out and the pictures are no noisier than the follower's own. Faded to where the follower
+// has snow (a reading of about -5 dB) the ridge is in, and there is much less noise. Faded to nothing it is out
+// again: the snow says so.
+static void the_ridge_takes_over_under_the_follower() {
+  DecoderOpts follow, both;
+  follow.follow_carrier = both.follow_carrier = both.ridge = true;
+  const PictureOpts three{.hold_torn = true, .noise_filter = true};
+  const Signal s = coloured(0.8, 0.6);
+  const double above = 1.5;
+  const std::vector<cf> fair = on_a_carrier(s, 4, above);
+  for (const double cnr : {4.0, -8.0, -40.0}) {
+    std::vector<cf> x = on_a_carrier(s, cnr, above);
+    std::copy_n(fair.begin(), x.size() / 4, x.begin());  // (it fades: the first quarter is the fair signal's)
+    const Watched w = watch(x, above, both, three), f = watch(x, above, follow, three);
+    const double a = change(w.pics), b = change(f.pics);
+    const bool ok = cnr > 0 ? !w.st.ridge && a < 1.1 * b : cnr > -20 ? w.st.ridge && a < 0.7 * b : !w.st.ridge;
+    CHECK(ok);
+    if (shown(ok))
+      std::fprintf(stderr, "  %.0f dB: ridge %s, the follower reads %.1f dB; a picture differs from the one before by "
+                   "%.1f of 255, %.1f with the follower alone (%zu pictures, %zu)\n", cnr, w.st.ridge ? "in" : "out",
+                   w.st.carrier_db, a, b, w.pics.size(), f.pics.size());
   }
 }
 
@@ -1079,6 +1106,7 @@ static const TestCase kCases[] = {
     KP_CASE(a_noisy_signal_keeps_its_colour),
     KP_CASE(a_noisy_signal_gets_a_channel_filter),
     KP_CASE(a_weak_signal_is_cleaner_with_fpvdroids_three),
+    KP_CASE(the_ridge_takes_over_under_the_follower),
     KP_CASE(a_weak_signal_under_its_tuning_is_acquired),
     KP_CASE(the_filter_takes_of_a_colour_by_its_brightness),
     KP_CASE(the_colour_is_evened_out_behind_the_filter),

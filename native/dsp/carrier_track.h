@@ -1,4 +1,4 @@
-// kepyur: fpvDROID's (its native/dsp/carrier_track.h, e1a1f16), taken as it is, with its .cpp where it has one.
+// kepyur: fpvDROID's (its native/dsp/carrier_track.h, e1a1f16), taken as it is but for db() and measure(), with its .cpp.
 // fpvDROID front end: a weak signal's carrier followed ahead of the discriminator (PictureOpts::follow_carrier, the
 // app's "Weak signal recovery"; behind the channel filter, while that is in: FrontEnd::demod).
 //
@@ -67,6 +67,13 @@ public:
   }
   // Of each of the last chunk's outputs: is it noise more than signal (1) or not (0)?
   const uint8_t *noisy() const { return _strength.noisy(); }
+  // kepyur: the carrier over the noise in 10 MHz, dB, of the last chunk given to demod() or to measure(), which
+  // takes a chunk that is not followed (as demod() is given it): for the hand-over to the ridge (FrontEnd::demod).
+  float db() const { return _strength.db(); }
+  void measure(const float *yr, const float *yq, const float *xr, const float *xq, int n,
+               const float taps[EvenFir::kTaps]) {
+    _strength.measure(yr, yq, xr, xq, n, taps);
+  }
 
 private:
   // The narrower filter, one for each dB from kFromDb on: a low-pass of 0.7 MHz at 0 dB and 1.2 at 6; open to
