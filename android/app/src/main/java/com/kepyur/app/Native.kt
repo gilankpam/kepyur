@@ -38,6 +38,9 @@ object Native {
     /** Settings' Stabilize: the picture steadied from the picture alone (zoomed 15 %, no strips while on), from the
      *  next field on. */
     @JvmStatic external fun setStabilize(on: Boolean)
+    /** Settings' Weak signal boost: a picture without colour or fine detail where the signal is too weak for the
+     *  usual one. The decoder starts again when it changes. */
+    @JvmStatic external fun setRidge(on: Boolean)
     /** The adapter's two antennas, from the next watch on. DIV_COMBINE: both combined (through fades, more CPU).
      *  DIV_BEST: the better one at a time (about one antenna's CPU; the status says which: "ant_active").
      *  DIV_ONE: antenna A (debug). */

@@ -16,7 +16,9 @@
 #                                            and the app's CPU of each (waits up to 10 min for a picture)
 #   scripts/phone.sh bench [REC.cs16]        the decoder's speed on the device, no adapter: kp_replay on 1.2 s of a
 #                                            two-antenna take (default rec/ab-still.cs16), one antenna and both, on
-#                                            a fastest core and on one of the next class
+#                                            a fastest core and on one of the next class. BENCH_SKIP=SECONDS starts
+#                                            that far into the take (its weak part), BENCH_FLAGS adds kp_replay options:
+#                                            BENCH_SKIP=11 BENCH_FLAGS=--ridge-sum scripts/phone.sh bench rec/indoor-night.cs16
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PKG=com.kepyur.app
@@ -51,10 +53,12 @@ bench() {
   cmake -S "$ROOT/native" -B "$B" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=29 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DKEPYUR_RADIO=OFF > /dev/null
   ninja -C "$B" kp_replay > /dev/null
-  # the first 1.2 s of both antennas (192 MB each), pushed once
-  local n=$((48000000 * 4)) f
-  head -c $n "$REC" > "$B/bench.cs16"
-  head -c $n "${REC%.cs16}-b.cs16" > "$B/bench-b.cs16"
+  # 192 MB of both antennas (1.2 s at 40 MS/s), from BENCH_SKIP seconds in, pushed once
+  local n=$((48000000 * 4)) f skip
+  skip=$(( ${BENCH_SKIP:-0} * $(sed -E 's/.*"sample_rate":([0-9]+).*/\1/' "${REC%.cs16}.json") * 4 ))
+  for f in "" -b; do  # (dd: a pipe into head ends the script, under pipefail, when head has had enough)
+    dd if="${REC%.cs16}$f.cs16" of="$B/bench$f.cs16" bs=1M iflag=skip_bytes,count_bytes skip=$skip count=$n status=none
+  done
   cp "${REC%.cs16}.json" "$B/bench.json"
   adb shell mkdir -p $D
   adb push "$B/kp_replay" $D/ > /dev/null
@@ -72,7 +76,7 @@ bench() {
       # the core's clock half a second into the run: a Quest caps it (1.65 GHz with the headset awake and a 2D app
       # in front), a warm phone throttles. Read it before believing a number.
       echo "== cpu$c, $([ -n "$f" ] && echo two antennas || echo one antenna)"
-      adb shell "taskset $(printf '%x' $((1 << c))) $D/kp_replay $D/bench.cs16 $f 2>&1 | grep -E '^(done|cpu)' &
+      adb shell "taskset $(printf '%x' $((1 << c))) $D/kp_replay $D/bench.cs16 $f ${BENCH_FLAGS:-} 2>&1 | grep -E '^(done|cpu)' &
                  sleep 0.5; echo \"   clock \$(cat /sys/devices/system/cpu/cpu$c/cpufreq/scaling_cur_freq) kHz\"; wait" | tr -d '\r'
     done
   done

@@ -21,6 +21,7 @@
 #include "line_separator.h"
 #include "log.h"
 #include "picture_filters.h"
+#include "ridge.h"
 #include "rings.h"
 #include "sync_levels.h"
 #include "sync_noise.h"
@@ -84,6 +85,9 @@ public:
   }
 
   // The sync as the front end's channel filter steers by it (channel_filter.h).
+  // For the ridge demodulator: the line's length in samples (0: none yet) and the whole lines in a field.
+  double line_samples() const { return T; }
+  int field_lines() const { return std_->field_lines; }
   ChannelFilter::Sync sync() const {
     return {acquiring, sync_snr(), levels.tip, levels.blank, depth_ref, levels.sign, acq_missed, acq_mean};
   }
@@ -845,15 +849,20 @@ FrontEnd::FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderO
   _dec = new Decoder(_fs_out, std::move(sink), o, _picture);
   // (the filter goes by the hold's measure of the sync's noise: without the hold there is none)
   if (o.channel_filter && o.hold) _chan = new ChannelFilter(_fs_out, fs_in, shift_hz, o.channel_filter_in);
+  if (o.ridge && _chan) _ridge = new Ridge(_fs_out);
   if (_interpolate) _dec->chip_filter(static_cast<float>(-shift_hz / 1e6));  // (10 MS/s: the 10 MHz channel)
   set_shift(shift_hz);
 }
 
 FrontEnd::~FrontEnd() {
+  delete _ridge;
   delete _chan;
   delete _dec;
 }
 
+// (width(): the filter as it is wanted, which the next demod() takes: with it out the ridge does not look)
+bool FrontEnd::wants_antennas() const { return _ridge && !_decimate && !_interpolate && _chan->width() > 0; }
+bool FrontEnd::alone() const { return _can_alone && _ridge->weak() && _chan->width() > 0; }
 CarrierSpan::Span FrontEnd::span() const { return _chan ? _chan->span() : CarrierSpan::Span{}; }
 
 DecoderStats FrontEnd::stats() const {
@@ -865,6 +874,7 @@ DecoderStats FrontEnd::stats() const {
     s.filter_spectrum = _chan->by_spectrum();
     s.filter_changes = _chan->changes();
   }
+  if (_ridge) s.ridge = _ridge->in(), s.ridge_peak = _ridge->peak();
   return s;
 }
 
@@ -874,6 +884,7 @@ void FrontEnd::decode(const std::vector<float> &d, double t_end) {
   if (_chan) _dec->filtered_by(_chan->in_use());
   _dec->push_block(d.data(), d.size(), t_end);
   if (_chan) _chan->steer(_dec->sync(), static_cast<double>(d.size()) / _fs_out);
+  if (_ridge && _dec->line_samples() > 0) _ridge->set_line(_dec->line_samples(), _dec->field_lines());
 }
 
 void FrontEnd::feed(const cf *xs, size_t n) {

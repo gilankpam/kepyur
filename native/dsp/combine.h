@@ -57,6 +57,14 @@ class Combiner {
   // a, b: the same n instants of each antenna; the combined stream replaces a. State carries across calls:
   // any chunking gives the same output (up to float rounding).
   void process(cf *a, const cf *b, size_t n);
+  // The streams go on after a stretch that was not given to process() (FrontEnd::alone): nothing of the estimates
+  // from before it is used. The block that begins here has the weights as they were (wrong by now), the next moves
+  // to its own, and from the third the output is whole.
+  void restart() {
+    _first = true, _fill = 0, _wa_step = _wb_step = cf{};
+    for (double &v : _q) v = 0;
+    for (float &v : _run) v = 0;
+  }
   // Carrier-to-noise of an antenna (0 = A, 1 = B) over the whole sampled band, dB (as measured around the carrier,
   // the noise taken to be as much everywhere): its mean carrier power over
   // its mean noise power since this antenna was last asked (the status asks once a second; the estimate the

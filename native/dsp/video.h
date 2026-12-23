@@ -70,6 +70,8 @@ struct DecoderStats {
   // How clean the sync is: its depth over its noise, in the sync path (sync_noise.h; 0: not known). And the sync
   // depth of better times (MHz; 0: none yet), which a weak signal does not show (its levels shrink together).
   float sync_snr = 0, depth_ref = 0;
+  bool ridge = false;                     // the ridge demodulator's output is going to the decoder (ridge.h) ...
+  float ridge_peak = 0;                   // ... and its measure of the signal: the strongest bin over the noise
   float filter_mhz = 0;                   // the front end's channel filter: how wide (0: out) ...
   float filter_centre = 0;                // ... its middle as the samples now coming went through it (MHz) ...
   float filter_levels = 0, filter_spectrum = 0;  // ... the width each rule last asked for (ChannelFilter::by_levels) ...
@@ -106,6 +108,10 @@ struct DecoderOpts {
   // For the bench (kp_replay --filter-in): the channel filter in whatever the sync's noise, to see what it does to
   // a clean picture.
   bool channel_filter_in = false;
+  // The ridge demodulator in place of the discriminator while the signal is weak (ridge.h): the room where there was
+  // snow, as a soft picture without colour. With it the stream reaches the decoder 0.17 ms later, always. (It looks
+  // only while the channel filter is in.)
+  bool ridge = false;
 };
 
 // The picture switches: one value, given to a FrontEnd when it is made and changed with set_picture(). A new set
@@ -142,6 +148,7 @@ constexpr int kStripRows = 32;
 
 class Decoder;
 class ChannelFilter;
+class Ridge;
 
 // IQ (at fs_in) -> [halfband x2 when fs_in < 20e6] -> DC removal -> NCO -> [halfband /2 when fs_in >= 40e6] ->
 // [channel filter, while the sync is noisy] -> FM discriminator -> Decoder. The decoder runs at 20 MS/s either way: the
@@ -158,7 +165,17 @@ public:
   // The two halves, for running them on two threads: demod() -> discriminator output (MHz at fs_demod),
   // decode() -> frames. Each half is single-threaded.
   // t_end: when the adapter took the last sample of d (steady clock, s; 0: not known), for the frames' LineTimes.
-  void demod(const cf *x, size_t n, std::vector<float> &out);
+  // a, b: the two antennas' own streams, x being the two combined (null: none; used by the ridge demodulator alone,
+  // which while its output goes out adds their spectra instead of searching the combined stream's: ridge.h).
+  // x null: as alone() allows.
+  void demod(const cf *x, size_t n, std::vector<float> &out, const cf *a = nullptr, const cf *b = nullptr);
+  // demod()'s side. True: the signal is so weak that the ridge demodulator's output is what goes out, and it reads
+  // the antennas' own streams: the next demod() may be given no x (null) with a and b, and the caller need not make
+  // one (the combiner's work, and here the channel filter's and the discriminator's, is left out). When it is false
+  // again x must be whole within Ridge::kSettle samples of being given again (Combiner::restart).
+  bool alone() const;
+  // demod()'s side. True: demod() has a use for a and b now (the ridge demodulator looks, at a rate it reads them at).
+  bool wants_antennas() const;
   void decode(const std::vector<float> &d, double t_end = 0);
   DecoderStats stats() const;
   double fs_demod() const { return _fs_out; }
@@ -191,6 +208,13 @@ private:
   void set_shift(double shift_hz);
   void tune(double hz);
   Decoder *_dec;
+  cf _adc[2]{};                    // the antennas' own streams for the ridge: their DC, and mixed, with the channel
+  std::vector<float> _ar[2], _aq[2];  // filter's delay of history in front
+  Ridge *_ridge = nullptr;         // the ridge demodulator (ridge.h); null: none (DecoderOpts::ridge)
+  bool _can_alone = false;         // the last demod() had the antennas' streams, at a rate the ridge reads them at
+  int _alen = 0;                   // samples of _ar, _aq behind their history
+  void mix_antennas(const cf *a, const cf *b, int m, bool mix);
+  void demod_alone(size_t n, std::vector<float> &out, const cf *a, const cf *b);
   ChannelFilter *_chan = nullptr;  // the channel filter (channel_filter.h); null: none (DecoderOpts::channel_filter)
 };
 

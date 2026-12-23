@@ -13,6 +13,7 @@
 #include <functional>
 #include <initializer_list>
 #include <optional>
+#include <random>
 #include <utility>
 #include <vector>
 
@@ -23,6 +24,7 @@
 #include "filter_colour.h"
 #include "fold.h"
 #include "log.h"
+#include "ridge.h"
 #include "sync_noise.h"
 #include "video.h"
 
@@ -865,6 +867,159 @@ static void ten_msps_decodes_as_twenty() {
   }
 }
 
+// The ridge demodulator by itself (ridge.h), on a line made here: a sync pulse, a porch and three flat stretches of
+// picture, the same every line, as a frequency; white noise over the whole stream. At a carrier 3 dB over the noise in
+// 7 MHz the discriminator's output, even averaged over 16 samples, is off by most of a MHz; the ridge is in and
+// follows the picture to a fraction of that. On a clean signal it stays out, and what comes back is the
+// discriminator's own output, kDelay samples late.
+static void the_ridge_reads_what_the_discriminator_cannot() {
+  constexpr int kLine = 1271, kLines = 400;
+  const auto level = [](int at) { return at < 94 ? -2.0f : at < 190 ? -0.9f : at < 600 ? 0.5f : at < 900 ? -0.5f : 1.5f; };
+  for (const double cnr : {3.0, 40.0}) {
+    std::mt19937 rng(7);
+    // (the noise over all 20 MHz, as the adapter gives it: the 7 MHz around the carrier hold 7/20 of it)
+    std::normal_distribution<float> noise(0.f, static_cast<float>(std::sqrt(0.5 * 20 / 7 / std::pow(10, cnr / 10))));
+    const size_t n = static_cast<size_t>(kLine) * kLines;
+    std::vector<float> r(n), q(n), d(n), want(n);
+    double ph = 0;
+    cf last{1, 0};
+    for (size_t j = 0; j < n; j++) {
+      want[j] = level(static_cast<int>(j % kLine));
+      ph += 2 * M_PI * want[j] * 1e6 / kFs;
+      const cf x = cf(static_cast<float>(std::cos(ph)), static_cast<float>(std::sin(ph))) + cf(noise(rng), noise(rng));
+      r[j] = x.real(), q[j] = x.imag();
+      d[j] = static_cast<float>(std::arg(x * std::conj(last)) * kFs / (2 * M_PI) / 1e6);
+      last = x;
+    }
+    const std::vector<float> disc = d;
+    Ridge ridge(kFs);
+    ridge.set_line(kLine, 262);
+    for (size_t j = 0; j < n; j += 4096) ridge.run(&r[j], &q[j], &d[j], static_cast<int>(std::min<size_t>(4096, n - j)), 0, true);
+    // the picture's flat stretches of the later lines, clear of their edges
+    double off = 0, off_disc = 0, same = 0;
+    size_t m = 0;
+    for (size_t j = static_cast<size_t>(kLine) * 100; j + Ridge::kDelay < n; j++) {
+      const int at = static_cast<int>(j % kLine);
+      if (at < 230 || (at > 560 && at < 640) || (at > 860 && at < 940) || at > 1230) continue;
+      float mean = 0;
+      for (int k = -8; k < 8; k++) mean += disc[j + k] / 16;
+      off += std::pow(d[j + Ridge::kDelay] - want[j], 2), off_disc += std::pow(mean - want[j], 2);
+      same += std::fabs(d[j + Ridge::kDelay] - disc[j]);
+      m++;
+    }
+    off = std::sqrt(off / m), off_disc = std::sqrt(off_disc / m), same /= m;
+    const bool ok = cnr < 10 ? ridge.in() && off < 0.25 && off_disc > 2 * off : !ridge.in() && same == 0;
+    CHECK(ok);
+    if (shown(ok))
+      std::fprintf(stderr, "  carrier %.0f dB over the noise: ridge %s, off by %.2f MHz rms (the discriminator over 16 samples "
+                   "%.2f), %.3f MHz from the discriminator's own, strongest bin %.0f over the noise\n", cnr,
+                   ridge.in() ? "in" : "out", off, off_disc, same, ridge.peak());
+  }
+}
+
+// The two antennas' spectra added (ridge.h): the same line on two antennas at a carrier 3 dB over the noise each,
+// the one's carrier turned half a turn from the other's, so that the two added sample by sample (a combiner that has
+// their phase wrong) hold no signal at all. Given the antennas' own streams beside it the ridge reads the line as it
+// does one antenna's; the calls are of uneven lengths, down to fewer samples than four hops span.
+static void the_ridge_adds_the_antennas_spectra() {
+  constexpr int kLine = 1271, kLines = 400;
+  const auto level = [](int at) { return at < 94 ? -2.0f : at < 190 ? -0.9f : at < 600 ? 0.5f : at < 900 ? -0.5f : 1.5f; };
+  std::mt19937 rng(11);
+  std::normal_distribution<float> noise(0.f, static_cast<float>(std::sqrt(0.5 * 20 / 7 / std::pow(10, 3.0 / 10))));
+  const size_t n = static_cast<size_t>(kLine) * kLines;
+  std::vector<float> ar(n), aq(n), br(n), bq(n), r(n), q(n), want(n);
+  double ph = 0;
+  for (size_t j = 0; j < n; j++) {
+    want[j] = level(static_cast<int>(j % kLine));
+    ph += 2 * M_PI * want[j] * 1e6 / kFs;
+    const cf x(static_cast<float>(std::cos(ph)), static_cast<float>(std::sin(ph)));
+    const cf a = x + cf(noise(rng), noise(rng)), b = -x + cf(noise(rng), noise(rng));
+    ar[j] = a.real(), aq[j] = a.imag(), br[j] = b.real(), bq[j] = b.imag();
+    r[j] = (a + b).real(), q[j] = (a + b).imag();
+  }
+  double off[2];
+  bool in[2];
+  for (const bool ants : {false, true}) {
+    std::vector<float> d(n, 0.f);  // (the discriminator's: not looked at here)
+    Ridge ridge(kFs);
+    ridge.set_line(kLine, 262);
+    const int lengths[] = {4096, 1000, 50, 77, 3000};
+    for (size_t j = 0, k = 0; j < n; k++) {
+      const int m = static_cast<int>(std::min<size_t>(lengths[k % 5], n - j));
+      if (ants) ridge.run(&r[j], &q[j], &d[j], m, 0, true, &ar[j], &aq[j], &br[j], &bq[j]);
+      else ridge.run(&r[j], &q[j], &d[j], m, 0, true);
+      j += m;
+    }
+    double sum = 0;
+    size_t m = 0;
+    for (size_t j = static_cast<size_t>(kLine) * 100; j + Ridge::kDelay < n; j++) {
+      const int at = static_cast<int>(j % kLine);
+      if (at < 230 || (at > 560 && at < 640) || (at > 860 && at < 940) || at > 1230) continue;
+      sum += std::pow(d[j + Ridge::kDelay] - want[j], 2), m++;
+    }
+    off[ants] = std::sqrt(sum / m), in[ants] = ridge.in();
+  }
+  const bool ok = in[1] && off[1] < 0.25 && off[0] > 4 * off[1];
+  CHECK(ok);
+  if (shown(ok))
+    std::fprintf(stderr, "  the antennas' spectra added: ridge %s, off by %.2f MHz rms; the two added sample by sample: %.2f\n",
+                 in[1] ? "in" : "out", off[1], off[0]);
+}
+
+// The ridge alone (ridge.h, FrontEnd::alone): a weak line on the combined stream until the ridge is in, then calls
+// with the antennas' streams and nothing demodulated, then a strong combined stream again with a discriminator's
+// output that is 9 MHz throughout. The line is read on through the change of streams, the ridge's output goes on for
+// kSettle samples (and its block) into what is demodulated again, and after that the discriminator's comes out.
+static void the_ridge_stands_in_where_nothing_was_demodulated() {
+  constexpr int kLine = 1271, kWeak = 150, kAlone = 100, kStrong = 50;
+  const auto level = [](int at) { return at < 94 ? -2.0f : at < 190 ? -0.9f : at < 600 ? 0.5f : at < 900 ? -0.5f : 1.5f; };
+  std::mt19937 rng(12);
+  std::normal_distribution<float> noise(0.f, static_cast<float>(std::sqrt(0.5 * 20 / 7 / std::pow(10, 3.0 / 10))));
+  const size_t n = static_cast<size_t>(kLine) * (kWeak + kAlone + kStrong);
+  const size_t alone0 = static_cast<size_t>(kLine) * kWeak, alone1 = alone0 + static_cast<size_t>(kLine) * kAlone;
+  std::vector<float> ar(n), aq(n), br(n), bq(n), r(n), q(n), want(n), d(n, 0.f);
+  double ph = 0;
+  for (size_t j = 0; j < n; j++) {
+    want[j] = level(static_cast<int>(j % kLine));
+    ph += 2 * M_PI * want[j] * 1e6 / kFs;
+    const cf x(static_cast<float>(std::cos(ph)), static_cast<float>(std::sin(ph)));
+    const cf a = x + cf(noise(rng), noise(rng)), b = cf(0, 1) * x + cf(noise(rng), noise(rng));
+    ar[j] = a.real(), aq[j] = a.imag(), br[j] = b.real(), bq[j] = b.imag();
+    const cf c = j < alone1 ? a : x;  // (the combined stream: one antenna's while weak, the carrier itself after)
+    r[j] = c.real(), q[j] = c.imag();
+    if (j >= alone1) d[j] = 9;
+  }
+  Ridge ridge(kFs);
+  ridge.set_line(kLine, 262);
+  const int lengths[] = {4096, 1000, 50, 77, 3000};
+  bool weak_before = false;
+  for (size_t j = 0, k = 0; j < n; k++) {
+    const size_t end = j < alone0 ? alone0 : j < alone1 ? alone1 : n;
+    const int m = static_cast<int>(std::min<size_t>(lengths[k % 5], end - j));
+    if (j == alone0) weak_before = ridge.weak();
+    if (j >= alone0 && j < alone1) ridge.run(nullptr, nullptr, &d[j], m, 0, true, &ar[j], &aq[j], &br[j], &bq[j]);
+    else ridge.run(&r[j], &q[j], &d[j], m, 0, true);
+    j += m;
+  }
+  // the flat stretches of the lines that were not demodulated and of the kSettle samples after them
+  double sum = 0;
+  size_t m = 0, stood_in = 0, given = 0, later = 0;
+  for (size_t j = alone0; j < alone1 + Ridge::kSettle; j++) {
+    const int at = static_cast<int>(j % kLine);
+    if (j >= alone1) stood_in += d[j + Ridge::kDelay] != 9;
+    if (at < 230 || (at > 560 && at < 640) || (at > 860 && at < 940) || at > 1230) continue;
+    sum += std::pow(d[j + Ridge::kDelay] - want[j], 2), m++;
+  }
+  for (size_t j = alone1 + Ridge::kSettle + 1024 + 16; j + Ridge::kDelay < n; j++) given += d[j + Ridge::kDelay] == 9, later++;
+  const double off = std::sqrt(sum / m);
+  const bool ok = weak_before && off < 0.25 && stood_in == Ridge::kSettle && given == later && later > 10000 && !ridge.in();
+  CHECK(ok);
+  if (shown(ok))
+    std::fprintf(stderr, "  the ridge alone: weak before %d, off by %.2f MHz rms through %d lines not demodulated, %zu of the %d "
+                 "samples after them the ridge's, %zu of the %zu after those the discriminator's\n", weak_before, off, kAlone,
+                 stood_in, Ridge::kSettle, given, later);
+}
+
 static const TestCase kCases[] = {
     KP_CASE(the_fold_finds_the_hsync),
     KP_CASE(noisy_by_how_much_of_the_time),
@@ -887,6 +1042,9 @@ static const TestCase kCases[] = {
     KP_CASE(a_signal_upside_down_is_the_same_picture),
     KP_CASE(acquired_upside_down_then_upright),
     KP_CASE(ten_msps_decodes_as_twenty),
+    KP_CASE(the_ridge_reads_what_the_discriminator_cannot),
+    KP_CASE(the_ridge_adds_the_antennas_spectra),
+    KP_CASE(the_ridge_stands_in_where_nothing_was_demodulated),
 };
 
 int main(int argc, char **argv) {

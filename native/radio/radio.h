@@ -89,6 +89,11 @@ public:
   // (dsp/stabilize.h), from the next field on. It needs whole fields: no strips while it is on, so the latency's
   // `field` stage is a whole field's again, and `decode` grows by the stabilizer's time.
   void set_stabilize(bool on) { _stabilize = on; }
+  // Weak signal: the ridge demodulator in place of the discriminator while the signal is too weak for one
+  // (dsp/ridge.h: a picture without colour or fine detail where there were specks). With two antennas combined at
+  // 20 MS/s it reads the antennas' own streams, and nothing is combined meanwhile. The decoder starts again when
+  // this changes.
+  void set_ridge(bool on) { _ridge = on; }
   // Analog: the adapter's DC filter undone on the watched stream (Blind spot repair: blind_spot_repair.h), on by
   // default. Debug: off to see the picture without it. Takes effect with the next samples.
   void set_blind_spot_repair(bool on) { _repair.set_wanted(on); }
@@ -228,6 +233,7 @@ private:
   std::atomic<bool> _stop{false};
   std::atomic<bool> _strips{false};   // set_strips
   std::atomic<bool> _stabilize{false};  // set_stabilize
+  std::atomic<bool> _ridge{false};      // set_ridge
   Stabilizer _steady;                 // decode thread
   bool _steady_on = false;            // ... its last field was steadied
   std::atomic<bool> _picture_poor{false};  // the watch's PictureGrade, as its decode thread last set it
@@ -322,7 +328,11 @@ private:
   int64_t _snr_t_ms = 0;
   float _snr_db = -1;  // < 0: none yet (under _m)
   double _fe_fs = 0, _fe_shift = 0;
+  bool _fe_ridge = false;               // ... and was made with the ridge demodulator
   std::vector<cf> _iq, _iq_b;           // the bank in hand; antenna B's (two antennas)
+  std::vector<cf> _iq_a;                // antenna A's as it came, where the combined stream is in _iq (set_ridge)
+  bool _was_alone = false;              // the bank before was not combined (FrontEnd::alone) ...
+  unsigned _alone_n = 0;                // ... and how many have not been
   std::unique_ptr<Combiner> _combiner;  // two antennas: built with the decoder
   // scan
   std::vector<std::complex<int16_t>> _cap;

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Weak signal boost** (Settings → Video, off by default, phone and Quest): where the signal is too weak for a
+  picture and the screen goes to black and white specks, a soft picture without colour is kept instead, and the
+  usual picture comes back as the signal does. Best with Diversity on Combine at 20 MS/s, where it reads both
+  antennas. Uses more CPU on a weak signal. Not in the web app yet, and not yet flown.
 - **Spectrum scales to the strongest signal** (scan screen, phone and Quest): a transmitter close by is no longer cut
   off flat at 45 dB; the chart grows in 15 dB steps to fit its peak. Weak bands keep the 45 dB scale.
 - **Colour filter always on** (the setting is gone, phone, Quest and web): analog pictures always get the fewer

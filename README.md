@@ -23,6 +23,9 @@ eye on your own quad, with no goggles and no receiver module.
 - **Stabilize.** For a camera fixed to a wing or a ground vehicle: bumps and wobble are taken out of the picture
   on the receiving side, turns are followed (Settings → Video → Stabilize, off by default). The picture is zoomed
   in 15 %, so an OSD at its very edge is cut off; Low latency is off while it is on.
+- **Weak signal boost.** Where the signal is too weak for a picture and the screen goes to black and white specks,
+  a soft picture without colour is kept instead (Settings → Video → Weak signal boost, off by default; phone and
+  Quest). Best with both antennas at 20 MS/s. Not yet flown.
 - **In the browser too.** The [web version](https://gilankpam.github.io/kepyur/) runs the same receiver in
   Chrome or Edge on a computer, with the phone app's screens: a laptop ground station
   with nothing to install. It also works offline and can be installed as an app.

@@ -178,6 +178,61 @@ the lines locked are the old decoder's (84.1 % at 5 dB on `r4`) and the frames a
 is what finds the hsyncs, the hold and the flywheel what keeps the fields. Not measured: a real weak signal,
 a flight, a PAL recording (the tests' PAL is synthetic).
 
+**The ridge demodulator** (`ridge.h`, 2026-12-22; `DecoderOpts::ridge`, off: `kp_replay --ridge`, not in the apps yet).
+Under the FM threshold (a carrier less than about 9 dB over the noise in the channel filter) the discriminator's output
+is noise before any filter behind it can help: the frames are black and white specks, and a narrower brightness filter
+buys 3 dB a halving, not 9. The ridge demodulator takes no phase steps. It takes the short-time spectrum of the stream
+(halved in rate, 16 samples under a Hann window every 8, 32 points) and finds the frequency track through it that
+collects the most energy, a jump costing in proportion to its size (Viterbi); then again, each step drawn a bounded
+way to the first search's lines above and below and its field before; with what is the same in every line (the sync
+pulse, the porches) added from a fold of the energies, so the track goes down into sync pulses too weak to pay for
+their jumps and the decoder behind keeps its levels. Its output goes to the decoder in place of the discriminator's
+where the signal is weak (the strongest bin under 30 times the noise, back out over 45): brightness only, about
+0.6 MHz of it. The stream reaches the decoder 0.17 ms later, in or out. Measured on `rec/indoor-night` (a drone
+carried indoors, 8 to 16 s a carrier +8 to -5 dB over the noise): pixels at black or white in the three worst seconds
+56 / 59 / 50 % → 9 / 7 / 6 %, lines that found their hsync 82.8 → 95.5 %, and the room where there was snow. On the
+bench (the take's strong end + noise, picture over noise against its own clean picture, at a carrier 3 / 0 / -3 dB):
+discriminator -10 / -14 / -19 dB, ridge +10 / +8 / +6. With the two antennas' own streams given too (`FrontEnd::demod`'s `a`, `b`; `kp_replay --ridge-sum`; 20 MS/s only) the
+spectrum is taken of each and the energies added bin by bin, each over its own noise, in place of the combined
+stream's: nothing to line up, nothing cancels where the combiner has the phase wrong in a fast fade. Same take: 9 / 7 /
+6 % → 3 / 1 / 1 %, lines 96.5 %, the grid held 27 → 6 times. The watch (`watch_analog.cpp`) does not pass them yet.
+The antennas' spectra are taken only while the ridge's output goes out; while it only looks, it looks at the combined
+stream. And while it is in, nothing else is worked out (2026-12-23): `FrontEnd::alone()` tells the caller that the next
+`demod()` may be given no combined stream, so the combiner is not run, and `demod()` then runs no channel filter and no
+discriminator (their output was thrown away). When the latch lets go, the caller combines again (`Combiner::restart`)
+and the ridge's output goes on for `Ridge::kSettle` samples into the stream that is demodulated again, by which time
+it is whole. Same take: lines 96.6 %, the grid held 9 times, the picture's change from frame to frame the same or
+less in every second; alone 21 % of the take, 89 % of its weakest 2.4 s, begun 161 times. PC, those 2.4 s, combine +
+demod: 275 ms → 177. On a Quest 3S (a fast core at 1.92 GHz, as below): 926 → 582 (combine 12, demod 570), less than
+the ridge on the combined stream alone (737), which needs the combiner and the filter all the while.
+Cost on the PC, demod a second of that take (the ridge looks 20 of its 30 s, is in 7): 60 ms without, 124 with, 153
+with the antennas' spectra (254 and 324 as first written); of its weakest 2.4 s, the ridge in throughout: 70, 193,
+234, the decoder behind 155 → 120 (no colour). What made it cheaper, none of it a change to what is
+found: each search's scores go on hop by hop, a hop taken once (the look ahead was searched twice); the bins lie six
+rows of four, so a step's two running maxima go down six rows four runs at a time, not along 21 bins one by one; the
+way back keeps a bin where nothing better came into it and looks nearest first where it jumped; a pull is the three
+bins near the old track, not all 21, written without a test (two or three by a test took a wrong branch every other
+time); the second search runs only while the ridge is in; the spectrum is four
+hops side by side from the halving on, nothing a float at a time (a vector load of floats just stored one by one
+waits for them: `take` once spent half its time so); the antennas' own streams are mixed only while the ridge is in.
+Tried and left: a 16-point spectrum (half the bins, half the FFT and the search) loses 1.0 to 1.2 dB of picture over
+noise on the bench at a carrier 6 to 0 dB. What is left is on all the time it looks, in or out: the spectra (a third),
+the first search, the fold. On a Quest 3S (`BENCH_SKIP=11 BENCH_FLAGS=--ridge-sum scripts/phone.sh bench
+rec/indoor-night.cs16`: those weakest 2.4 s, a fast core at 1.92 GHz) demod is 248 ms without, 640 with, 810 with the
+antennas' spectra, beside 116 for the combiner in the same thread: more than the thread has with the spectra, and
+little to spare without. A pass for ARM took 30 and 60 ms of that (the FFT compiled into its caller on arrays of its
+own, a half finished before the other is begun: as a function given pointers it stored and loaded every value at
+every level; the pulls four hops at a time; the output written by fours). Its split with the spectra, by timers in
+the code (the Quest gives adb no profiler): spectra some 225, the two searches forward 85 and back 40, pulls 50,
+fold 50, the antennas' streams 50, the rest 60. No part of it is most of it. Not done: where to hand over, the phone,
+nothing while the signal is far over the threshold, the ridge in a thread of its own; with the ridge alone, the
+antennas' readings for the status (the combiner's: they stand still), and a filter that leaves while it is alone
+(0.3 ms of nothing goes out). What did not work: a pull
+to the track's own earlier output (it feeds on itself: a black band below the blanking lines), the mean of the tracks
+in place of the best one, lag products summed ahead of the angle, a wide discriminator steering a narrow one. Test:
+`the_ridge_reads_what_the_discriminator_cannot`, `the_ridge_adds_the_antennas_spectra`,
+`the_ridge_stands_in_where_nothing_was_demodulated`. Bench scripts: `rec/bench-ridge/` (not in git).
+
 **The line PLL, after tinkerglass** (2026-12-22, ideas from [tinkerglass-mod-analog](https://github.com/tinkerglass-org/tinkerglass-mod-analog)'s
 `SYNC.md`; AGPL code, none of it copied): each hsync moves the line's start a sixteenth of its error (15 % for the first
 64 after the grid is put on the signal), where it moved 60 %, and the line period a share that falls from 0.4 % to

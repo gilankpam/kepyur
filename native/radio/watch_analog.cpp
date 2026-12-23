@@ -185,11 +185,16 @@ void Radio::watch_analog(Bank &b) {
   // yet beside it)
   if (std::fabs(b.centre_hz + b.shift_hz - req) > 1e3 || b.fs != wsdr::Receiver::rate_of(req_rate)) return;
   if (req_centre > 0 && b.centre_hz != req_centre) return;
-  if (!_fe || b.fs != _fe_fs || b.shift_hz != _fe_shift) {
-    _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, [this](const Frame &f) { on_frame(f); }, DecoderOpts{},
+  const bool ridge = _ridge.load();
+  if (!_fe || b.fs != _fe_fs || b.shift_hz != _fe_shift || ridge != _fe_ridge) {
+    DecoderOpts opts;
+    opts.ridge = ridge;
+    _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, [this](const Frame &f) { on_frame(f); }, opts,
                                      PictureOpts{.strips = _strips.load() && !_stabilize.load()});
     _fe_fs = b.fs;
     _fe_shift = b.shift_hz;
+    _fe_ridge = ridge;
+    _was_alone = false;
     _repair.new_stream();
     bool two, asked, best;
     {
@@ -239,11 +244,25 @@ void Radio::watch_analog(Bank &b) {
     if (b.gain_db >= 0 && std::fabs(b.gain_db - gain) >= 1) gain = std::round(b.gain_db);
     _repair.bank({b.fs, b.shift_hz, gain}, now_ms(), _iq, _combiner ? &_iq_b : nullptr);
   }
+  // The ridge demodulator (set_ridge) reads the antennas' own streams while the signal is weak, and while it alone is
+  // read nothing is combined (FrontEnd::alone): _iq is then antenna A's as it came.
+  const bool ants = _combiner && _fe->wants_antennas(), alone = ants && _fe->alone();
   if (_combiner) {
-    _combiner->process(_iq.data(), _iq_b.data(), _iq.size());
+    if (alone) {
+      // (one bank in 16 still, into a copy: the antennas' readings for the status go on)
+      if (_alone_n++ % 16 == 0) {
+        _iq_a = _iq;
+        _combiner->process(_iq_a.data(), _iq_b.data(), _iq_a.size());
+      }
+    } else {
+      if (_was_alone) _combiner->restart();
+      if (ants) _iq_a = _iq;
+      _combiner->process(_iq.data(), _iq_b.data(), _iq.size());
+    }
+    _was_alone = alone;
     if (_ant_active >= 0) _ant_active = _combiner->selected();
   }
-  measure_snr(_iq, b.fs);
+  measure_snr(_iq, b.fs);  // shortcut: antenna A's alone while the ridge is; the better antenna's if the bars read low then
   std::vector<float> d;
   {
     std::lock_guard<std::mutex> l(_dqm);
@@ -252,7 +271,9 @@ void Radio::watch_analog(Bank &b) {
       _dpool.pop_back();
     }
   }
-  _fe->demod(_iq.data(), _iq.size(), d);
+  if (alone) _fe->demod(nullptr, _iq.size(), d, _iq.data(), _iq_b.data());
+  else if (ants) _fe->demod(_iq.data(), _iq.size(), d, _iq_a.data(), _iq_b.data());
+  else _fe->demod(_iq.data(), _iq.size(), d);
   {
     std::lock_guard<std::mutex> l(_dqm);
     if (_dq.size() >= 128) {  // ~26 ms behind: drop the oldest (the decoder re-phases)
@@ -490,7 +511,7 @@ void Radio::log_status_analog() {
           _ant_snr[1], _load * 100, _dload * 100,
           (unsigned long long)_dropped.load(), (unsigned long long)_ddropped.load(),
           (unsigned long long)(_rx ? _rx->status().restarts : 0), (unsigned long long)(_rx ? _rx->status().drops : 0),
-          (unsigned long long)_reopens.load(), _rx ? _rx->status().gain_retries : 0u, _vstats.std_name, _vstats.colour ? "colour" : "grey", _vstats.holding ? " held" : "", _vstats.lock_recent, _fps,
+          (unsigned long long)_reopens.load(), _rx ? _rx->status().gain_retries : 0u, _vstats.std_name, _vstats.colour ? "colour" : "grey", _vstats.holding ? " held" : _vstats.ridge ? " ridge" : "", _vstats.lock_recent, _fps,
           (unsigned long long)_vstats.acquisitions, (unsigned long long)_vstats.losses,
           (unsigned long long)_vstats.rephases, (unsigned long long)_vstats.holds,
           (unsigned long long)_vstats.fields_coasted, _vstats.sync_snr, _vstats.filter_mhz,
