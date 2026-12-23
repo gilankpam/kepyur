@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "carrier_span.h"
+#include "history.h"
 #include "video_std.h"
 
 namespace kp {
@@ -76,6 +77,8 @@ struct DecoderStats {
   float filter_centre = 0;                // ... its middle as the samples now coming went through it (MHz) ...
   float filter_levels = 0, filter_spectrum = 0;  // ... the width each rule last asked for (ChannelFilter::by_levels) ...
   uint64_t filter_changes = 0;            // ... and how often it has come in, gone out or been retuned
+  // Hold torn lines (PictureOpts::hold_torn): rows drawn torn, and rows shown as they were a frame ago
+  uint64_t rows_torn = 0, rows_held = 0;
 };
 
 struct DecoderOpts {
@@ -112,6 +115,10 @@ struct DecoderOpts {
   // snow, as a soft picture without colour. With it the stream reaches the decoder 0.17 ms later, always. (It looks
   // only while the channel filter is in.)
   bool ridge = false;
+  // Weak signal recovery (carrier_track.h, fpvDROID's): while the channel filter is in, the carrier is followed by
+  // what the lines before say of it, ahead of the discriminator, through a filter the narrower the weaker the signal.
+  // Keeps the colour. With it the stream reaches the decoder 23 samples later, always. (Not with the ridge: off then.)
+  bool follow_carrier = false;
 };
 
 // The picture switches: one value, given to a FrontEnd when it is made and changed with set_picture(). A new set
@@ -140,6 +147,16 @@ struct PictureOpts {
   // pictures would have to wait for Frame::finished()).
   // From the Play RX fork's line sink (github.com/scerstt/PlayRX).
   bool strips : 1 = false;
+  // Hold torn lines (torn_lines.h, fpvDROID's): a line torn by a short burst of interference, with noise in its
+  // blanking and across a stretch of its picture, is shown as it was a frame ago, two frames in a row at most, while
+  // such lines are rare: a weak signal's noise is shown as it is. A line that is noise from end to end (a dropout) is
+  // held the same way, however many there are.
+  bool hold_torn : 1 = false;
+  // Noise filter (noise_filter.h, fpvDROID's; with the comb filter only): a signal's noise taken out of the level
+  // parts of the picture, its colour speckle and its grain, by how noisy the bursts say the colour is
+  // (BurstLock::noise). Edges and texture stay. Little is done to a clean signal, and nothing to a picture without
+  // colour (the bursts tell the noise).
+  bool noise_filter : 1 = false;
 };
 
 // Low latency: how many field lines a strip (PictureOpts::strips) holds: ~2 ms of picture, 8 strips a field NTSC,
@@ -149,6 +166,7 @@ constexpr int kStripRows = 32;
 class Decoder;
 class ChannelFilter;
 class Ridge;
+class CarrierTrack;
 
 // IQ (at fs_in) -> [halfband x2 when fs_in < 20e6] -> DC removal -> NCO -> [halfband /2 when fs_in >= 40e6] ->
 // [channel filter, while the sync is noisy] -> FM discriminator -> Decoder. The decoder runs at 20 MS/s either way: the
@@ -168,7 +186,9 @@ public:
   // a, b: the two antennas' own streams, x being the two combined (null: none; used by the ridge demodulator alone,
   // which while its output goes out adds their spectra instead of searching the combined stream's: ridge.h).
   // x null: as alone() allows.
-  void demod(const cf *x, size_t n, std::vector<float> &out, const cf *a = nullptr, const cf *b = nullptr);
+  // noisy (null: not wanted): filled with decode()'s marks of out where the carrier follower has them, else emptied.
+  void demod(const cf *x, size_t n, std::vector<float> &out, const cf *a = nullptr, const cf *b = nullptr,
+             std::vector<uint8_t> *noisy = nullptr);
   // demod()'s side. True: the signal is so weak that the ridge demodulator's output is what goes out, and it reads
   // the antennas' own streams: the next demod() may be given no x (null) with a and b, and the caller need not make
   // one (the combiner's work, and here the channel filter's and the discriminator's, is left out). When it is false
@@ -176,7 +196,8 @@ public:
   bool alone() const;
   // demod()'s side. True: demod() has a use for a and b now (the ridge demodulator looks, at a rate it reads them at).
   bool wants_antennas() const;
-  void decode(const std::vector<float> &d, double t_end = 0);
+  // noisy: of every 32 of d (TornLines::kMark), whether they are noise more than signal (null: not known).
+  void decode(const std::vector<float> &d, double t_end = 0, const uint8_t *noisy = nullptr);
   DecoderStats stats() const;
   double fs_demod() const { return _fs_out; }
   // Where the video's energy lies, MHz from the carrier, as the stream's spectrum shows it (ChannelFilter::span;
@@ -215,6 +236,15 @@ private:
   int _alen = 0;                   // samples of _ar, _aq behind their history
   void mix_antennas(const cf *a, const cf *b, int m, bool mix);
   void demod_alone(size_t n, std::vector<float> &out, const cf *a, const cf *b);
+  // The carrier followed, behind the channel filter (DecoderOpts::follow_carrier; null: not); that filter's output
+  // with the samples before it in front, which the follower reads back over and the discriminator reads as late;
+  // the decoder's line period (decode()'s, 0: it has none), and the one the demod() in hand follows by (0: it does not)
+  CarrierTrack *_track = nullptr;
+  static constexpr int kPast = 64;
+  WithHistory<float, kPast> _past_r, _past_q;
+  std::atomic<float> _period{0};
+  float _follow = 0;
+  std::vector<uint8_t> _noisy;  // feed()'s
   ChannelFilter *_chan = nullptr;  // the channel filter (channel_filter.h); null: none (DecoderOpts::channel_filter)
 };
 

@@ -488,6 +488,36 @@ change over the weak stretch (a moving camera reads about 20 on a strong signal)
 quarter less often. PC, the combiner's time a second of signal: 39 ms as before at 20 MS/s, 85 → 71 at 40. ctest `combine` has a case with 0.9 of the noise shared (7 dB over antenna A alone). Not
 timed on a phone or a Quest, not run live.
 
+**fpvDROID's three for a weak signal's picture** (2026-12-23; behind Weak signal boost, `Radio::set_ridge`; in
+`kp_replay`: `--follow --hold-torn --noise-filter`). Taken as they are, hooked in where kepyur's decoder has the same
+places:
+- *The carrier followed* (`carrier_track.h` with `carrier_lines`, `carrier_strength`, `even_fir`, `discriminator`,
+  `history.h`; fpvDROID e1a1f16; `DecoderOpts::follow_carrier`). Behind the channel filter, while that is in and the
+  decoder has a line grid, the stream is turned back by where the lines before say the carrier is, goes through a
+  filter the narrower the weaker the signal, and the discriminator takes that: `FrontEnd::demod`. The colour stays.
+  With it the stream is 23 samples late, always. It also says which stretches are noise more than signal, 32 samples
+  at a time, which go with the block to `decode()` for Hold torn lines. Not with the ridge (the antennas' own
+  streams there are not as late): at 10 MS/s the boost is the ridge, which holds more there (`rec/home-10`, lines
+  that find their hsync: follower 88.1 %, ridge 94.1 %), at 20 and 40 the follower.
+- *Hold torn lines* (`torn_lines.h`, e1a1f16; `PictureOpts::hold_torn`): a line with a stretch of samples beyond
+  anything video reaches, or marked as noise, keeps its row of the picture before, two pictures at most.
+- *The noise filter* (`noise_filter.h`, `lanes.h`; fpvDROID a03c0bb, as first written, which is the separator kepyur
+  has; `PictureOpts::noise_filter`): colour speckle and grain out of the level parts of a row, by how noisy the
+  bursts are (`BurstLock::noise`), in `LineSeparator::draw`.
+
+PC replay, both antennas, frame-to-frame change over the weak stretch (a moving camera reads about 20 on a strong
+signal): `rec/home-20` 55 without, 43 with Hold torn lines alone, 27 with the follower alone, 21 with both, 18 with
+all three (fpvDROID 1.2.0 on the same take: 12; the ridge on the antennas' spectra: 16, without colour); `rec/home-40`
+54 → 17 (fpvDROID 12). Lines that find their hsync, off → on as the radio sets it: `home-20` 90.7 → 95.2 %, `home-40`
+91.2 → 95.5 %, `indoor-night` 93.4 → 96.1 %, `edge-gone` 58.4 → 95.5 %, `snow20` 19.6 → 95.2 %, `snow40`
+16.4 → 95.7 % (looked at: pictures in colour where there were specks), `home-10` (the ridge, with the last two)
+84.0 → 94.1 %; none of the 45 two-antenna recordings has fewer, and off they read what they did. PC, demod a second
+of signal: 66 → 126 ms at 20 MS/s, 112 → 156 at 40; decode about the same. ctest `weak_signal`: a still scene at
+4 dB changes by 6.5 of 255 from picture to picture with the three, 20.6 without; a clean one is the same picture.
+Not taken from fpvDROID: its levels from the camera's own range, its colour that holds, its line clock, its running on
+over lost samples (the follower is not told of a dropped block), its 16-bit floats, its demod thread. Not timed on
+a phone or a Quest, not run live.
+
 Diversity **Best** (`kp_live --antennas best`, `kp_replay --select`; debug: `--es diversity best|combine`, and
 `--ei antennas 1` for antenna A alone, which the settings no longer offer) receives on one antenna at a time,
 for about one antenna's CPU: the cleaner one (the combiner's select mode: its sums over an eighth of the

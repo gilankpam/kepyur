@@ -6,10 +6,11 @@
   the noise is the same on both antennas, and the combiner now takes that part off instead of adding it up. On our weak
   recordings about half of the lost lines come back. The antenna dB figures read higher on a strong signal than they
   did (about 30 where they showed 12 to 18). From fpvDROID. Not yet tried on a phone, a Quest or a real adapter.
-- **Weak signal boost** (Settings → Video, off by default, phone and Quest): where the signal is too weak for a
-  picture and the screen goes to black and white specks, a soft picture without colour is kept instead, and the
-  usual picture comes back as the signal does. Best with Diversity on Combine at 20 MS/s, where it reads both
-  antennas. Uses more CPU on a weak signal. Not in the web app yet, and not yet flown.
+- **Weak signal boost** (Settings → Video, off by default, phone and Quest): keeps a picture on a signal weak enough
+  to go to black and white specks. At 20 and 40 MS/s the picture stays in colour: the signal is followed under the
+  noise, lines torn by interference are held from the picture before, and colour noise is smoothed (the three are
+  from fpvDROID). At 10 MS/s a soft picture without colour is kept instead. The usual picture comes back as the
+  signal does. Uses more CPU on a weak signal. Not in the web app yet, and not yet flown.
 - **Spectrum scales to the strongest signal** (scan screen, phone and Quest): a transmitter close by is no longer cut
   off flat at 45 dB; the chart grows in 15 dB steps to fit its peak. Weak bands keep the 45 dB scale.
 - **Colour filter always on** (the setting is gone, phone, Quest and web): analog pictures always get the fewer

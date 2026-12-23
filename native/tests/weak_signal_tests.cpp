@@ -480,10 +480,11 @@ static Watched watch(const std::vector<cf> &x, double above, const DecoderOpts &
     w.pics.push_back(Picture{std::vector<uint8_t>(f.data, f.data + bytes), f.times});
   }, o, p);
   std::vector<float> d;
+  std::vector<uint8_t> noisy;
   for (size_t at = 0; at < x.size(); at += 4096) {
     const size_t n = std::min<size_t>(4096, x.size() - at);
-    fe.demod(x.data() + at, n, d);
-    fe.decode(d, kT0 + static_cast<double>(at + n - 1) / fs);
+    fe.demod(x.data() + at, n, d, nullptr, nullptr, &noisy);
+    fe.decode(d, kT0 + static_cast<double>(at + n - 1) / fs, noisy.empty() ? nullptr : noisy.data());
     w.widest = std::max(w.widest, fe.stats().filter_mhz);
   }
   w.st = fe.stats();
@@ -607,6 +608,47 @@ static void a_weak_signal_under_its_tuning_is_acquired() {
       std::fprintf(stderr, "  noise alone, its power off the middle: the filter in for %zu of %zu blocks, at most %.2f "
                    "MHz off the middle, %llu acquisitions\n", in, blocks, furthest,
                    (unsigned long long)fe.stats().acquisitions);
+  }
+}
+
+// fpvDROID's three for a weak signal's picture, as kepyur has them hooked in: the carrier followed
+// (DecoderOpts::follow_carrier), Hold torn lines and the noise filter (PictureOpts). A still scene in colour, so that
+// what changes from one picture to the next is noise: with the three there is much less of it on a weak signal, and a
+// clean signal's pictures are what they were.
+static void a_weak_signal_is_cleaner_with_fpvdroids_three() {
+  const auto change = [](const std::vector<Picture> &v) {  // the last pictures' middles, each against the one before
+    double sum = 0;
+    size_t cnt = 0;
+    for (size_t k = v.size() > 8 ? v.size() - 8 : 1; k < v.size(); k++)
+      for (size_t i = v[k].px.size() / 4; i < 3 * v[k].px.size() / 4; i += 4, cnt++)
+        sum += std::abs(static_cast<int>(v[k].px[i + 1]) - static_cast<int>(v[k - 1].px[i + 1]));
+    return cnt ? sum / static_cast<double>(cnt) : 1e9;
+  };
+  DecoderOpts follow;
+  follow.follow_carrier = true;
+  const PictureOpts three{.hold_torn = true, .noise_filter = true};
+  const Signal s = coloured(0.8, 0.6);
+  const double above = 1.5;
+  {
+    const std::vector<cf> x = on_a_carrier(s, 4, above);
+    const Watched with = watch(x, above, follow, three), without = watch(x, above);
+    const double a = change(with.pics), b = change(without.pics);
+    const bool ok = with.pics.size() >= 10 && with.st.losses == 0 && a < 0.6 * b;
+    CHECK(ok);
+    if (shown(ok))
+      std::fprintf(stderr, "  4 dB: a picture differs from the one before by %.1f of 255 with the three, %.1f without "
+                   "(%zu pictures, %llu losses, rows held %llu)\n", a, b, with.pics.size(),
+                   (unsigned long long)with.st.losses, (unsigned long long)with.st.rows_held);
+  }
+  {
+    const std::vector<cf> x = on_a_carrier(s, 99, above);
+    const Watched with = watch(x, above, follow, three), without = watch(x, above);
+    const bool ok = with.pics.size() == without.pics.size() && same_pictures(with.pics, without.pics, 20, 3) &&
+                    with.st.rows_held == 0;
+    CHECK(ok);
+    if (shown(ok))
+      std::fprintf(stderr, "  clean: %zu pictures with the three, %zu without, rows held %llu\n", with.pics.size(),
+                   without.pics.size(), (unsigned long long)with.st.rows_held);
   }
 }
 
@@ -1036,6 +1078,7 @@ static const TestCase kCases[] = {
     KP_CASE(the_colour_goes_by_its_bursts_as_well),
     KP_CASE(a_noisy_signal_keeps_its_colour),
     KP_CASE(a_noisy_signal_gets_a_channel_filter),
+    KP_CASE(a_weak_signal_is_cleaner_with_fpvdroids_three),
     KP_CASE(a_weak_signal_under_its_tuning_is_acquired),
     KP_CASE(the_filter_takes_of_a_colour_by_its_brightness),
     KP_CASE(the_colour_is_evened_out_behind_the_filter),

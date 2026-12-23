@@ -8,7 +8,9 @@
 #include <cmath>
 #include <cstring>
 
+#include "carrier_track.h"
 #include "channel_filter.h"
+#include "torn_lines.h"
 #include "ridge.h"
 #include "vec.h"
 #include "video.h"
@@ -132,8 +134,10 @@ void FrontEnd::demod_alone(size_t n, std::vector<float> &out, const cf *xa, cons
   }
 }
 
-void FrontEnd::demod(const cf *xs, size_t n, std::vector<float> &out, const cf *xa, const cf *xb) {
+void FrontEnd::demod(const cf *xs, size_t n, std::vector<float> &out, const cf *xa, const cf *xb,
+                     std::vector<uint8_t> *noisy) {
   out.clear();
+  if (noisy) noisy->clear();
   _can_alone = _ridge && xa && xb && !_decimate && !_interpolate;
   if (!xs) {  // alone(): the ridge reads the antennas' own streams, and nothing else is worked out
     if (_can_alone) demod_alone(n, out, xa, xb);
@@ -148,6 +152,12 @@ void FrontEnd::demod(const cf *xs, size_t n, std::vector<float> &out, const cf *
   // discriminator's output below
   if (_chan && _chan->retune()) tune(_shift + _chan->centre() * 1e6);
   const float centre = _chan ? _chan->centre() : 0.f;
+  // shortcut: the follower is not told of samples lost on the way (CarrierTrack::lost, fpvDROID's StreamCut), so the
+  // first lines after a dropped block have the carrier followed a little off; tell it when drops are seen to matter
+  if (_track) {  // (followed while the channel filter is in and the decoder has a line grid: fpvDROID's rule)
+    _follow = _chan->in_use().width > 0 ? _period.load(std::memory_order_relaxed) : 0;
+    if (_follow <= 0) _track->stop();
+  }
   const float k = static_cast<float>(_fs_out / (2 * M_PI) / 1e6);  // rad/sample -> MHz
   constexpr int H = kHb - 1;
   // The channel filter wants room for its history in front of each chunk it is given: the halfband's own in front of
@@ -244,6 +254,23 @@ void FrontEnd::demod(const cf *xs, size_t n, std::vector<float> &out, const cf *
     }
     out.resize(o0 + ny);
     float *d = out.data() + o0;
+    if (_track && ny > 0) {
+      constexpr size_t kMark = TornLines::kMark;
+      const float *r = _past_r.take(yr, ny), *q = _past_q.take(yi, ny);
+      if (noisy) noisy->resize((o0 + ny + kMark - 1) / kMark, 0);
+      if (_follow > 0) {  // (the carrier followed: from here to the output. The filter is half its length late.)
+        _track->demod(r, q, fr + P / 2, fq + P / 2, ny, _follow, _chan->taps(), centre, d);
+        // the marks of these outputs, by the one in the middle of each kMark
+        for (size_t g = o0 / kMark; noisy && g * kMark + kMark / 2 < o0 + ny; g++)
+          if (const size_t i = g * kMark + kMark / 2; i >= o0) (*noisy)[g] = _track->noisy()[i - o0];
+        xs += m;
+        n -= m;
+        continue;
+      }
+      // (not followed, the stream is only as late as if it were)
+      yr = r - CarrierTrack::kDelay, yi = q - CarrierTrack::kDelay;
+      _prev = cf(yr[-1], yi[-1]);
+    }
     float lr = _prev.real(), li = _prev.imag();
     if (ny > 0) {
       d[0] = atan2_bf(yi[0] * lr - yr[0] * li, yr[0] * lr + yi[0] * li) * k;

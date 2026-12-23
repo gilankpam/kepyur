@@ -149,7 +149,7 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
         rowLine(stripsRow)
         rowLine(row("Stabilize", cpu(), "Steadies a shaking picture from a wing or ground vehicle. The picture is zoomed in slightly. Turns Low latency off while on, and uses more CPU.",
             toggle("Stabilize", prefs.stabilize, "stabilize") { prefs.stabilize = it; syncStrips() }))
-        rowLine(row("Weak signal boost", cpu(), "Keeps a picture when the signal is too weak for the usual one: soft and without colour while it does, in place of black and white specks. Works best with both antennas at 20 MS/s. Uses more CPU on a weak signal.",
+        rowLine(row("Weak signal boost", cpu(), "Keeps more of the picture on a weak signal: follows the signal under the noise, holds lines torn by interference, and smooths colour noise. At 10 MS/s the picture goes soft and without colour instead. Uses more CPU on a weak signal.",
             toggle("Weak signal boost", prefs.ridge, "ridge") { prefs.ridge = it }))
         val modes = listOf("combine", "best")
         val seg = Segmented(context, listOf("Combine", "Best"), modes.indexOf(prefs.diversity).coerceAtLeast(0), 42f) {

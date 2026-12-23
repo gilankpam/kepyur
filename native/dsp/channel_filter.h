@@ -92,6 +92,7 @@ public:
   // The filter's middle, MHz above the carrier (0 with the filter out). The mixer brings it to 0, a low-pass does
   // the rest, and the discriminator's output gets it added back, so that the decoder's levels are where they were.
   float centre() const { return _centre; }
+  const float *taps() const { return _h; }  // the filter's, as run() has them (demod()'s side)
   struct Stream {
     const float *r, *q;
   };

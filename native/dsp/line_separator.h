@@ -33,6 +33,8 @@
 #include <vector>
 
 #include "burst_lock.h"
+#include "lanes.h"
+#include "noise_filter.h"
 #include "filter_colour.h"
 #include "rings.h"
 #include "sync_levels.h"
@@ -108,6 +110,8 @@ private:
     float rr = 1, ri = 0, vr = 0, vi = 1;
     float k_uv = 0;             // colour to U/V in black-to-white units
     Calm calm;                  // how calm its colour is drawn (share 0: as it comes)
+    float mhz = 0;              // its colour band in MHz as the signal had it, over what it is here
+    LineNoise noise;            // how noisy, its power in black to white squared, and how far that is filtered away
     bool col = false;           // in colour
     bool have = false;          // its samples were in the ring
   };
@@ -170,9 +174,10 @@ private:
   struct Drawn {
     int field = -1;
     int64_t k = -1;
-    bool col = false, calm = false;
+    bool col = false, calm = false, filtered = false;
   };
   Drawn _drawn;
+  NoiseFilter<Lanes32> _noise_filter;  // (PictureOpts::noise_filter, noise_filter.h)
 };
 
 }  // namespace kp

@@ -89,10 +89,11 @@ public:
   // (dsp/stabilize.h), from the next field on. It needs whole fields: no strips while it is on, so the latency's
   // `field` stage is a whole field's again, and `decode` grows by the stabilizer's time.
   void set_stabilize(bool on) { _stabilize = on; }
-  // Weak signal: the ridge demodulator in place of the discriminator while the signal is too weak for one
-  // (dsp/ridge.h: a picture without colour or fine detail where there were specks). With two antennas combined at
-  // 20 MS/s it reads the antennas' own streams, and nothing is combined meanwhile. The decoder starts again when
-  // this changes.
+  // Weak signal boost. At 20 and 40 MS/s fpvDROID's three: the carrier followed ahead of the discriminator while
+  // the channel filter is in (dsp/carrier_track.h), lines torn by interference held from the picture before
+  // (dsp/torn_lines.h), and the noise filter (dsp/noise_filter.h). At 10 MS/s the ridge demodulator in place of the
+  // discriminator while the signal is too weak for one (dsp/ridge.h: a picture without colour or fine detail where
+  // there were specks), with the last two. The decoder starts again when this changes.
   void set_ridge(bool on) { _ridge = on; }
   // Analog: the adapter's DC filter undone on the watched stream (Blind spot repair: blind_spot_repair.h), on by
   // default. Debug: off to see the picture without it. Takes effect with the next samples.
@@ -305,6 +306,7 @@ private:
     std::vector<float> d;
     float usb_q_ms, demod_ms;      // its bank's wait for the DSP thread, its time there
     Clock::time_point t_done;      // when the DSP thread queued it
+    std::vector<uint8_t> noisy = {};  // the carrier follower's marks of d (FrontEnd::decode; empty: none)
   };
   // latency (see note_display): the block being decoded (decode thread), sums over this second's frames
   // (decode thread), the last second's means (under _m): usb_q, demod, decode_q, decode, field

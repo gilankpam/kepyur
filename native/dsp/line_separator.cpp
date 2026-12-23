@@ -23,9 +23,6 @@ inline v4f ld(const float *p) {
 }
 inline void st(float *p, v4f v) { std::memcpy(p, &v, sizeof v); }
 inline v4f all(float x) { return v4f{x, x, x, x}; }
-inline v4f vmin(v4f a, v4f b) { return a < b ? a : b; }
-inline v4f vmax(v4f a, v4f b) { return a > b ? a : b; }
-inline v4f vabs(v4f a) { return vmax(a, -a); }
 
 double bessel_i0(double x) {
   double s = 1, t = 1;
@@ -68,9 +65,6 @@ void lowpass(float *h, int taps, double fc, double beta = 5.0) {
 }
 
 // p[0 .. n) with its ends held for k entries either side: p has that much room before and after it
-inline void hold_ends(float *p, int n, int k) {
-  for (int i = 0; i < k; i++) p[-1 - i] = p[0], p[n + i] = p[n - 1];
-}
 
 // ... a copy of in[0 .. n) with them, into pad (n + 2 k): pad + k is in[0]
 inline void held(const float *in, float *pad, int n, int k) {
@@ -142,6 +136,7 @@ void LineSeparator::set_std(const VideoStd &s) {
   lowpass(_h3, kLT, 3.0e6 / fg);  // a line without colour: the notch chain's 3 MHz
   const size_t padded = static_cast<size_t>(_n + 2 * kPad);
   for (auto *a : {&_pad, &_mr, &_mi, &_y, &_su, &_sv}) a->assign(padded, 0.f);
+  _noise_filter.set_std(_n, static_cast<float>(s.fsc * 1e-6));
   for (auto *a : {&_u, &_v, &_cu, &_cv, &_pu, &_pv}) a->assign(_n, 0.f);
   _in.assign(static_cast<size_t>(_n * _step) + 4 * kTaps, 0.f);
   for (Line &l : _line)
@@ -185,6 +180,7 @@ std::optional<Burst> LineSeparator::take(const SampleRings &R, double ls, Place 
   // its sync at the high-frequency end, is at minus the level: taken against the level itself its picture came out
   // darker by twice that, most of it black.)
   l.depth = lv.blank - lv.tip;
+  l.mhz = 2.5f * l.depth / _kept;
   l.sign = sign;
   l.blank = sign * lv.blank;
   const int n = _n;
@@ -246,7 +242,7 @@ Burst LineSeparator::burst_of(const Line &l) const {
   float var = 0;
   for (int x = _b0; x < _b1; x++) var += (qr[x] - br) * (qr[x] - br) + (qi[x] - bi) * (qi[x] - bi);
   const float c = static_cast<float>(std::cos(l.ph0)), sn = static_cast<float>(std::sin(l.ph0));
-  const float mhz = 2.5f * l.depth / _kept;
+  const float mhz = l.mhz;
   return Burst{std::complex<float>(br * c + bi * sn, bi * c - br * sn) * mhz, var / cnt * mhz * mhz};
 }
 
@@ -254,6 +250,7 @@ void LineSeparator::refer(const LineColour &c) {
   Line &l = _line[_last];
   l.col = c.on && l.have;
   l.calm = c.calm;
+  l.noise = {c.noise.filter, c.noise.power / std::max(l.mhz * l.mhz, 1e-12f)};
   const double a = -(l.ph0 + c.phase);
   l.rr = static_cast<float>(std::cos(a));
   l.ri = static_cast<float>(std::sin(a));
@@ -278,10 +275,11 @@ bool LineSeparator::draw(uint32_t *row) {
   if (mid.at.field != cur.at.field || mid.at.k != cur.at.k - _lag) return false;
   // (what runs on from the row above, if that is the row drawn last: PAL's mean if it was in colour too, calm
   // colour if its colour was calm too)
-  const bool calm = mid.col && mid.calm.share > 0;
+  const bool calm = mid.col && mid.calm.share > 0, filter = mid.col && mid.noise.filter > 0;
   const bool below = mid.at.field == _drawn.field && mid.at.k == _drawn.k + 1;
   const bool above_col = below && mid.col && _drawn.col, runs_on = below && calm && _drawn.calm;
-  _drawn = {mid.at.field, mid.at.k, mid.col, calm};
+  const bool filter_on = below && _drawn.filtered;  // (the noise filter runs on from the row above)
+  _drawn = {mid.at.field, mid.at.k, mid.col, calm, filter};
   if (!mid.have) {
     std::fill(row, row + _w, 0xff000000u);
   } else if (!mid.col) {
@@ -294,9 +292,12 @@ bool LineSeparator::draw(uint32_t *row) {
     };
     separate(beside(up, mid.at.k - _lag), mid, beside(cur, mid.at.k + _lag));
     if (_pal) mean_with_above(above_col);
+    if (filter) _noise_filter.colour(_u.data(), _v.data(), mid.yl.data(), mid.noise, filter_on);
     if (calm) calm_colour(mid, runs_on);
     if (_filter.on()) size_by_brightness(mid);
-    paint(row, rolled_off(), mid.k_uv);
+    const float *y = rolled_off();
+    if (filter) y = _noise_filter.brightness(y, mid.yl.data(), mid.noise, _roll ? _roll_mhz : kEdgeMhz, filter_on);
+    paint(row, y, mid.k_uv);
   }
   return true;
 }

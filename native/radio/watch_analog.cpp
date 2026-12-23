@@ -188,9 +188,13 @@ void Radio::watch_analog(Bank &b) {
   const bool ridge = _ridge.load();
   if (!_fe || b.fs != _fe_fs || b.shift_hz != _fe_shift || ridge != _fe_ridge) {
     DecoderOpts opts;
-    opts.ridge = ridge;
+    // Weak signal boost: at 20 and 40 MS/s the carrier followed (dsp/carrier_track.h: the colour stays); at 10 the
+    // ridge, which holds more of a picture there (the follower's filters are made for a 20 MS/s stream's signal)
+    opts.ridge = ridge && b.fs < 20e6;
+    opts.follow_carrier = ridge && !opts.ridge;
     _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, [this](const Frame &f) { on_frame(f); }, opts,
-                                     PictureOpts{.strips = _strips.load() && !_stabilize.load()});
+                                     PictureOpts{.strips = _strips.load() && !_stabilize.load(), .hold_torn = ridge,
+                                                 .noise_filter = ridge});
     _fe_fs = b.fs;
     _fe_shift = b.shift_hz;
     _fe_ridge = ridge;
@@ -264,6 +268,7 @@ void Radio::watch_analog(Bank &b) {
   }
   measure_snr(_iq, b.fs);  // shortcut: antenna A's alone while the ridge is; the better antenna's if the bars read low then
   std::vector<float> d;
+  std::vector<uint8_t> noisy;  // the carrier follower's marks of d (FrontEnd::demod; empty: none)
   {
     std::lock_guard<std::mutex> l(_dqm);
     if (!_dpool.empty()) {
@@ -273,7 +278,7 @@ void Radio::watch_analog(Bank &b) {
   }
   if (alone) _fe->demod(nullptr, _iq.size(), d, _iq.data(), _iq_b.data());
   else if (ants) _fe->demod(_iq.data(), _iq.size(), d, _iq_a.data(), _iq_b.data());
-  else _fe->demod(_iq.data(), _iq.size(), d);
+  else _fe->demod(_iq.data(), _iq.size(), d, nullptr, nullptr, &noisy);
   {
     std::lock_guard<std::mutex> l(_dqm);
     if (_dq.size() >= 128) {  // ~26 ms behind: drop the oldest (the decoder re-phases)
@@ -283,7 +288,7 @@ void Radio::watch_analog(Bank &b) {
     }
     const auto t_done = Clock::now();
     _dq.push_back(DBlock{_fe, std::move(d), std::chrono::duration<float, std::milli>(t_in - b.t).count(),
-                         std::chrono::duration<float, std::milli>(t_done - t_in).count(), t_done});
+                         std::chrono::duration<float, std::milli>(t_done - t_in).count(), t_done, std::move(noisy)});
   }
   _dqcv.notify_one();
   place_narrow(req);
@@ -363,8 +368,9 @@ void Radio::decode_analog_loop() {
     _lat_blk[0] = blk.usb_q_ms, _lat_blk[1] = blk.demod_ms;
     _lat_blk[2] = std::chrono::duration<float, std::milli>(ta - blk.t_done).count();
     _lat_t = ta;
-    cur->set_picture({.strips = _strips.load() && !_stabilize.load()});
-    cur->decode(blk.d);
+    const bool boost = _ridge.load();  // (Weak signal boost: with it, Hold torn lines and the noise filter)
+    cur->set_picture({.strips = _strips.load() && !_stabilize.load(), .hold_torn = boost, .noise_filter = boost});
+    cur->decode(blk.d, 0, blk.noisy.empty() ? nullptr : blk.noisy.data());
     busy += std::chrono::duration<double>(Clock::now() - ta).count();
     if (const int64_t now = now_ms(); now - graded_ms >= 100) {  // the sync's noise, 10 times a second (0: not known)
       graded_ms = now;

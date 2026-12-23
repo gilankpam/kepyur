@@ -36,7 +36,7 @@ class Prefs(ctx: Context) {
     var stabilize: Boolean
         get() = p.getBoolean("stabilize", false)
         set(v) = p.edit().putBoolean("stabilize", v).apply()
-    /** Weak signal boost: a soft picture without colour while the signal is too weak for the usual one */
+    /** Weak signal boost: more of a picture kept on a weak signal (Radio::set_ridge says how) */
     var ridge: Boolean
         get() = p.getBoolean("ridge", false)
         set(v) = p.edit().putBoolean("ridge", v).apply()

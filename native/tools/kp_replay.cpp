@@ -2,7 +2,9 @@
 // or .sigmf-data + .sigmf-meta) and print lock numbers. The bench for lock robustness.
 //
 //   kp_replay REC.cs16 [--offset HZ] [--start S] [--seconds S] [--cnr DB] [--frames] [--woven] [--stabilize] [-v]
-//       [--no-levels] [--no-flywheel] [--no-hold] [--no-coast] [--no-filter] [--ridge] [--ridge-sum]
+//       [--no-levels] [--no-flywheel] [--no-hold] [--no-coast] [--no-filter] [--ridge] [--ridge-sum] [--hold-torn] [--noise-filter] [--follow]
+//       --hold-torn, --noise-filter: the picture switches of video.h (PictureOpts). --follow: the carrier followed while
+//       the signal is weak (DecoderOpts::follow_carrier; not with --ridge).
 //       --ridge: the ridge demodulator while the signal is weak (dsp/ridge.h; off in the apps so far); --ridge-sum:
 //       the same on the two antennas' spectra added (with --b) instead of the combined stream's while it is in,
 //       and nothing combined or demodulated beside it then (FrontEnd::alone). The five before them: what the decoder does to keep a weak signal's picture, each off to see the others by
@@ -47,6 +49,7 @@ int main(int argc, char **argv) {
   double offset = NAN, start = 0, seconds = 0, cnr = 0, fs = 40e6, mix = 0;
   bool frames = false, woven = false, as20 = false, stabilize = false, only_b = false, select = false, undc = false;
   bool ridge_sum = false;
+  PictureOpts pic;
   int skew = -1;
   DecoderOpts o;
   for (int i = 1; i < argc; i++) {
@@ -69,6 +72,9 @@ int main(int argc, char **argv) {
     else if (k == "--no-filter") o.channel_filter = false;
     else if (k == "--ridge") o.ridge = true;
     else if (k == "--ridge-sum") o.ridge = ridge_sum = true;  // ... on the two antennas' spectra added (with --b), not the combined stream's  // the ridge demodulator while the signal is weak (dsp/ridge.h)
+    else if (k == "--hold-torn") pic.hold_torn = true;  // Hold torn lines (dsp/torn_lines.h)
+    else if (k == "--noise-filter") pic.noise_filter = true;  // Noise filter (dsp/noise_filter.h)
+    else if (k == "--follow") o.follow_carrier = true;  // Weak signal recovery (dsp/carrier_track.h)
     else if (k == "--b") file_b = v();
     else if (k == "--only-b") only_b = true;
     else if (k == "--select") select = true;
@@ -219,7 +225,6 @@ int main(int argc, char **argv) {
   };
   const double fs_dec = as20 ? fs / 2 : fs;
   o.fields = !woven;
-  PictureOpts pic;
   int fw = 0, fh = 0;
   Stabilizer steady;
   double steady_s = 0;
@@ -257,6 +262,7 @@ int main(int argc, char **argv) {
   DcRestore dc(fs), dc_b(fs);
   const bool both = fb && !only_b;
   std::vector<float> dbuf;
+  std::vector<uint8_t> noisy;  // the carrier follower's marks of dbuf (FrontEnd::demod)
   std::vector<cf> xa;
   double t_demod = 0, t_decode = 0, t_combine = 0;
   size_t done = 0, next_report = static_cast<size_t>(fs);
@@ -299,11 +305,12 @@ int main(int argc, char **argv) {
       if (alone) n_alone += m;
       const auto ta = std::chrono::steady_clock::now();
       t_combine += std::chrono::duration<double>(ta - tc).count();
+      noisy.clear();
       if (alone) fe.demod(nullptr, m, dbuf, xp, bp);
       else if (sum) fe.demod(xp, m, dbuf, xa.data(), bp);
-      else fe.demod(xp, m, dbuf);
+      else fe.demod(xp, m, dbuf, nullptr, nullptr, &noisy);
       const auto tb = std::chrono::steady_clock::now();
-      fe.decode(dbuf);
+      fe.decode(dbuf, 0, noisy.empty() ? nullptr : noisy.data());
       t_demod += std::chrono::duration<double>(tb - ta).count();
       t_decode += std::chrono::duration<double>(std::chrono::steady_clock::now() - tb).count();
     }
