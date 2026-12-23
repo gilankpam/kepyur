@@ -69,7 +69,7 @@ open class MainActivity : Activity() {
     // views
     internal lateinit var root: FrameLayout
     private lateinit var videoFrame: AspectFrame
-    private lateinit var overlay: AspectFrame  // static and the pill, over the picture: the same shape
+    internal lateinit var overlay: AspectFrame  // static and the pill, over the picture: the same shape
     private lateinit var pictureLayer: FrameLayout   // one layer so the channel panel can slide the picture and its overlays together
     private lateinit var readout: Readout
     private lateinit var stats: TextView
@@ -440,14 +440,7 @@ open class MainActivity : Activity() {
         if (key != lastWatchKey && watching != null) { tracker.tuned(SystemClock.elapsedRealtime()); prefs.remember(watching) }
         lastWatchKey = key
         val v = tracker.update(rs, SystemClock.elapsedRealtime(), unplugged)
-        val letterboxDp = (root.width - videoFrame.width) / 2f / resources.displayMetrics.density
-        placeReadout(prefs.readoutPos, letterboxDp).let { if (it != placement) { placement = it; placeReadoutView(); chrome.lineAbove(it == Placement.TOP_LINE) } }
-        readout.visibility = if (prefs.readout && !panelShown) View.VISIBLE else View.GONE
-        readout.show(v, placement)
-        placeStats(rs)
-        controls.setChannel(v.channel.substringBefore(" ·"))
-        placeControls(letterboxDp)
-        stripes.show(v.edge, v.pulse)
+        showHud(v, rs)
         staticView.running = v.showStatic
         // the usb test runs idle: the panel stays out of its way
         val sheet = if (testRunning) Sheet.NONE else sheetFor(state, m, flying)
@@ -455,7 +448,6 @@ open class MainActivity : Activity() {
         panelHeld = panelHeldFor(sheet, scanSession, resumeHz != null)
         panel.closable = !panelHeld
         if (panelHeld && !panelShown) showPanel(true)
-        chrome.show(v.pill)
         // test sequencing
         if (testRunning && m == "idle") {
             s.optJSONObject("test")?.let { if (it.optBoolean("done")) { testResults.add(it.toString()); nextTest() } }
@@ -469,6 +461,22 @@ open class MainActivity : Activity() {
         rendered(rs)
     }
 
+    /** The readout, the stats and the warnings over the picture (the Quest has its own). */
+    internal open fun showHud(v: VideoState, rs: RadioStatus) {
+        val letterboxDp = (root.width - videoFrame.width) / 2f / resources.displayMetrics.density
+        placeReadout(prefs.readoutPos, letterboxDp).let { if (it != placement) { placement = it; placeReadoutView(); chrome.lineAbove(it == Placement.TOP_LINE) } }
+        readout.visibility = if (prefs.readout && !panelShown) View.VISIBLE else View.GONE
+        readout.show(v, placement)
+        placeStats(rs)
+        controls.setChannel(v.channel.substringBefore(" ·"))
+        placeControls(letterboxDp)
+        stripes.show(v.edge, v.pulse)
+        chrome.show(v.pill)
+    }
+
+    /** The status card comes or goes: nothing animates under it. */
+    internal open fun cardUp(up: Boolean) { if (up) stripes.show(Tone.NONE, false) }
+
     /** The end of each status render. */
     internal open fun rendered(rs: RadioStatus) {}
 
@@ -477,9 +485,9 @@ open class MainActivity : Activity() {
         state = s
         if (s != AppState.RUNNING) { closeTune(); closeSettings() }
         if (s != AppState.RUNNING) { controls.hide(); if (panelShown) showPanel(false) }   // no stale panel after a replug
-        if (s == AppState.RUNNING || unplugged) card.hide() else {   // unplugged mid-flight: the video view's own warning, no card
+        if (s == AppState.RUNNING || unplugged) { card.hide(); cardUp(false) } else {   // unplugged mid-flight: the video view's own warning, no card
             card.visibility = View.VISIBLE
-            staticView.running = false; stripes.show(Tone.NONE, false)   // nothing animates under the card
+            staticView.running = false; cardUp(true)
         }
         val again = { c: Context -> primaryButton(c, "Try again", R.drawable.ic_refresh) { closeRadio(); state = AppState.NO_ADAPTER; connect() } }
         when (s) {
