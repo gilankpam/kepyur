@@ -3,6 +3,7 @@
 // product of two samples it is made of, which also says where a weak signal's carrier is (carrier_lines.cpp).
 #pragma once
 #include <cmath>
+#include <cstdint>
 
 namespace kp {
 
@@ -42,5 +43,10 @@ inline float atan2_bf(float y, float x, float k, const Atan &c) {
 // The discriminator: out[i] = the angle from sample i - 1 to sample i of (r, q), times k, for i < n. (r0, q0): the
 // sample ahead of the first.
 void discriminate(const float *r, const float *q, int n, float r0, float q0, float k, float *out);
+#if defined(__aarch64__)
+// kepyur: the same of 16-bit floats as their bits, and `centre` onto each (half_demod.cpp's; a core with FP16 only).
+// r[-1] and q[-1]: the sample ahead of the first. r and q may be read past n, to the next multiple of 8.
+void discriminate_halves(const uint16_t *r, const uint16_t *q, int n, float *out, float k, float centre);
+#endif
 
 }  // namespace kp

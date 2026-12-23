@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "discriminator.h"
 #include "half.h"
 
 namespace kp {
@@ -122,6 +123,11 @@ KP_HALF_CODE void discriminate16(const uint16_t *__restrict r, const uint16_t *_
   }
 }
 }  // namespace
+
+KP_HALF_CODE void discriminate_halves(const uint16_t *r, const uint16_t *q, int n, float *out, float k,
+                                      float centre) {
+  discriminate16(r, q, n, out, k, centre);
+}
 
 FrontEnd::HalfDemod::HalfDemod(const float *h, ChannelFilter *chan, CarrierTrack *track) : _chan(chan), _track(track) {
   // (a chunk's outputs, the halfband's reach, a pass's overrun of 32; and after the output, what run16 reads past it)

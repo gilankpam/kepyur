@@ -882,7 +882,8 @@ FrontEnd::FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderO
   if (o.channel_filter && o.hold) _chan = new ChannelFilter(_fs_out, fs_in, shift_hz, o.channel_filter_in, in16);
   if (o.ridge && _chan) _ridge = new Ridge(_fs_out);
   if (o.follow_carrier && _chan) {
-    _track = new CarrierTrack(_fs_out, in16);
+    // (in 16-bit floats at 40 MS/s the stream reaches it small enough already: HalfDemod::kScale)
+    _track = new CarrierTrack(_fs_out, in16, in16 && _decimate ? 1.f : 1.f / 32);
     static_assert(kTab <= CarrierTrack::kMost && kPast >= CarrierTrack::kKept);
     for (auto *v : {&_past_r, &_past_q}) *v = WithHistory<float, kPast>(kTab);
   }

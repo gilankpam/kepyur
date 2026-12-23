@@ -1,4 +1,5 @@
-// kepyur: fpvDROID's (its native/dsp/carrier_track.h, e1a1f16), taken as it is but for db() and measure(), with its .cpp.
+// kepyur: fpvDROID's (its native/dsp/carrier_track.h, e1a1f16), taken as it is but for db() and measure(), and for the
+// chain from the turning back to the discriminator in 16-bit floats (demod(), `half`), with its .cpp.
 // fpvDROID front end: a weak signal's carrier followed ahead of the discriminator (PictureOpts::follow_carrier, the
 // app's "Weak signal recovery"; behind the channel filter, while that is in: FrontEnd::demod).
 //
@@ -48,9 +49,11 @@ public:
   static constexpr int kKept = 64;                      // samples there are to be in front of a chunk
   static_assert(kKept >= CarrierLines::kBefore && kKept >= kDelay + 1 && kKept >= kTaps + CarrierLines::kAhead);
 
-  // fs: the stream's sample rate where it sits, ahead of the discriminator. half: its filter counts in 16-bit floats
-  // (half.h; only on a core that has them, DecoderOpts::half_floats)
-  explicit CarrierTrack(double fs, bool half = false);
+  // fs: the stream's sample rate where it sits, ahead of the discriminator. half: from the turning back on it counts
+  // in 16-bit floats, through the filter and the discriminator (half.h; only on a core that has them,
+  // DecoderOpts::half_floats). scale16: what the stream is to be times for that, so that the discriminator's products
+  // of two samples fit: 1 where it comes that small already (FrontEnd::HalfDemod), else HalfDemod's 1 / 32.
+  explicit CarrierTrack(double fs, bool half = false, float scale16 = 1);
 
   // A chunk of the stream through the discriminator with its carrier followed, n samples as the channel filter left
   // them (yr, yq), with the kKept before them in front, and as they were before it (xr, xq; as late as y). period: the
@@ -83,7 +86,9 @@ private:
   static constexpr float kOpenDb = 8, kOpenAllDb = 14, kLeastColour = 0.2f, kColourDb[2] = {1, 5};
 
   void begin(const float *yr, const float *yq);
+  void phases(int n, const float *freq, int32_t *phase);
   void turn_back(const float *yr, const float *yq, int n, const float *freq, float *zr, float *zq);
+  void turn_back16(const float *yr, const float *yq, int n, const float *freq, uint16_t *zr, uint16_t *zq);
 
   double _fs;
   bool _following = false;
@@ -95,6 +100,12 @@ private:
   std::vector<std::vector<float>> _bank;  // the narrower filters, and the one in use
   EvenFir _narrow;
   std::vector<float> _fr, _fq;  // what goes to the discriminator, the sample before it in front
+  // kepyur, in 16-bit floats (`half`): the stream turned back, in place of _zr and _zq, and what goes to the
+  // discriminator
+  bool _half;
+  float _scale16;
+  WithHistory<uint16_t, kKept> _zr16, _zq16;
+  std::vector<uint16_t> _fr16, _fq16;
 };
 
 }  // namespace kp
