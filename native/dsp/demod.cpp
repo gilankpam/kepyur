@@ -10,6 +10,7 @@
 
 #include "carrier_track.h"
 #include "channel_filter.h"
+#include "half_demod.h"
 #include "torn_lines.h"
 #include "ridge.h"
 #include "vec.h"
@@ -34,6 +35,9 @@ void FrontEnd::tune(double hz) {
   const double a = -2 * M_PI * hz / _fs_mix * kTab;
   _stepN = cf(static_cast<float>(std::cos(a)), static_cast<float>(std::sin(a)));
   _rot = cf(1, 0);
+#if defined(__aarch64__)
+  if (_half_demod) _half_demod->tune(hz, _fs_mix);
+#endif
 }
 
 namespace {
@@ -165,27 +169,55 @@ void FrontEnd::demod(const cf *xs, size_t n, std::vector<float> &out, const cf *
   constexpr int P = ChannelFilter::kHistory;
   static_assert(P == H);
   const bool look = _ridge && _chan->in_use().width > 0;  // the ridge searches: the channel filter is in
+  // DC: block mean, smoothed across blocks (the adapter's DC line)
+  // (four sums side by side: one alone waits for its own last add, 1.5 cycles a sample)
+  const auto mean = [](const cf *x, int m) {
+    const float *xf = reinterpret_cast<const float *>(x);  // re, im, re, im ...
+    f4 s0{}, s1{}, s2{}, s3{};
+    int i4 = 0;
+    for (; i4 + 8 <= m; i4 += 8) {
+      s0 += load4(xf + 2 * i4), s1 += load4(xf + 2 * i4 + 4);
+      s2 += load4(xf + 2 * i4 + 8), s3 += load4(xf + 2 * i4 + 12);
+    }
+    const f4 s = (s0 + s1) + (s2 + s3);
+    float sr = s[0] + s[2], si = s[1] + s[3];
+    for (int i = i4; i < m; i++) {
+      sr += x[i].real();
+      si += x[i].imag();
+    }
+    return cf(sr / m, si / m);
+  };
+  // the marks of the ny outputs from o0 on, by the one in the middle of each kMark (the carrier followed)
+  const auto mark = [&](size_t o0, int ny) {
+    constexpr size_t kMark = TornLines::kMark;
+    if (!noisy) return;
+    noisy->resize((o0 + ny + kMark - 1) / kMark, 0);
+    for (size_t g = o0 / kMark; _follow > 0 && g * kMark + kMark / 2 < o0 + ny; g++)
+      if (const size_t i = g * kMark + kMark / 2; i >= o0) (*noisy)[g] = _track->noisy()[i - o0];
+  };
+#if defined(__aarch64__)
+  if (_half_demod) {  // 40 MS/s in 16-bit floats (half_demod.h): the same steps, and the same _dc, _rot and _phase
+    while (n > 0) {
+      const int m = static_cast<int>(std::min<size_t>(n, kTab));
+      _dc += (mean(xs, m) - _dc) * 0.3f;
+      const cf rot = _rot;
+      _rot = m < kTab ? rot * cf(_tr[m], _ti[m]) : rot * _stepN;
+      _rot /= std::abs(_rot);
+      const size_t o0 = out.size();
+      out.resize(o0 + static_cast<size_t>(m / 2 + 1));
+      const int ny = _half_demod->run(FloatSamples{xs}, m, _phase, _dc, rot, _tr.data(), _ti.data(), k, centre, _follow,
+                                      out.data() + o0);
+      out.resize(o0 + static_cast<size_t>(ny));
+      if (_track && ny > 0) mark(o0, ny);
+      xs += m;
+      n -= m;
+    }
+    return;
+  }
+#endif
   while (n > 0) {
     const int m = static_cast<int>(std::min<size_t>(n, kTab));
-    // DC: block mean, smoothed across blocks (the adapter's DC line)
-    // (four sums side by side: one alone waits for its own last add, 1.5 cycles a sample)
-    const auto mean = [m](const cf *x) {
-      const float *xf = reinterpret_cast<const float *>(x);  // re, im, re, im ...
-      f4 s0{}, s1{}, s2{}, s3{};
-      int i4 = 0;
-      for (; i4 + 8 <= m; i4 += 8) {
-        s0 += load4(xf + 2 * i4), s1 += load4(xf + 2 * i4 + 4);
-        s2 += load4(xf + 2 * i4 + 8), s3 += load4(xf + 2 * i4 + 12);
-      }
-      const f4 s = (s0 + s1) + (s2 + s3);
-      float sr = s[0] + s[2], si = s[1] + s[3];
-      for (int i = i4; i < m; i++) {
-        sr += x[i].real();
-        si += x[i].imag();
-      }
-      return cf(sr / m, si / m);
-    };
-    _dc += (mean(xs) - _dc) * 0.3f;
+    _dc += (mean(xs, m) - _dc) * 0.3f;
     const float dr = _dc.real(), di = _dc.imag();
     const float pr = _rot.real(), pi = _rot.imag();
     float *wr = _wr.data() + H, *wi = _wi.data() + H;
@@ -255,18 +287,15 @@ void FrontEnd::demod(const cf *xs, size_t n, std::vector<float> &out, const cf *
     out.resize(o0 + ny);
     float *d = out.data() + o0;
     if (_track && ny > 0) {
-      constexpr size_t kMark = TornLines::kMark;
       const float *r = _past_r.take(yr, ny), *q = _past_q.take(yi, ny);
-      if (noisy) noisy->resize((o0 + ny + kMark - 1) / kMark, 0);
       if (_follow > 0) {  // (the carrier followed: from here to the output. The filter is half its length late.)
         _track->demod(r, q, fr + P / 2, fq + P / 2, ny, _follow, _chan->taps(), centre, d);
-        // the marks of these outputs, by the one in the middle of each kMark
-        for (size_t g = o0 / kMark; noisy && g * kMark + kMark / 2 < o0 + ny; g++)
-          if (const size_t i = g * kMark + kMark / 2; i >= o0) (*noisy)[g] = _track->noisy()[i - o0];
+        mark(o0, ny);
         xs += m;
         n -= m;
         continue;
       }
+      mark(o0, ny);  // (none)
       // (not followed, the stream is only as late as if it were)
       yr = r - CarrierTrack::kDelay, yi = q - CarrierTrack::kDelay;
       _prev = cf(yr[-1], yi[-1]);

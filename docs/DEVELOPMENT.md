@@ -515,8 +515,30 @@ all three (fpvDROID 1.2.0 on the same take: 12; the ridge on the antennas' spect
 of signal: 66 → 126 ms at 20 MS/s, 112 → 156 at 40; decode about the same. ctest `weak_signal`: a still scene at
 4 dB changes by 6.5 of 255 from picture to picture with the three, 20.6 without; a clean one is the same picture.
 Not taken from fpvDROID: its levels from the camera's own range, its colour that holds, its line clock, its running on
-over lost samples (the follower is not told of a dropped block), its 16-bit floats, its demod thread. Not timed on
-a phone or a Quest, not run live.
+over lost samples (the follower is not told of a dropped block), its demod thread. Not run live.
+
+**The front end's filters in 16-bit floats** (2026-12-23; `DecoderOpts::half_floats`, on; `kp_replay --no-half` for
+32-bit). On an arm64 core with ARMv8.2's FP16 (`half::cpu_has_fp16`; a Quest 3S has it) fpvDROID's 16-bit code runs,
+eight values to a register where 32-bit floats are four: the channel filter and the follower's narrower filter at
+every rate (`EvenFir`, which is now the channel filter's filter in 32-bit floats too, in place of kepyur's own loop),
+and at 40 MS/s the mixer, the halfband and the discriminator as well (`half_demod.h`; not with the ridge, which
+reads the 32-bit stream). The decoder's comb and the combiner are fpvDROID's in 16-bit floats too and are not taken:
+both are other code here. A PC and the web stay 32-bit. Quest 3S, `kp_replay` on a fast core at 1.65 GHz, ms a
+second of signal, 32-bit as committed before → 16-bit:
+
+| weak stretch | | combine | demod | decode |
+|---|---|---|---|---|
+| 20 MS/s (2.4 s) | boost off | 152 | 330 → 245 | 715 |
+| | boost on (follower) | 147 | 727 → 612 | 834 |
+| | the ridge on the antennas' spectra (20 MS/s, 3c500dc) | 30 | 748 | 571 |
+| 40 MS/s (`rec/home-40` 11 to 13 s) | boost off | 300 | 462 → 255 | 720 |
+| | boost on (follower) | 300 | 850 → 691 | 825 |
+
+(At 20 MS/s about 58 ms of either gain is `EvenFir`'s 32-bit loop against kepyur's own, the rest the 16-bit one.) The
+pictures are the same: on the 40 MS/s stretch 16-bit against 32-bit differ by 0.2 of 255 a frame (median) once both
+have acquired, which they do some frames apart. On the PC nothing moves: all 45 two-antenna recordings read the same
+lines, off and on. Combine and demod share the DSP thread, so the boost at 40 MS/s on a weak signal is 990 ms a
+second of it on a Quest (1150 before): too much for one thread still.
 
 Diversity **Best** (`kp_live --antennas best`, `kp_replay --select`; debug: `--es diversity best|combine`, and
 `--ei antennas 1` for antenna A alone, which the settings no longer offer) receives on one antenna at a time,

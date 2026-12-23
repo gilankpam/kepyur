@@ -119,6 +119,10 @@ struct DecoderOpts {
   // what the lines before say of it, ahead of the discriminator, through a filter the narrower the weaker the signal.
   // Keeps the colour. With it the stream reaches the decoder 23 samples later, always. (Not with the ridge: off then.)
   bool follow_carrier = false;
+  // On an arm64 core with ARMv8.2's 16-bit float arithmetic (half.h: a Quest, most phones since 2018), fpvDROID's
+  // filters in 16-bit floats, eight to a register where 32-bit ones are four: the channel filter and the carrier
+  // follower's, and at 40 MS/s the mixer, the halfband and the discriminator (not with the ridge). Off (kp_replay --no-half): 32-bit throughout, to compare. Every other machine is 32-bit anyway.
+  bool half_floats = true;
 };
 
 // The picture switches: one value, given to a FrontEnd when it is made and changed with set_picture(). A new set
@@ -240,6 +244,10 @@ private:
   // with the samples before it in front, which the follower reads back over and the discriminator reads as late;
   // the decoder's line period (decode()'s, 0: it has none), and the one the demod() in hand follows by (0: it does not)
   CarrierTrack *_track = nullptr;
+  // At 40 MS/s on a core with 16-bit floats (DecoderOpts::half_floats; not with the ridge): demod()'s mixer,
+  // halfband, channel filter and discriminator in them (half_demod.h, fpvDROID's). Null: in 32-bit floats.
+  class HalfDemod;
+  HalfDemod *_half_demod = nullptr;
   static constexpr int kPast = 64;
   WithHistory<float, kPast> _past_r, _past_q;
   std::atomic<float> _period{0};

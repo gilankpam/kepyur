@@ -11,6 +11,9 @@
   noise, lines torn by interference are held from the picture before, and colour noise is smoothed (the three are
   from fpvDROID). At 10 MS/s a soft picture without colour is kept instead. The usual picture comes back as the
   signal does. Uses more CPU on a weak signal. Not in the web app yet, and not yet flown.
+- **Less CPU for analog on a Quest and on recent phones**: the receiver's filters count in 16-bit floats where the
+  processor has them (from fpvDROID). On a Quest 3S the demodulator takes a quarter less time at 20 MS/s and nearly
+  half less at 40 MS/s. The picture is the same.
 - **Spectrum scales to the strongest signal** (scan screen, phone and Quest): a transmitter close by is no longer cut
   off flat at 45 dB; the chart grows in 15 dB steps to fit its peak. Weak bands keep the 45 dB scale.
 - **Colour filter always on** (the setting is gone, phone, Quest and web): analog pictures always get the fewer

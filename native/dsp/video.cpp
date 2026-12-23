@@ -22,6 +22,8 @@
 #include "log.h"
 #include "picture_filters.h"
 #include "carrier_track.h"
+#include "half.h"
+#include "half_demod.h"
 #include "ridge.h"
 #include "rings.h"
 #include "sync_levels.h"
@@ -876,18 +878,25 @@ FrontEnd::FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderO
   _uxi.assign(kHb / 2, 0.f);
   _dec = new Decoder(_fs_out, std::move(sink), o, _picture);
   // (the filter goes by the hold's measure of the sync's noise: without the hold there is none)
-  if (o.channel_filter && o.hold) _chan = new ChannelFilter(_fs_out, fs_in, shift_hz, o.channel_filter_in);
+  const bool in16 = o.half_floats && half::cpu_has_fp16();
+  if (o.channel_filter && o.hold) _chan = new ChannelFilter(_fs_out, fs_in, shift_hz, o.channel_filter_in, in16);
   if (o.ridge && _chan) _ridge = new Ridge(_fs_out);
   if (o.follow_carrier && _chan && !_ridge) {
-    _track = new CarrierTrack(_fs_out);
+    _track = new CarrierTrack(_fs_out, in16);
     static_assert(kTab <= CarrierTrack::kMost && kPast >= CarrierTrack::kKept);
     for (auto *v : {&_past_r, &_past_q}) *v = WithHistory<float, kPast>(kTab);
   }
+#if defined(__aarch64__)
+  if (in16 && _decimate && !_ridge) _half_demod = new HalfDemod(_h, _chan, _track);
+#endif
   if (_interpolate) _dec->chip_filter(static_cast<float>(-shift_hz / 1e6));  // (10 MS/s: the 10 MHz channel)
   set_shift(shift_hz);
 }
 
 FrontEnd::~FrontEnd() {
+#if defined(__aarch64__)
+  delete _half_demod;
+#endif
   delete _track;
   delete _ridge;
   delete _chan;

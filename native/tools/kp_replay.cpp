@@ -5,6 +5,7 @@
 //       [--no-levels] [--no-flywheel] [--no-hold] [--no-coast] [--no-filter] [--ridge] [--ridge-sum] [--hold-torn] [--noise-filter] [--follow]
 //       --hold-torn, --noise-filter: the picture switches of video.h (PictureOpts). --follow: the carrier followed while
 //       the signal is weak (DecoderOpts::follow_carrier; not with --ridge).
+//       --no-half: 32-bit floats throughout, on a core that has 16-bit ones (DecoderOpts::half_floats).
 //       --ridge: the ridge demodulator while the signal is weak (dsp/ridge.h; off in the apps so far); --ridge-sum:
 //       the same on the two antennas' spectra added (with --b) instead of the combined stream's while it is in,
 //       and nothing combined or demodulated beside it then (FrontEnd::alone). The five before them: what the decoder does to keep a weak signal's picture, each off to see the others by
@@ -74,6 +75,7 @@ int main(int argc, char **argv) {
     else if (k == "--ridge-sum") o.ridge = ridge_sum = true;  // ... on the two antennas' spectra added (with --b), not the combined stream's  // the ridge demodulator while the signal is weak (dsp/ridge.h)
     else if (k == "--hold-torn") pic.hold_torn = true;  // Hold torn lines (dsp/torn_lines.h)
     else if (k == "--noise-filter") pic.noise_filter = true;  // Noise filter (dsp/noise_filter.h)
+    else if (k == "--no-half") o.half_floats = false;  // 32-bit floats throughout (DecoderOpts::half_floats)
     else if (k == "--follow") o.follow_carrier = true;  // Weak signal recovery (dsp/carrier_track.h)
     else if (k == "--b") file_b = v();
     else if (k == "--only-b") only_b = true;
