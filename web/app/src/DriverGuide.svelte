@@ -12,7 +12,8 @@
     <li>Plug in the adapter and download <a href="https://zadig.akeo.ie/" target="_blank" rel="noopener">Zadig</a>.</li>
     <li>Run it and turn on <b>Options → List All Devices</b>.</li>
     <li>Pick the adapter from the list (the T4U v3 shows as <b>802.11ac NIC</b>). Check that the USB ID reads
-    <b>2357 0115</b> (T4U v3), <b>2357 012D</b> (T3U) or <b>2357 0138</b> (T3U Plus).</li>
+    <b>2357 0115</b> (T4U v3), <b>2357 012D</b> (T3U), <b>2357 0138</b> (T3U Plus)
+    or <b>0411 03D0</b> (BUFFALO WI-U3-866DHP).</li>
     <li>Choose <b>WinUSB</b> as the target driver and click <b>Replace Driver</b> (or Install Driver).</li>
     <li>Come back here and click <b>Connect</b>. Close other programs that use the adapter first.</li>
     </ol>
@@ -23,7 +24,8 @@
     <h3>Linux</h3>
     <p class="small">Keep the kernel driver off the card and let your user open it:
     <code>sudo modprobe -r rtw88_8822bu</code> (or blacklist <code>rtw88_8822bu</code>), and a udev rule such as
-    <code>{'SUBSYSTEM=="usb", ATTR{idVendor}=="2357", ATTR{idProduct}=="0115|012d|0138", MODE="0666"'}</code>.</p>
+    <code>{'SUBSYSTEM=="usb", ATTR{idVendor}=="2357", ATTR{idProduct}=="0115|012d|0138", MODE="0666"'}</code>
+    (BUFFALO: <code>0411</code> and <code>03d0</code>).</p>
     <h3>macOS</h3>
     <p class="small">Nothing to set up.</p>
   </div>

@@ -3,7 +3,7 @@
 
 // The page's adapters (app.svelte.js ADAPTERS; src/lib/pin.test.js keeps the two equal): the index counts these on
 // both sides.
-export const OURS = [[0x2357, 0x0115], [0x2357, 0x012d], [0x2357, 0x0138], [0x0bda, 0xb812]];
+export const OURS = [[0x2357, 0x0115], [0x2357, 0x012d], [0x2357, 0x0138], [0x0411, 0x03d0], [0x0bda, 0xb812]];
 
 /** The pinned device: null (index null: all shown), or the index-th of ours in `all` (undefined: no such one). */
 export const pinOf = (all, index) =>

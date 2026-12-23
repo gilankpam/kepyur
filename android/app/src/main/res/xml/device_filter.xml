@@ -6,6 +6,8 @@
     <usb-device vendor-id="9047" product-id="301" />
     <!-- TP-Link Archer T3U Plus (RTL8812BU) -->
     <usb-device vendor-id="9047" product-id="312" />
+    <!-- BUFFALO WI-U3-866DHP (RTL8812BU) -->
+    <usb-device vendor-id="1041" product-id="976" />
     <!-- Realtek RTL8812BU -->
     <usb-device vendor-id="3034" product-id="47122" />
 </resources>
