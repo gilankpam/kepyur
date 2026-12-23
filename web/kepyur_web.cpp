@@ -15,6 +15,7 @@
 //   channels                   text = the standard channels, [{"name":"R1","mhz":5658}, ...]
 //   diversity 0|1|2            one / combine / best, from the next watch
 //   stabilize 0|1              the picture steadied (Settings' Stabilize), from the next field
+//   ridge 0|1                  Settings' Weak signal boost (Radio::set_ridge), from the next bank
 //   watchrate 1|2|3|-1         analog watch at 40 / 20 / 10 MS/s or Auto, from the next watch (Settings' Analog rate)
 //   narrow 0|1                 every stream at 10 MS/s, from the next open, watch or scan; an idle stream at once
 //   survey 0|1                 loop the scan as the band picture (1 = the low band too)
@@ -176,6 +177,11 @@ void run(const std::string &line) {
       int on = 0;
       if (!args(on)) return;
       g_radio->set_stabilize(on != 0);
+      reply(op, true, on ? "on" : "off");
+    } else if (op == "ridge") {
+      int on = 0;
+      if (!args(on)) return;
+      g_radio->set_ridge(on != 0);
       reply(op, true, on ? "on" : "off");
     } else if (op == "watchrate") {
       int r = 1;

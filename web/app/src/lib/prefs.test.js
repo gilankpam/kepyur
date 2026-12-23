@@ -16,13 +16,13 @@ test('round_trip', () => {
   const s = memory();
   const p = makePrefs(s);
   p.diversity = 'best'; p.readout = false; p.readoutPos = 'bottom';
-  expect(p.stabilize).toBe(false);
-  p.stabilize = true;
+  expect([p.stabilize, p.ridge]).toEqual([false, false]);
+  p.stabilize = p.ridge = true;
   p.remember({ hz: 5658e6 });
   p.remember({ hz: 5695e6 });
   const q = makePrefs(s);
   expect([q.diversity, q.readout, q.readoutPos]).toEqual(['best', false, 'bottom']);
-  expect(q.stabilize).toBe(true);
+  expect([q.stabilize, q.ridge]).toEqual([true, true]);
   expect(q.last).toEqual({ hz: 5695e6 });
   expect(q.recent).toEqual([{ hz: 5695e6 }, { hz: 5658e6 }]);
 });

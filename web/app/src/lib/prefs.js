@@ -52,6 +52,9 @@ export function makePrefs(storage) {
     /** Stabilize: a shaking picture (wing, ground vehicle) steadied */
     get stabilize() { return bool('stabilize', false); },
     set stabilize(v) { write('stabilize', !!v); },
+    /** Weak signal boost: more of a picture kept on a weak signal (Radio::set_ridge says how) */
+    get ridge() { return bool('ridge', false); },
+    set ridge(v) { write('ridge', !!v); },
     /** '10' | '20' | '40' | 'auto': the analog watch's rate, MS/s (Auto: 40, down while the link drops data) */
     get analogRate() { const old = read('rate40'); return analogRateFrom(read('analog_rate') ?? null, typeof old === 'boolean' ? old : null); },
     set analogRate(v) { write('analog_rate', v); },

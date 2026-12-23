@@ -44,6 +44,7 @@ test('connect_happy_path', async () => {
   expect(s.worker.sent).toContain('diversity 1');
   expect(s.worker.sent.some((c) => c.startsWith('comb'))).toBe(false); // the comb filter is always on
   expect(s.worker.sent).toContain('stabilize 0');
+  expect(s.worker.sent).toContain('ridge 0');
   expect(s.worker.sent).toContain('watchrate 2'); // Settings' Analog rate: 20 MS/s unless chosen otherwise
   expect(s.app.channels.length).toBeGreaterThan(0);
 });
@@ -115,6 +116,18 @@ test('stabilize_changes_without_a_new_watch', async () => {
   await s.app.setPref('stabilize', true);
   expect(s.worker.sent).toEqual(['stabilize 1']); // from the next field: the decoder is not rebuilt
   expect([s.prefs.stabilize, s.app.settings.stabilize]).toEqual([true, true]);
+});
+
+test('weak_signal_boost_changes_without_a_new_watch', async () => {
+  const s = setup();
+  await s.app.connect(false);
+  s.worker.emit({ ev: 'status', st: { mode: 'watch', watch: { mhz: 5695, name: 'R2', locked: true }, pilots: [] } });
+  s.worker.sent.length = 0;
+  await s.app.setPref('ridge', true);
+  expect(s.worker.sent).toEqual(['ridge 1']); // the radio starts its decoder again itself
+  expect([s.prefs.ridge, s.app.settings.ridge]).toEqual([true, true]);
+  await s.app.connect(false);
+  expect(s.worker.sent).toContain('ridge 1'); // a reconnect sends the stored choice
 });
 
 // ---- unplug (the radio's rx_state 'lost': the shell reconnects) ----

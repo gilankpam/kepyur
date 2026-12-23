@@ -19,7 +19,7 @@
   // prefs are not reactive: the dialog keeps what it shows
   const s = $state(stored());
   function stored(p = shell.prefs) {
-    return { stabilize: p.stabilize, analogRate: p.analogRate, diversity: p.diversity, readout: p.readout, readoutPos: p.readoutPos,
+    return { stabilize: p.stabilize, ridge: p.ridge, analogRate: p.analogRate, diversity: p.diversity, readout: p.readout, readoutPos: p.readoutPos,
       layout: p.layout, startWindows: p.startWindows };
   }
 
@@ -84,6 +84,11 @@
           <div class="col"><div class="head"><b>Stabilize</b><span class="tag"><Icon name="chip" size={12} />More CPU{many ? ` ×${count}` : ''}</span></div>
             <p>Steadies a shaking picture from a wing or ground vehicle. The picture is zoomed in slightly. Uses more CPU.</p></div>
           <Toggle label="Stabilize" checked={s.stabilize} onchange={(v) => set('stabilize', v)} />
+        </div>
+        <div class="row">
+          <div class="col"><div class="head"><b>Weak signal boost</b><span class="tag"><Icon name="chip" size={12} />More CPU{many ? ` ×${count}` : ''}</span></div>
+            <p>Keeps more of the picture on a weak signal: follows the signal under the noise, holds lines torn by interference, and smooths colour noise. At the very edge of range, and at 10 MS/s, the picture goes soft and without colour instead of to snow. Uses more CPU on a weak signal.</p></div>
+          <Toggle label="Weak signal boost" checked={s.ridge} onchange={(v) => set('ridge', v)} />
         </div>
         <div class="row">
           <div class="col"><div class="head"><b>Diversity</b><span class="tag"><Icon name="chip" size={12} />More CPU{many ? ` ×${count}` : ''}</span></div>
