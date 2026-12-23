@@ -1,0 +1,49 @@
+package com.kepyur.app
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class QuestHudLayoutTest {
+    private fun over(a: Box, b: Box) = a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b
+    private fun pillBox(l: HudLayout) = Box(l.picture.l, l.pillTop, l.picture.r, l.pillTop + l.pillH)
+
+    @Test fun picture_sizes() {
+        val p = pictureBox(40); assertEquals(640f, p.w, 1f); assertEquals(480f, p.h, 1f); assertEquals(400f, p.l, 1f); assertEquals(300f, p.t, 1f)
+        assertEquals(1015f, pictureBox(60).w, 1f)
+    }
+    @Test fun everything_fits_and_nothing_overlaps() {
+        for (deg in 30..60) for (pos in Pos.values()) for (bars in 0..2) for (plate in listOf(false, true)) for (pill in listOf(false, true)) {
+            val l = hudLayout(pos, deg, bars, plate, pill); val at = "$pos $deg bars $bars plate $plate pill $pill"
+            val pieces = listOf(l.readout, l.stats) + if (pill) listOf(pillBox(l)) else emptyList()
+            for (b in pieces) {
+                assertTrue(at, b.l >= 0 && b.t >= 0 && b.r <= SHEET_W && b.b <= SHEET_H)
+                assertFalse(at, over(b, l.picture))
+            }
+            for (i in pieces.indices) for (j in 0 until i) assertFalse(at, over(pieces[i], pieces[j]))
+        }
+    }
+    @Test fun left_readout_at_40() {   // as the board
+        val r = hudLayout(Pos.LEFT, 40, 2, false, false).readout
+        assertEquals(374f, r.r, 1f); assertEquals(222f, r.w, 0.1f); assertEquals(300f, r.t, 1f); assertEquals(480f, r.h, 1f)
+    }
+    @Test fun one_antenna_is_narrower() = assertEquals(56f,
+        hudLayout(Pos.LEFT, 40, 2, false, false).readout.w - hudLayout(Pos.LEFT, 40, 1, false, false).readout.w, 0.1f)
+    @Test fun tight_from_53_degrees() {
+        assertFalse(hudLayout(Pos.LEFT, 52, 2, false, false).tight); assertTrue(hudLayout(Pos.LEFT, 53, 2, false, false).tight)
+    }
+    @Test fun pill_goes_under_only_for_top() {
+        for (p in Pos.values()) { val l = hudLayout(p, 40, 2, false, true); assertEquals(p == Pos.TOP, l.pillTop > l.picture.b) }
+    }
+    @Test fun headings() {
+        assertEquals("R7" to "5880 MHz", heading("R7 · 5880 MHz")); assertEquals("5880" to "MHz", heading("5880 MHz")); assertEquals("" to "", heading(""))
+    }
+    @Test fun values() {
+        assertEquals("31" to "dB", valueUnit("31 dB")); assertEquals("lost" to "", valueUnit("lost")); assertEquals("—" to "", valueUnit("—"))
+    }
+    @Test fun stats_without_total() {
+        val s = parseStatus("""{"mode":"watch","latency":{"usb_q":1.2,"demod":4,"total":38}}""")
+        assertEquals(listOf("usb_q" to "1 ms", "demod" to "4 ms"), stageStats(s))
+        assertEquals(listOf("CPU", "DROP", "GAIN"), sysStats(s).map { it.first })
+    }
+    @Test fun stats_before_any_latency() = assertEquals(emptyList<Pair<String, String>>(), stageStats(parseStatus("""{"mode":"idle"}""")))
+}
