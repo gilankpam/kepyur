@@ -35,7 +35,7 @@ bool ok(XrResult r, const char* what) {
 namespace pt = quest::pointer;
 pt::V3 v3(const XrVector3f& v) { return {v.x, v.y, v.z}; }
 pt::Q q4(const XrQuaternionf& q) { return {q.x, q.y, q.z, q.w}; }
-constexpr int32_t kW = 1920, kH = 1080;   // both swapchains; a producer's own size is spread over them
+constexpr int32_t kW = 1920, kH = 1080, kOverlayH = 1440;   // the swapchains, both kW wide; a producer's own size is spread over them
 }  // namespace
 
 struct XrScreen::Impl {
@@ -244,8 +244,8 @@ bool XrScreen::Impl::make_surfaces(JNIEnv* env) {
     // with no word why (palianytsia's spike, 2026-10-31).
     XrSwapchainCreateInfo ci{XR_TYPE_SWAPCHAIN_CREATE_INFO};
     ci.width = kW;
-    ci.height = kH;
-    const auto make = [&](XrSwapchain& chain, jobject& global) {
+    const auto make = [&](XrSwapchain& chain, jobject& global, int32_t height) {
+        ci.height = height;
         jobject surface = nullptr;
         if (!create || !ok(create(session, &ci, &chain, &surface), "surface swapchain") || !surface) return false;
         // Meta's runtime returns a global reference it owns (deleting it as local aborts ART, 2026-11-30):
@@ -253,7 +253,7 @@ bool XrScreen::Impl::make_surfaces(JNIEnv* env) {
         global = env->NewGlobalRef(surface);
         return true;
     };
-    return make(picture, picture_surface) && make(overlay, overlay_surface);
+    return make(picture, picture_surface, kH) && make(overlay, overlay_surface, kOverlayH);
 }
 
 void XrScreen::Impl::make_hands() {
@@ -462,6 +462,7 @@ bool XrScreen::frame() {
     // Android's composition is premultiplied: no UNPREMULTIPLIED bit.
     overlay.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
     overlay.subImage.swapchain = d.overlay;
+    overlay.subImage.imageRect = {{0, 0}, {kW, kOverlayH}};
     overlay.size = {q.ov_w, q.ov_h};
 
     // Passthrough behind it all, running only while wanted.

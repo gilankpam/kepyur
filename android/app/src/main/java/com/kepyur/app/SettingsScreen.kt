@@ -55,7 +55,7 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
         body.addView(scroll, LayoutParams(0, -1, 1f))
         addView(body, LayoutParams(-1, 0, 1f))
 
-        sections.add(video(quest != null)); sections.add(linkStatus()); quest?.let { sections.add(questView(it)) }; sections.add(about(version))
+        sections.add(video(quest != null)); sections.add(linkStatus(quest != null)); quest?.let { sections.add(questView(it)) }; sections.add(about(version))
         show(0)
     }
 
@@ -167,14 +167,15 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
             LayoutParams(-2, -2).apply { topMargin = d(12f) })
     }
 
-    private fun linkStatus() = page("Link status", "Channel · frequency, signal A and B, FPS and latency.").apply {
+    private fun linkStatus(quest: Boolean) = page("Link status", "Channel · frequency, signal A and B, FPS and latency.").apply {
         rowLine(row("Show on video", null, "Shown on the video view at all times.",
             toggle("Show link status on video", prefs.readout, "readout") { prefs.readout = it }))
         val keys = listOf("left", "right", "top", "bottom")
         val seg = Segmented(context, listOf("Left", "Right", "Top", "Bottom"), keys.indexOf(prefs.readoutPos).coerceAtLeast(0), 42f) {
             prefs.readoutPos = keys[it]; onChanged("readout_pos")
         }
-        rowLine(row("Position", null, "Left and right sit in the black bars beside a 4:3 picture, stacked. Top and bottom run along the screen edge in one line.", null)
+        rowLine(row("Position", null, if (quest) "Left and right stand beside the picture. Top and bottom lie above and under it."
+            else "Left and right sit in the black bars beside a 4:3 picture, stacked. Top and bottom run along the screen edge in one line.", null)
             .apply { addView(seg, LayoutParams(d(300f), -2).apply { marginStart = d(16f) }) })
     }
 
@@ -200,7 +201,7 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
             DISTANCE_STEPS, distanceStep(prefs.distanceCm), { "%.1f m".format(java.util.Locale.US, distanceAt(it) / 100f) }) {
             prefs.distanceCm = distanceAt(it); onChanged("distance_cm")
         }
-        rowLine(row("Stats", null, "Radio and decoder figures in the top-left corner. Not saved.",
+        rowLine(row("Stats", null, "Radio and decoder figures on the side opposite the link status. Not saved.",
             Toggle(context, "Stats") { q.onStats(it) }.also { it.checked = q.statsOn }))
     }
 

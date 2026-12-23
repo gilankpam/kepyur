@@ -10,14 +10,16 @@ import android.hardware.display.VirtualDisplay
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.Surface
 import android.view.View
 import android.widget.FrameLayout
+import kotlin.math.roundToInt
 
 /**
  * Kepyur on the Quest: MainActivity's logic and views in an immersive scene (QuestXr). The picture is a
- * head-locked layer the radio draws into; the phone's screen (readout, edges, static, status card),
- * transparent, is a second layer over it, drawn by a Presentation on a VirtualDisplay whose surface is
+ * head-locked layer the radio draws into; static, the status card and the Quest's own HUD around the picture (QuestHud,
+ * QuestGlow; the phone's readout, stripes and pill stay unused), transparent, are a second layer over it, drawn by a Presentation on a VirtualDisplay whose surface is
  * that layer's. Nothing in the scene takes input.
  */
 class QuestActivity : MainActivity() {
@@ -33,7 +35,13 @@ class QuestActivity : MainActivity() {
     private var presentation: Presentation? = null
     private var fps = -1
 
-    // The overlay display is 1920 x 1080 at 240 dpi: the views are made at its density (160 dp letterboxes).
+    private lateinit var glow: QuestGlow
+    private lateinit var hud: QuestHud
+    private lateinit var backing: View   // black over the picture while the status card is up: no last frame around it
+    private var carded = false
+    private var lastHud: Pair<VideoState, RadioStatus>? = null
+
+    // The views are made at the overlay display's density: 1 dp is one of the HUD's units (QuestHudLayout).
     override fun attachBaseContext(base: Context) {
         val c = Configuration(base.resources.configuration).apply { densityDpi = OVERLAY_DPI }
         super.attachBaseContext(base.createConfigurationContext(c))
@@ -61,6 +69,43 @@ class QuestActivity : MainActivity() {
     override fun showRoot(root: FrameLayout) {
         root.setBackgroundColor(Color.TRANSPARENT)
         overlayRoot = root   // shown once the scene gives its surface
+        glow = QuestGlow(this)
+        hud = QuestHud(this)
+        backing = View(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
+        val under = root.indexOfChild(card)
+        listOf(glow, hud).forEachIndexed { i, v -> root.addView(v, under + i, FrameLayout.LayoutParams(-1, -1)) }
+        root.addView(backing, under + 2, FrameLayout.LayoutParams(0, 0, Gravity.CENTER))
+        card.layoutParams = FrameLayout.LayoutParams(px(853f), px(480f), Gravity.CENTER)
+        place()
+    }
+
+    private fun px(units: Float) = (units * OVERLAY_W / SHEET_W).roundToInt()
+
+    /** What lies on the picture or around it follows its size. */
+    private fun place() {
+        val l = hudLayout(posOf(prefs.readoutPos), prefs.pictureDeg, 0, false, false)
+        for (v in listOf(overlay, backing)) v.layoutParams = FrameLayout.LayoutParams(px(l.picture.w), px(l.picture.h), Gravity.CENTER)
+        glow.place(l.picture, l.glow)
+    }
+
+    override fun showHud(v: VideoState, rs: RadioStatus) {
+        lastHud = v to rs
+        glow.show(v.edge, v.pulse)
+        drawHud()
+    }
+
+    private fun drawHud() {
+        val (v, rs) = lastHud ?: return
+        if (carded) return
+        val stats = statsOn && !panelShown
+        hud.show(HudState(v, posOf(prefs.readoutPos), prefs.pictureDeg, prefs.passthrough && QuestXr.passthroughAvailable(),
+            prefs.readout && !panelShown, if (stats) sysStats(rs) else emptyList(), if (stats) stageStats(rs) else emptyList()))
+    }
+
+    override fun cardUp(up: Boolean) {
+        carded = up
+        backing.visibility = if (up) View.VISIBLE else View.GONE
+        if (up) { hud.show(null); glow.show(Tone.NONE, false) }
     }
 
     override fun layoutPanel() {}   // the picture never slides here
@@ -68,6 +113,8 @@ class QuestActivity : MainActivity() {
     override fun settingChanged(key: String) {
         super.settingChanged(key)
         if (key == "passthrough" || key == "passthrough_opacity" || key == "picture_size" || key == "distance_cm") xrView()
+        if (key == "picture_size") place()
+        drawHud()
     }
 
     override fun rendered(rs: RadioStatus) {
@@ -173,5 +220,5 @@ class QuestActivity : MainActivity() {
 }
 
 private const val OVERLAY_W = 1920
-private const val OVERLAY_H = 1080
-private const val OVERLAY_DPI = 240
+private const val OVERLAY_H = 1440
+private const val OVERLAY_DPI = 213

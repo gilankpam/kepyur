@@ -18,7 +18,7 @@ class XrScreen {
     ~XrScreen();   // on the thread that made it, attached to the JVM
     // OpenXR for the activity: false (logged) if it, or a surface swapchain, cannot be had.
     bool init(JavaVM* vm, jobject activity);
-    // The two layers' Surfaces (global refs, 1920 x 1080), made by init.
+    // The two layers' Surfaces (global refs; the picture's 1920 x 1080, the overlay's 1920 x 1440), made by init.
     jobject picture_surface() const;
     jobject overlay_surface() const;
     // One frame: the runtime's events, then the layers. False once the session is over (the user
