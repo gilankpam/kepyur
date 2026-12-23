@@ -3,11 +3,11 @@
   // letterbox opposite the readout. Hidden on idle; a mouse move or a tap brings it back (Shell).
   import Icon from './widgets/Icon.svelte';
   import { controlsSide, Side } from './lib/readout.js';
-  import { channelLabel, nearestChannel } from './lib/channels.js';
+  import { labelAt } from './lib/channels.js';
   let { shell, app, idle, ontune, onscan, onsettings, onadd } = $props();
 
   const side = $derived(controlsSide(app.placement));
-  const channel = $derived(app.watched ? channelLabel(nearestChannel(app.channels, app.watched.hz / 1e6)?.name ?? '', app.watched.hz / 1e6) : '');
+  const channel = $derived(app.watched ? labelAt(app.channels, app.watched.hz) : '');
 </script>
 
 <div class="col" class:up={!idle} class:left={side === Side.LEFT} inert={idle} aria-hidden={idle}>

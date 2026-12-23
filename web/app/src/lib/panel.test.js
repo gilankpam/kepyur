@@ -15,9 +15,8 @@ test('diversity_first_read', () => {
 
 const p = (age) => ({ mhz: 5695.0, name: 'R2', std: 'NTSC', bars: 3, ageS: age });
 
-test('row_state_watching_live_stale', () => {
-  expect(rowState(p(3), false)).toEqual(['Live', Tone.MUTED]);
-  expect(rowState(p(15), false)).toEqual(['Live', Tone.MUTED]);
-  expect(rowState(p(30), false)).toEqual(['seen 30s ago', Tone.CAUTION]);
-  expect(rowState(p(30), true)).toEqual(['Watching', Tone.ACCENT]);
+test('row_state_live_stale', () => {
+  expect(rowState(p(3))).toEqual(['Live', Tone.MUTED]);
+  expect(rowState(p(15))).toEqual(['Live', Tone.MUTED]);
+  expect(rowState(p(30))).toEqual(['seen 30s ago', Tone.CAUTION]);
 });

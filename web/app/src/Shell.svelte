@@ -33,6 +33,9 @@
   const running = $derived(shell.windows.some((w) => w.app.state === AppState.RUNNING));
   const dialogOpen = $derived(tuneWin != null || settingsPage != null || shell.scanId != null);
 
+  // Tune goes when its window stops running: hidden but still open, it would hold F and S and come back after a replug
+  $effect(() => { if (tuneWin && tuneWin.app.state !== AppState.RUNNING) tuneId = null; });
+
   // Settings › Windows › Layout = Focus: the first window is focused when a second one opens
   let many = false;
   $effect(() => {

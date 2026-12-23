@@ -8,7 +8,7 @@
   import { AppState } from './lib/signal.js';
   import { analogRateLabel } from './lib/prefs.js';
   import { rateControl } from './lib/windows.js';
-  import { channelLabel, nearestChannel } from './lib/channels.js';
+  import { labelAt } from './lib/channels.js';
   let { shell, debug = false, page = 'video', onclose } = $props();
 
   let dev = $state(false);
@@ -47,7 +47,7 @@
     if (many) shell.focusId = v === 'focus' ? shell.windows[0].id : null;
   }
 
-  const chLabel = (a, hz) => channelLabel(nearestChannel(a.channels, hz / 1e6)?.name ?? '', hz / 1e6).replace(' MHz', '');
+  const chLabel = (a, hz) => labelAt(a.channels, hz).replace(' MHz', '');
 
   async function copyLog() {
     try {

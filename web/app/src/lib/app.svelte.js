@@ -47,7 +47,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     narrow: false, // every stream at 10 MS/s (2+ windows); the stored rate stays as it is
     settings: { stabilize: prefs.stabilize, ridge: prefs.ridge, analogRate: prefs.analogRate, diversity: prefs.diversity, readout: prefs.readout, readoutPos: prefs.readoutPos },
     recent: prefs.recent, last: prefs.last,
-    letterbox: 0, placement: null, // set by the video stage
+    placement: null, // set by the video stage
     aspect: 4 / 3, // the picture's shape
     painted: null, // {n, ms}: frames the worker drew in the last second, and their mean age when drawn (?debug)
     // the video's canvas, handed to the worker once: frames are drawn there, never copied to the page
@@ -139,10 +139,12 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
       if (stale()) return;
       // two adapters look alike (same serial, no bus/port), so each paired one in turn, shown alone to libusb;
       // one another window holds fails its claim
-      let n = (await paired()).length, switches = 0, asked = false, op = { ok: false, text: 'adapter not found' }; // unplugged mid-start: none to try
+      let list = await paired(), n = list.length, switches = 0, asked = false, op = { ok: false, text: 'adapter not found' }; // unplugged mid-start: none to try
+      const switched = new Set(), usb2 = new Set(); // of list: back from a USB 3 switch (one each); opened at USB 2
       for (let i = 0; i < n; i++) {
+        if (usb2.has(list[i])) continue;
         radio.post({ t: 'only', index: i });
-        if (switches < n) { // at most n switches per connect: one on a USB 2 port comes back at USB 2 each time
+        if (switches < n && !switched.has(list[i])) { // at most n per connect: one on a USB 2 port comes back at USB 2 each time
           switching = true;
           const sw = await cmd('usb3');
           if (stale()) return (switching = false);
@@ -151,10 +153,13 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
             setState(AppState.SWITCHING);
             const back = await waitForAdapter(8000);
             if (stale()) return (switching = false);
-            if (!back || !(await paired()).length) {
+            const after = await paired();
+            if (!back || !after.length) {
               switching = false;
               return fail('The adapter did not come back', 'The adapter did not come back after switching to USB 3. Unplug it and plug it in again.', 'not back 8 s after the USB 3 switch');
             }
+            after.filter((d) => !list.includes(d)).forEach((d) => switched.add(d)); // it comes back as a new device
+            list = after;
             await sleep(300);
             if (stale()) return (switching = false);
             setState(AppState.OPENING);
@@ -166,8 +171,15 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
         }
         op = await cmd('open');
         if (stale()) return;
+        if (op.ok && op.text === 'USB 2') { // no video from this one: the next may be on a USB 3 port
+          await cmd('close');
+          if (stale()) return;
+          usb2.add(list[i]);
+          op = { ok: false, text: 'USB 2' };
+          continue;
+        }
         if (op.ok || !BUSY.test(op.text)) break;
-        if (i === n - 1 && fromClick && !asked) { // every one busy: the chooser, for an adapter not yet paired
+        if (i === n - 1 && fromClick && !asked && !usb2.size) { // every one busy: the chooser, for an adapter not yet paired
           asked = true;
           try {
             await usb.requestDevice({ filters: ADAPTERS });
@@ -178,9 +190,11 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
             if (e.name !== 'NotFoundError' && e.name !== 'SecurityError') throw e;
           }
           if (stale()) return;
-          n = (await paired()).length;
+          list = await paired();
+          n = list.length;
         }
       }
+      if (!op.ok && usb2.size) return setState(AppState.USB2);
       if (app.narrow && !op.ok && BUSY.test(op.text)) { // a lone window gets the access error below, as before multi-window
         addLog('no free adapter');
         setState(AppState.NO_ADAPTER);
@@ -192,10 +206,6 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
         return access
           ? fail('Could not open the adapter', 'Close other programs or tabs using it. On Windows, set up the driver first.', op.text, true)
           : fail('The radio did not start', 'Unplug the adapter, plug it back in and try again.', op.text);
-      }
-      if (op.text === 'USB 2') {
-        await cmd('close');
-        return setState(AppState.USB2);
       }
       await cmd(`diversity ${prefs.diversity === 'best' ? DIV_BEST : DIV_COMBINE}`);
       await cmd(`stabilize ${prefs.stabilize ? 1 : 0}`);

@@ -315,3 +315,60 @@ test('replug_does_not_race_an_add', async () => {
   await s.shell.addWindow(false);
   expect(s.order.findIndex((l) => l.startsWith('2 '))).toBeGreaterThan(s.order.indexOf('1 channels'));
 });
+
+test('replug_reconnects_an_idle_window', async () => {
+  const s = setup({ devices: 1 });
+  await s.shell.addWindow(false);
+  s.workers[0].emit({ ev: 'status', st: { mode: 'idle', pilots: [], rx_state: 'lost' } });
+  expect(s.shell.windows[0].app.state).toBe(AppState.NO_ADAPTER);
+  s.usb.replug();
+  await vi.waitFor(() => expect(s.shell.windows[0].app.state).toBe(AppState.RUNNING));
+  expect(watches(s.workers[0])).toEqual([]); // idle again, not tuned
+});
+
+test('plugging_in_after_the_page_opened_starts_a_window', async () => {
+  const s = setup({ devices: 0 });
+  await s.shell.start();
+  expect(s.shell.windows.length).toBe(0);
+  s.usb.replug();
+  await vi.waitFor(() => expect(s.shell.windows[0]?.app.state).toBe(AppState.RUNNING));
+});
+
+// the USB 3 switch re-enumerates the adapter: that connect event is not a plug-in, or a USB 2 port would loop for ever
+test('its_own_usb3_switch_does_not_open_again', async () => {
+  const s = setup({ devices: 1, replies: Array(3).fill({ usb3: 'requested', open: 'USB 2' }) });
+  const adding = s.shell.addWindow(false);
+  await vi.waitFor(() => expect(s.shell.lastAdd?.state).toBe(AppState.SWITCHING));
+  s.usb.replug();
+  expect(await adding).toBe(null);
+  expect(s.shell.lastAdd.state).toBe(AppState.USB2);
+  await new Promise((r) => setTimeout(r, 50));
+  expect(s.workers.length).toBe(1);
+  s.usb.replug(); // the user moved it to another port
+  await vi.waitFor(() => expect(s.workers.length).toBe(2));
+});
+
+// the radio's list outlives a scan: a pilot not heard lately is not handed out
+test('fill_skips_a_pilot_not_heard_lately', async () => {
+  const s = await three();
+  s.shell.openScan(s.shell.windows[0].id);
+  s.workers[0].emit(scanning([{ ...R1, age_s: 600 }, { ...F4, age_s: 2 }]));
+  expect(watches(s.workers[1])).toEqual(['watch 5800000000']);
+  expect(watches(s.workers[2])).toEqual([]);
+});
+
+// its radio may still be answering close (window 2's here never does): the queued Retry must not open it again
+test('a_closed_window_drops_its_queued_retry', async () => {
+  const s = setup({ devices: 3, silent: [[], ['close'], ['open']] });
+  await s.shell.addWindow(false);
+  const two = await s.shell.addWindow(false);
+  const adding = s.shell.addWindow(false);
+  await vi.waitFor(() => expect(s.order).toContain('2 open'));
+  const retried = two.app.retry(), connected = two.app.connect(true);
+  s.shell.closeWindow(two.id);
+  s.workers[1].sent.length = 0;
+  s.workers[2].emit({ ev: 'reply', cmd: 'open', ok: true, text: 'USB 3' });
+  await adding;
+  await Promise.all([retried, connected]);
+  expect(s.workers[1].sent).toEqual([]);
+});

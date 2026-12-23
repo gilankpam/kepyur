@@ -6,7 +6,7 @@
   import Icon from './widgets/Icon.svelte';
   import Button from './widgets/Button.svelte';
   import { AppState, Tone } from './lib/signal.js';
-  import { channelLabel, nearestChannel } from './lib/channels.js';
+  import { labelAt } from './lib/channels.js';
   let { shell, win, n, focused = false, inStrip = false, ontune, onscan } = $props();
 
   const app = $derived(win.app);
@@ -14,7 +14,7 @@
   const running = $derived(app.state === AppState.RUNNING);
   const scanning = $derived(shell.scanId === win.id);
   const noChannel = $derived(running && !scanning && !app.watched && (app.status?.mode ?? 'idle') === 'idle');
-  const label = (hz) => channelLabel(nearestChannel(app.channels, hz / 1e6)?.name ?? '', hz / 1e6).replace(' MHz', '');
+  const label = (hz) => labelAt(app.channels, hz).replace(' MHz', '');
   const lost = $derived(!!app.video?.lost || app.unplugged);
 
   let lockedAt = 0; // when the last status had a picture

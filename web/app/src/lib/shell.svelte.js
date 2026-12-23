@@ -3,6 +3,7 @@
 import { createApp, ours } from './app.svelte.js';
 import { AppState } from './signal.js';
 import { MAX_WINDOWS, fillAssignments } from './windows.js';
+import { LIVE_S } from './panel.js';
 
 /** makeRadio: () => ({radio, terminate}), one per window */
 export function createShell({ usb, prefs, makeRadio, now }) {
@@ -22,7 +23,7 @@ export function createShell({ usb, prefs, makeRadio, now }) {
     lastAdd: null, // the app of the add in flight, or of the last one that failed (its state and error say why); null once added
     get prefs() { return prefs; }, // not proxied: a getter
     get free() { return Math.max(0, shell.paired - shell.windows.length); },
-    addWindow, closeWindow, applyNarrow, openScan, closeScan, identify, start, saveSession,
+    addWindow, closeWindow, openScan, closeScan, identify, start,
   });
 
   const byId = (id) => shell.windows.find((w) => w.id === id);
@@ -32,7 +33,12 @@ export function createShell({ usb, prefs, makeRadio, now }) {
   usb.addEventListener('disconnect', refresh);
   refresh();
 
-  usb.addEventListener('connect', (e) => ours(e.device) && queue(reconnect));
+  usb.addEventListener('connect', (e) => {
+    if (!ours(e.device)) return;
+    // the first window's own USB 3 switch re-enumerates its adapter: no plug-in (one on a USB 2 port would loop for ever)
+    const own = [AppState.OPENING, AppState.SWITCHING].includes(shell.lastAdd?.state);
+    queue(() => reconnect(own));
+  });
 
   // adds and reconnects one at a time (claims are tried in turn); a rejected one does not stop the next
   function queue(fn) {
@@ -46,11 +52,12 @@ export function createShell({ usb, prefs, makeRadio, now }) {
     return queue(() => open(fromClick));
   }
 
-  // an adapter plugged in: each unplugged window in turn takes the first free one (two adapters look alike), back to
-  // its own channel; none free stops it. Idle or failed windows wait for a click.
-  async function reconnect() {
+  // an adapter plugged in: each window without one in turn takes the first free one (two adapters look alike), back to
+  // its own channel if it watched one; none free stops it. Failed windows wait for a click. No window yet: the first opens.
+  async function reconnect(own) {
+    if (!shell.windows.length) return own ? null : open(false);
     for (const w of [...shell.windows]) {
-      if (!byId(w.id) || !w.app.unplugged) continue; // closed meanwhile, or not unplugged
+      if (!byId(w.id) || w.app.state !== AppState.NO_ADAPTER) continue; // closed meanwhile, or it has one
       if (!(await w.connect(false).catch(() => false))) break;
     }
     applyNarrow();
@@ -60,15 +67,16 @@ export function createShell({ usb, prefs, makeRadio, now }) {
     if (shell.windows.length >= MAX_WINDOWS) return null;
     const { radio, terminate } = makeRadio();
     const app = createApp({ radio, usb, prefs, now });
-    // the buttons' Connect / Retry wait their turn too (the shell's own calls are on the queue already: the plain ones)
+    const id = nextId++;
+    // the buttons' Connect / Retry wait their turn too (the shell's own calls are on the queue already: the plain ones);
+    // dropped if the window was closed meanwhile
     const { connect, retry } = app;
-    app.connect = (fromClick) => queue(() => connect(fromClick));
-    app.retry = () => queue(retry);
+    app.connect = (fromClick) => queue(() => byId(id) && connect(fromClick));
+    app.retry = () => queue(() => byId(id) && retry());
     // this one opens at 10 MS/s with another open; the others switch once it has opened, so a failed add (none free,
     // the chooser closed) leaves them alone and a good one breaks their picture once, not for the whole open
     const others = opened().length;
     app.narrow = others + 1 >= 2;
-    const id = nextId++;
     shell.lastAdd = app;
     radio.on('status', () => statusOf(id)); // after the app's own: its status is parsed by now
     terminates.set(id, terminate);
@@ -142,7 +150,8 @@ export function createShell({ usb, prefs, makeRadio, now }) {
     }
     if (id !== shell.scanId) return;
     if (w.app.state !== AppState.RUNNING) return closeScan(null); // unplugged or failed mid-scan (the dialog also closes on a silent failure)
-    if (prefs.fillWindows) fill(w.app.status?.pilots ?? []);
+    // (the radio's list outlives a scan: only pilots heard lately)
+    if (prefs.fillWindows) fill((w.app.status?.pilots ?? []).filter((p) => p.ageS <= LIVE_S));
   }
 
   // idle: running, nothing watched (or handed out), not scanning or testing

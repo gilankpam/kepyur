@@ -2,8 +2,9 @@
 import { Tone } from './tone.js';
 import { channelLabel, nearestChannel } from './channels.js';
 
-export const rowState = (p, watching) =>
-  watching ? ['Watching', Tone.ACCENT] : p.ageS <= 15 ? ['Live', Tone.MUTED] : [`seen ${p.ageS}s ago`, Tone.CAUTION];
+export const LIVE_S = 15; // heard this lately: live
+
+export const rowState = (p) => p.ageS <= LIVE_S ? ['Live', Tone.MUTED] : [`seen ${p.ageS}s ago`, Tone.CAUTION];
 
 // a pilot's own name, else the channel table's
 export const pilotLabel = (p, channels) => channelLabel(p.name.trim() ? p.name : nearestChannel(channels, p.mhz)?.name ?? '', p.mhz);

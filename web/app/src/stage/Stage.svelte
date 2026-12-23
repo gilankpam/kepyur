@@ -23,7 +23,7 @@
   const placement = $derived(compact ? Placement.BOTTOM_LINE : placeReadout(app.settings.readoutPos, letterbox));
   const running = $derived(app.state === AppState.RUNNING || app.unplugged);
   const showReadout = $derived(running && readout && app.settings.readout && app.video != null);
-  $effect(() => { app.letterbox = letterbox; app.placement = placement; });
+  $effect(() => { app.placement = placement; });
 
   // the worker draws the frames on this canvas (Task 12): it is handed over once, sized by CSS here
   onMount(() => {

@@ -57,7 +57,7 @@
 
   function row(p) {
     const ws = watchersOf(p.mhz * 1e6, others, n);
-    const [word, tone] = ws.length ? [`Watching · window ${ws.join(', ')}`, Tone.ACCENT] : rowState(p, false);
+    const [word, tone] = ws.length ? [`Watching · window ${ws.join(', ')}`, Tone.ACCENT] : rowState(p);
     return { on: ws.length > 0, word, tone };
   }
 </script>

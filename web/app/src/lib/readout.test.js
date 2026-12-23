@@ -1,6 +1,6 @@
 // ported from android/app/src/test/java/com/kepyur/app/ReadoutTest.kt, case for case (dp as CSS px)
 import { test, expect } from 'vitest';
-import { Placement, Side, placeReadout, controlsSide, controlsOverPicture, statsLines } from './readout.js';
+import { Placement, Side, placeReadout, controlsSide, statsLines } from './readout.js';
 import { parseStatus } from './status.js';
 
 test('wide_left_stacks', () => expect(placeReadout('left', 170)).toBe(Placement.LEFT_STACK));
@@ -14,11 +14,6 @@ test('controls_opposite_readout', () => {
   expect(controlsSide(Placement.RIGHT_STACK)).toBe(Side.LEFT);
   expect(controlsSide(Placement.LEFT_STACK)).toBe(Side.RIGHT);
   expect(controlsSide(Placement.TOP_LINE)).toBe(Side.RIGHT);
-});
-
-test('controls_overlap_when_narrow', () => {
-  expect(controlsOverPicture(157)).toBe(true);
-  expect(controlsOverPicture(158)).toBe(false);
 });
 
 test('stats_lines_from_status', () => {

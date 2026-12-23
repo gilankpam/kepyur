@@ -404,3 +404,37 @@ test('the_watchdog_runs_only_while_a_window_is_open', async () => {
   await s.app.close();
   expect(vi.getTimerCount()).toBe(0);
 });
+
+test('multi_usb2_adapter_does_not_block_the_next', async () => {
+  const s = setupMulti({ devices: 2, replies: { open: ['USB 2', 'USB 3'] } });
+  expect(await s.app.connect(false)).toBe(true);
+  expect(s.worker.only).toEqual([0, 1]);
+  expect(s.worker.sent.filter((c) => c === 'open' || c === 'close')).toEqual(['open', 'close', 'open']);
+});
+
+test('multi_usb2_and_busy_says_usb2', async () => {
+  for (const open of [['USB 2', busy], [busy, 'USB 2']]) {
+    const s = setupMulti({ devices: 2, replies: { open } });
+    let asked = 0;
+    s.usb.requestDevice = async () => { asked++; };
+    expect(await s.app.connect(true)).toBe(false);
+    expect(s.app.state).toBe(AppState.USB2);
+    expect(asked).toBe(0);
+  }
+});
+
+// every 8812BU starts at USB 2 after a plug: the one stuck there is switched once, so the good one gets its switch too
+test('multi_each_adapter_gets_its_own_usb3_switch', async () => {
+  const s = setupMulti({ devices: 2, replies: { usb3: 'requested', open: ['USB 2', 'USB 3'] } });
+  let list = await s.usb.getDevices();
+  s.usb.getDevices = async () => list;
+  const done = s.app.connect(false);
+  for (const i of [0, 1]) {
+    await vi.waitFor(() => { expect(s.app.state).toBe(AppState.SWITCHING); expect(s.worker.sent.filter((c) => c === 'usb3').length).toBe(i + 1); });
+    list = list.map((d, j) => (j === i ? { ...d } : d)); // back as a new device
+    s.usb.replug();
+  }
+  expect(await done).toBe(true);
+  expect(s.worker.sent.filter((c) => c === 'usb3').length).toBe(2);
+  expect(s.worker.only.at(-1)).toBe(1);
+});
