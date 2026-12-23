@@ -50,6 +50,26 @@ std::vector<double> scan_centres(bool low_band) {
   return c;
 }
 
+std::vector<NarrowStep> narrow_scan_plan(const std::vector<double> &carriers_hz) {
+  std::vector<double> cs = carriers_hz;
+  std::sort(cs.begin(), cs.end());
+  std::vector<NarrowStep> plan;
+  double last = -1e18;
+  for (double c : cs) {
+    if (c - last < 1e3) continue;
+    last = c;
+    const double centre = narrow_centre(c, c);
+    if (!plan.empty() && plan.back().centre_hz == centre) {
+      plan.back().carriers_hz.push_back(c);
+      continue;
+    }
+    if (!plan.empty())
+      for (double f = plan.back().centre_hz + 10e6; centre - f > 1e3; f += 10e6) plan.push_back({f, {}});
+    plan.push_back({centre, {c}});
+  }
+  return plan;
+}
+
 void drop_unseen(std::vector<Pilot> &list, int64_t pass_t0_ms) {
   list.erase(std::remove_if(list.begin(), list.end(), [&](const Pilot &p) { return p.seen_ms < pass_t0_ms; }),
              list.end());

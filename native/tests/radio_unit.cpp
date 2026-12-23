@@ -201,6 +201,19 @@ static void test_auto_reset_goes_back_to_forty() {
   assert(a.rate_sel() == 1 && !a.jam(3000));
 }
 
+static void test_narrow_plan_groups_and_fills() {
+  auto p = narrow_scan_plan({5769e6, 5658e6});
+  assert(p.size() == 12);  // 5660, 5670, ..., 5770
+  assert(p.front().centre_hz == 5660e6 && p.front().carriers_hz == std::vector<double>{5658e6});
+  assert(p.back().centre_hz == 5770e6 && p.back().carriers_hz == std::vector<double>{5769e6});
+  for (size_t i = 1; i + 1 < p.size(); i++) assert(p[i].carriers_hz.empty() && p[i].centre_hz - p[i - 1].centre_hz == 10e6);
+}
+static void test_narrow_plan_shares_a_centre() {
+  auto p = narrow_scan_plan({5771e6, 5769e6, 5769e6 + 500});  // B3 and R4: both nearest 5770; a duplicate counts once
+  assert(p.size() == 1 && p[0].centre_hz == 5770e6 && p[0].carriers_hz.size() == 2);
+}
+static void test_narrow_plan_empty() { assert(narrow_scan_plan({}).empty()); }
+
 static void test_narrow_centre_on_the_grid() {
   assert(narrow_centre(5769e6, 5769e6) == 5770e6);  // R4, carrier only
   assert(narrow_centre(5658e6, 5658e6) == 5660e6);  // R1
@@ -401,6 +414,9 @@ int main() {
   test_auto_steps_on_two_jams_in_thirty_seconds();
   test_auto_stops_at_ten();
   test_auto_reset_goes_back_to_forty();
+  test_narrow_plan_groups_and_fills();
+  test_narrow_plan_shares_a_centre();
+  test_narrow_plan_empty();
   test_narrow_centre_on_the_grid();
   test_level_swing_both_ways_up();
   test_levels_trusted_only_when_clean();

@@ -52,6 +52,9 @@ export function makePrefs(storage) {
     /** Stabilize: a shaking picture (wing, ground vehicle) steadied */
     get stabilize() { return bool('stabilize', false); },
     set stabilize(v) { write('stabilize', !!v); },
+    /** Weak signal boost: more of a picture kept on a weak signal (Radio::set_ridge says how) */
+    get ridge() { return bool('ridge', false); },
+    set ridge(v) { write('ridge', !!v); },
     /** '10' | '20' | '40' | 'auto': the analog watch's rate, MS/s (Auto: 40, down while the link drops data) */
     get analogRate() { const old = read('rate40'); return analogRateFrom(read('analog_rate') ?? null, typeof old === 'boolean' ? old : null); },
     set analogRate(v) { write('analog_rate', v); },
@@ -63,6 +66,20 @@ export function makePrefs(storage) {
     /** "left" | "right" | "top" | "bottom" */
     get readoutPos() { const v = read('readout_pos'); return ['left', 'right', 'top', 'bottom'].includes(v) ? v : 'left'; },
     set readoutPos(v) { write('readout_pos', v); },
+    /** 'grid' | 'focus': how several windows are laid out */
+    get layout() { const v = read('layout'); return v === 'focus' ? 'focus' : 'grid'; },
+    set layout(v) { write('layout', v); },
+    /** 'one' | 'last': start with one window, or the windows of the last session */
+    get startWindows() { return read('start_windows') === 'last' ? 'last' : 'one'; },
+    set startWindows(v) { write('start_windows', v); },
+    /** idle windows take the strongest unwatched pilots by themselves */
+    get fillWindows() { return bool('fill_windows', true); },
+    set fillWindows(v) { write('fill_windows', !!v); },
+    get lowBand() { return bool('low_band', false); },
+    set lowBand(v) { write('low_band', !!v); },
+    /** the last session's windows: at most 4 hz (null = idle) */
+    get session() { const v = read('session'); return Array.isArray(v) ? v.slice(0, 4) : []; },
+    set session(v) { write('session', v); },
     get last() {
       const hz = read('last_hz'); // (an older "last_kind" is left unread)
       return typeof hz === 'number' ? { hz } : null;

@@ -16,13 +16,13 @@ test('round_trip', () => {
   const s = memory();
   const p = makePrefs(s);
   p.diversity = 'best'; p.readout = false; p.readoutPos = 'bottom';
-  expect(p.stabilize).toBe(false);
-  p.stabilize = true;
+  expect([p.stabilize, p.ridge]).toEqual([false, false]);
+  p.stabilize = p.ridge = true;
   p.remember({ hz: 5658e6 });
   p.remember({ hz: 5695e6 });
   const q = makePrefs(s);
   expect([q.diversity, q.readout, q.readoutPos]).toEqual(['best', false, 'bottom']);
-  expect(q.stabilize).toBe(true);
+  expect([q.stabilize, q.ridge]).toEqual([true, true]);
   expect(q.last).toEqual({ hz: 5695e6 });
   expect(q.recent).toEqual([{ hz: 5695e6 }, { hz: 5658e6 }]);
 });
@@ -100,4 +100,19 @@ test('analog_rate_migrates_rate40', () => {
   expect(p.analogRate).toBe('auto');
   p.analogRate = '10';
   expect(makePrefs(s).analogRate).toBe('10');
+});
+
+test('new_prefs_defaults', () => {
+  const s = memory();
+  const p = makePrefs(s);
+  expect([p.layout, p.startWindows, p.fillWindows, p.lowBand, p.session]).toEqual(['grid', 'one', true, false, []]);
+  p.layout = 'focus'; p.startWindows = 'last'; p.fillWindows = false; p.lowBand = true; p.session = [5800e6, null];
+  const q = makePrefs(s);
+  expect([q.layout, q.startWindows, q.fillWindows, q.lowBand, q.session]).toEqual(['focus', 'last', false, true, [5800e6, null]]);
+});
+
+test('session_rejects_bad_values', () => {
+  expect(makePrefs(memory({ 'kepyur.session': '"x"' })).session).toEqual([]);
+  expect(makePrefs(memory({ 'kepyur.session': '[1,2,3,4,5]' })).session).toEqual([1, 2, 3, 4]);
+  expect(makePrefs(memory({ 'kepyur.layout': '"x"', 'kepyur.start_windows': '3' })).layout).toBe('grid');
 });

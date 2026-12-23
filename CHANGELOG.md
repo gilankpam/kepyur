@@ -6,13 +6,13 @@
   the noise is the same on both antennas, and the combiner now takes that part off instead of adding it up. On our weak
   recordings about half of the lost lines come back. The antenna dB figures read higher on a strong signal than they
   did (about 30 where they showed 12 to 18). From fpvDROID. Not yet tried on a phone, a Quest or a real adapter.
-- **Weak signal boost** (Settings → Video, off by default, phone and Quest): keeps a picture on a signal weak enough
+- **Weak signal boost** (Settings → Video, off by default; phone, Quest and web): keeps a picture on a signal weak enough
   to go to black and white specks. At 20 and 40 MS/s the picture stays in colour: the signal is followed under the
   noise, lines torn by interference are held from the picture before, and colour noise is smoothed (the three are
   from fpvDROID). At the very edge of range, where that picture is gone too, a soft picture without colour is kept
   for a little longer before the snow; at 10 MS/s that soft picture is all the boost gives. The usual picture comes
-  back as the signal does. Uses more CPU on a weak signal. Not in the web app yet. Flown once
-  so far, on a Quest; not yet tried on a phone.
+  back as the signal does. Uses more CPU on a weak signal. Flown once so far, on a
+  Quest; not yet tried on a phone or in the web app.
 - **Less CPU for analog on a Quest and on recent phones**: the receiver's filters, the colour (comb) filter, the
   noise filter, combining two antennas at 40 MS/s and following a weak signal (Weak signal boost) count in 16-bit
   floats where the processor has them (mostly from fpvDROID). On a Quest 3S the demodulator takes a quarter less

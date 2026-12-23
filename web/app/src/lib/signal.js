@@ -92,7 +92,7 @@ export class SignalTracker {
       channel: ch, antennas,
       fps: locked ? w.fps.toFixed(1) : '—', fpsTone,
       lat: locked ? `${w.latencyMs.toFixed(0)} ms` : '—', latTone,
-      edge, pulse: edge === Tone.CRITICAL, pill,
+      edge, pulse: edge === Tone.CRITICAL, pill, lost,
       // static only until this channel's first picture: after a loss the last frame stays (where it went down)
       showStatic: !locked && !this.#lockedSinceTune,
     };

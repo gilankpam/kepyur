@@ -1,9 +1,16 @@
 // Hosts kepyur.wasm (web/kepyur_web.cpp). Its main thread serves libusb's proxied WebUSB calls and the stream's
 // bulk-IN reads; it never blocks.
-// Page -> worker: {t:'cmd', text}, {t:'canvas', canvas} (the video's OffscreenCanvas, once: frames are drawn here).
+// Page -> worker: {t:'cmd', text}, {t:'only', index} (libusb sees only the index-th paired adapter, pin.js; null = all),
+// {t:'canvas', canvas} (the video's OffscreenCanvas, once: frames are drawn here).
 // Worker -> page: {t:'ready'}, {t:'fatal', msg}, {t:'ev', json}, {t:'painted', n, ms} (each second), {t:'log', text}.
 import createKepyur from './kepyur.js';
 import { wsdrBulkIn } from './wsdr_bulkin.js';
+import { pinOf, shown } from './pin.js';
+
+// {t:'only'} pins the device once (pin.js); libusb's device lists (usb3, open, a reopen) go through the wrapper.
+const allDevices = navigator.usb.getDevices.bind(navigator.usb);
+let only = Promise.resolve(null);
+navigator.usb.getDevices = async () => shown(await allDevices(), await only);
 
 const queue = [];
 let mod = null;
@@ -12,6 +19,8 @@ const handle = (m) => {
     const p = mod.stringToNewUTF8(m.text);
     mod._kp_cmd(p);
     mod._free(p);
+  } else if (m.t === 'only') {
+    only = allDevices().then((all) => pinOf(all, m.index));
   } else if (m.t === 'canvas') {
     video.canvas = m.canvas;
     video.ctx = m.canvas.getContext('2d', { alpha: false, desynchronized: true });

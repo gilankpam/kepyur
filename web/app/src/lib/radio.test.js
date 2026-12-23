@@ -44,6 +44,7 @@ test('connect_happy_path', async () => {
   expect(s.worker.sent).toContain('diversity 1');
   expect(s.worker.sent.some((c) => c.startsWith('comb'))).toBe(false); // the comb filter is always on
   expect(s.worker.sent).toContain('stabilize 0');
+  expect(s.worker.sent).toContain('ridge 0');
   expect(s.worker.sent).toContain('watchrate 2'); // Settings' Analog rate: 20 MS/s unless chosen otherwise
   expect(s.app.channels.length).toBeGreaterThan(0);
 });
@@ -81,7 +82,7 @@ test('no_paired_adapter_without_a_click_waits', async () => {
 });
 
 test('usb3_switch_then_open', async () => {
-  const s = setup({ replies: { usb3: 'Requested' } });
+  const s = setup({ replies: { usb3: 'requested' } });
   const done = s.app.connect(false);
   await vi.waitFor(() => expect(s.app.state).toBe(AppState.SWITCHING));
   s.usb.replug(); // the adapter comes back as SuperSpeed
@@ -117,7 +118,19 @@ test('stabilize_changes_without_a_new_watch', async () => {
   expect([s.prefs.stabilize, s.app.settings.stabilize]).toEqual([true, true]);
 });
 
-// ---- unplug and replug (Task 11) ----
+test('weak_signal_boost_changes_without_a_new_watch', async () => {
+  const s = setup();
+  await s.app.connect(false);
+  s.worker.emit({ ev: 'status', st: { mode: 'watch', watch: { mhz: 5695, name: 'R2', locked: true }, pilots: [] } });
+  s.worker.sent.length = 0;
+  await s.app.setPref('ridge', true);
+  expect(s.worker.sent).toEqual(['ridge 1']); // the radio starts its decoder again itself
+  expect([s.prefs.ridge, s.app.settings.ridge]).toEqual([true, true]);
+  await s.app.connect(false);
+  expect(s.worker.sent).toContain('ridge 1'); // a reconnect sends the stored choice
+});
+
+// ---- unplug (the radio's rx_state 'lost': the shell reconnects) ----
 const watchStatus = { mode: 'watch', watch_hz: 5658e6, watch: { mhz: 5658, name: 'R1', locked: true, fps: 59.9 }, ant_snr_db: [24, 18], pilots: [] };
 
 async function flying() {
@@ -130,7 +143,7 @@ async function flying() {
 
 test('unplug_while_flying_keeps_video', async () => {
   const s = await flying();
-  s.usb.unplug();
+  s.worker.emit({ ev: 'status', st: { ...watchStatus, rx_state: 'lost' } });
   expect(s.worker.sent).toContain('close');
   expect(s.app.state).toBe(AppState.NO_ADAPTER);
   expect(s.app.sheet).toBe('none');
@@ -141,41 +154,11 @@ test('unplug_while_flying_keeps_video', async () => {
   expect(s.app.video.antennas.map((a) => a.text)).toEqual(['lost', 'lost']);
 });
 
-test('replug_listed_returns_to_channel', async () => {
-  const s = await flying();
-  s.usb.unplug();
-  s.worker.sent.length = 0;
-  s.usb.replug(true);
-  await vi.waitFor(() => expect(s.app.state).toBe(AppState.RUNNING));
-  await vi.waitFor(() => expect(s.worker.sent).toContain('watch 5658000000'));
-});
-
-test('replug_not_listed_shows_connect', async () => {
-  const s = await flying();
-  s.usb.unplug();
-  s.usb.replug(false);
-  await vi.waitFor(() => expect(s.app.needsPick).toBe(true));
-  expect(s.app.state).toBe(AppState.NO_ADAPTER);
-  expect(s.app.sheet).toBe('none'); // still the video view, with a Connect button
-});
-
-test('unplug_during_usb3_switch_ignored', async () => {
-  const s = setup({ replies: { usb3: 'Requested' } });
-  const done = s.app.connect(false);
-  await vi.waitFor(() => expect(s.app.state).toBe(AppState.SWITCHING));
-  s.usb.unplug();
-  expect(s.app.state).toBe(AppState.SWITCHING);
-  expect(s.worker.sent).not.toContain('close');
-  s.usb.replug();
-  await done;
-  expect(s.app.state).toBe(AppState.RUNNING);
-});
-
 test('unplug_not_flying_shows_the_card', async () => {
   const s = setup();
   await s.app.connect(false);
   s.worker.emit({ ev: 'status', st: { mode: 'idle', pilots: [] } });
-  s.usb.unplug();
+  s.worker.emit({ ev: 'status', st: { mode: 'idle', pilots: [], rx_state: 'lost' } });
   expect(s.app.state).toBe(AppState.NO_ADAPTER);
   expect(s.app.sheet).toBe('card');
 });
@@ -205,28 +188,268 @@ test('status_silence_stops_the_view', async () => {
   expect(app.errorTitle).toBe('The receiver stopped');
 });
 
-test('unplug_during_open_bails_quietly', async () => {
-  let answerOpen;
-  const s = setup({ replies: { open: () => ({ ok: true, text: 'USB 3' }) }, silent: ['open'] });
-  s.worker.onCmd = (line) => { if (line === 'open') answerOpen = () => s.worker.emit({ ev: 'reply', cmd: 'open', ok: false, text: 'LIBUSB_ERROR_NO_DEVICE' }); };
-  const done = s.app.connect(false);
-  await vi.waitFor(() => expect(answerOpen).toBeTypeOf('function'));
-  s.usb.unplug();
-  expect(s.app.state).toBe(AppState.NO_ADAPTER);
-  answerOpen();
-  await done;
-  expect(s.app.state).toBe(AppState.NO_ADAPTER); // not the error card: the unplug won
+test('fake_worker_answers_new_commands', async () => {
+  const w = fakeWorker();
+  const radio = createRadio(w);
+  expect(await radio.cmd('narrow 1')).toMatchObject({ ok: true, text: 'on' });
+  expect(JSON.parse((await radio.cmd('spectrum 5630000000 5955000000')).text).bin_mhz).toBe(0.5);
+  w.postMessage({ t: 'only', index: 1 });
+  expect(w.only).toEqual([1]);
 });
 
-test('unplug_during_open_then_success_does_not_run', async () => {
-  let answerOpen;
-  const s = setup({ silent: ['open'] });
-  s.worker.onCmd = (line) => { if (line === 'open') answerOpen = () => s.worker.emit({ ev: 'reply', cmd: 'open', ok: true, text: 'USB 3' }); };
-  const done = s.app.connect(false);
-  await vi.waitFor(() => expect(answerOpen).toBeTypeOf('function'));
-  s.usb.unplug();
-  answerOpen();
-  await done;
+// ---- one window of several (multi): the claim loop, narrow, the looping scan ----
+// a window with another of this page's open (the shell sets narrow then)
+const setupMulti = (o) => { const s = setup(o); s.app.narrow = true; return s; };
+const busy = { ok: false, text: 'claim failed (adapter busy?)' };
+
+test('multi_connect_skips_a_busy_adapter', async () => {
+  const s = setupMulti({ devices: 2, replies: { open: [busy, 'USB 3'] } });
+  expect(await s.app.connect(false)).toBe(true);
+  expect(s.worker.only).toEqual([0, 1]);
+  expect(s.app.state).toBe(AppState.RUNNING);
+});
+
+// Windows: Chrome refuses a descriptor read on an adapter another window claimed, so libusb skips it and usb3 / open
+// find nothing; that one is busy too, not a failed start
+const hidden = { ok: false, text: 'adapter not found' };
+
+test('multi_connect_skips_an_adapter_windows_hides', async () => {
+  const s = setupMulti({ devices: 2, replies: { usb3: ['NotFound', 'not_needed'], open: [hidden, 'USB 3'] } });
+  expect(await s.app.connect(false)).toBe(true);
+  expect(s.worker.only).toEqual([0, 1]);
+  expect(s.app.state).toBe(AppState.RUNNING);
+});
+
+test('multi_one_adapter_windows_hides_opens_the_chooser', async () => {
+  const s = setupMulti({ devices: 1, replies: { usb3: 'NotFound', open: hidden } });
+  let asked = 0;
+  s.usb.requestDevice = async () => { asked++; throw Object.assign(new Error('none'), { name: 'NotFoundError' }); };
+  expect(await s.app.connect(true)).toBe(false);
+  expect(asked).toBe(1);
   expect(s.app.state).toBe(AppState.NO_ADAPTER);
-  expect(s.worker.sent).not.toContain('channels');
+  expect(s.app.errorDetail).toBe('No free adapter');
+});
+
+// the only window: an adapter another tab or program holds is the access error, not a quiet "No free adapter"
+test('lone_window_busy_is_the_access_error', async () => {
+  const s = setup({ replies: { open: busy } });
+  expect(await s.app.connect(false)).toBe(false);
+  expect(s.app.state).toBe(AppState.ERROR);
+  expect(s.app.errorBody).toMatch(/other programs or tabs/);
+});
+
+test('multi_connect_all_busy_is_no_free_adapter', async () => {
+  const s = setupMulti({ devices: 2, replies: { open: busy } });
+  expect(await s.app.connect(false)).toBe(false);
+  expect(s.app.state).toBe(AppState.NO_ADAPTER);
+  expect(s.app.errorDetail).toBe('No free adapter');
+});
+
+test('multi_all_busy_chooser_closed_is_no_free_adapter', async () => {
+  const s = setupMulti({ devices: 1, replies: { open: busy } });
+  s.usb.requestDevice = async () => { throw Object.assign(new Error('none'), { name: 'NotFoundError' }); };
+  expect(await s.app.connect(true)).toBe(false);
+  expect(s.app.errorDetail).toBe('No free adapter');
+});
+
+test('multi_usb3_not_back_is_an_error', async () => {
+  vi.useFakeTimers();
+  const s = setupMulti({ replies: { usb3: 'requested' } });
+  const done = s.app.connect(false);
+  await vi.advanceTimersByTimeAsync(8000);
+  expect(await done).toBe(false);
+  expect(s.app.state).toBe(AppState.ERROR);
+  expect(s.app.errorBody).toBe('The adapter did not come back after switching to USB 3. Unplug it and plug it in again.');
+});
+
+test('multi_usb3_switch_starts_over', async () => {
+  const s = setupMulti({ devices: 2, replies: { usb3: ['requested', 'not_needed'], open: [busy, 'USB 3'] } });
+  const done = s.app.connect(false);
+  await vi.waitFor(() => expect(s.app.state).toBe(AppState.SWITCHING));
+  s.usb.replug();
+  expect(await done).toBe(true);
+  expect(s.worker.only).toEqual([0, 0, 1]); // re-enumerated: the list order may differ, so from the first again
+});
+
+test('multi_ignores_usb_disconnect', async () => {
+  const s = setupMulti({ devices: 2 });
+  await s.app.connect(false);
+  s.usb.unplug(1);
+  expect(s.app.state).toBe(AppState.RUNNING);
+});
+
+test('multi_fresh_connect_does_not_tune', async () => {
+  const s = setupMulti();
+  s.prefs.remember({ hz: 5658e6 }); // another window's channel
+  await s.app.connect(false);
+  expect(s.worker.sent.some((c) => c.startsWith('watch '))).toBe(false);
+});
+
+test('multi_reconnect_mid_flight_rewatches_its_own_channel', async () => {
+  const s = setupMulti();
+  await s.app.connect(false);
+  s.worker.emit({ ev: 'status', st: watchStatus });
+  s.prefs.remember({ hz: 5769e6 }); // another window watched since
+  s.worker.emit({ ev: 'status', st: { ...watchStatus, rx_state: 'lost' } });
+  expect(s.app.state).toBe(AppState.NO_ADAPTER);
+  s.worker.sent.length = 0;
+  await s.app.connect(false);
+  expect(s.worker.sent).toContain('watch 5658000000');
+});
+
+// a watch: the radio restarts it at the new rate itself (Radio::set_narrow), so a pick whose status has not come yet
+// follows too
+test('set_narrow_on_a_watch_sends_only_narrow', async () => {
+  const s = setup();
+  await s.app.connect(false);
+  s.worker.emit({ ev: 'status', st: { mode: 'watch', watch: { mhz: 5769, name: 'R4', locked: true }, pilots: [] } });
+  s.worker.sent.length = 0;
+  await s.app.setNarrow(true);
+  expect(s.app.narrow).toBe(true);
+  expect(s.worker.sent).toEqual(['narrow 1']);
+  expect(s.prefs.analogRate).toBe(makePrefs(memory()).analogRate); // the stored rate is never changed by narrow
+});
+
+// the radio opens at the rate narrow says: a window added as the second streams at 10 MS/s from its open
+test('connect_sends_narrow_before_open', async () => {
+  const s = setupMulti();
+  s.app.narrow = true;
+  await s.app.connect(false);
+  const at = (c) => s.worker.sent.findIndex((x) => x.startsWith(c));
+  expect(at('narrow 1')).toBeGreaterThanOrEqual(0);
+  expect(at('narrow 1')).toBeLessThan(at('usb3'));
+  expect(at('narrow 1')).toBeLessThan(at('open'));
+  expect(s.worker.sent.filter((c) => c.startsWith('narrow'))).toEqual(['narrow 1']);
+});
+
+// an idle window: the radio retunes its idle stream itself on narrow (Radio::set_narrow); no idle or watch from here,
+// which could undo a pick whose status has not come yet
+test('set_narrow_on_an_idle_window_sends_only_narrow', async () => {
+  const s = setupMulti();
+  await s.app.connect(false);
+  s.worker.emit({ ev: 'status', st: { mode: 'idle', pilots: [] } });
+  s.worker.sent.length = 0;
+  await s.app.setNarrow(true);
+  expect(s.worker.sent).toEqual(['narrow 1']);
+});
+
+test('survey_then_close_resumes', async () => {
+  const s = setup();
+  await s.app.connect(false);
+  s.worker.emit({ ev: 'status', st: watchStatus });
+  s.app.survey(false);
+  expect(s.worker.sent.at(-1)).toBe('survey 0');
+  s.app.endSurvey(null);
+  expect(s.worker.sent.at(-1)).toBe('watch 5658000000');
+
+  const idle = setup();
+  await idle.app.connect(false);
+  idle.app.survey(true);
+  expect(idle.worker.sent.at(-1)).toBe('survey 1');
+  idle.app.endSurvey(null);
+  expect(idle.worker.sent.at(-1)).toBe('stop');
+  idle.app.endSurvey(5769e6);
+  expect(idle.worker.sent.at(-1)).toBe('watch 5769000000');
+});
+
+test('survey_again_keeps_the_channel_to_go_back_to', async () => {
+  const s = setup();
+  await s.app.connect(false);
+  s.worker.emit({ ev: 'status', st: watchStatus });
+  s.app.survey(false);
+  s.worker.emit({ ev: 'status', st: { ...watchStatus, mode: 'scan', watch: undefined, watch_hz: 0 } }); // nothing watched while it scans
+  s.app.survey(true); // the Low band toggle, or Scan after Stop
+  s.app.endSurvey(null);
+  expect(s.worker.sent.at(-1)).toBe('watch 5658000000');
+});
+
+test('spectrum_and_close', async () => {
+  const s = setup();
+  await s.app.connect(false);
+  expect((await s.app.spectrum(5630e6, 5955e6)).binMhz).toBe(0.5);
+  expect(s.worker.sent.at(-1)).toBe('spectrum 5630000000 5955000000');
+  await s.app.close();
+  expect(s.worker.sent.at(-1)).toBe('close');
+  expect(s.app.state).toBe(AppState.NO_ADAPTER);
+});
+
+test('multi_all_busy_chooser_adds_one', async () => {
+  const s = setupMulti({ replies: { open: [busy, busy, 'USB 3'] } });
+  const t4u = (await s.usb.getDevices())[0];
+  let list = [t4u];
+  s.usb.getDevices = async () => list;
+  s.usb.requestDevice = async () => (list = [t4u, { ...t4u }])[1]; // the user pairs a second adapter
+  expect(await s.app.connect(true)).toBe(true);
+  expect(s.worker.only).toEqual([0, 0, 1]); // paired one more: the list's order may differ, so from the first again
+});
+
+// the claim loop outlasts the click's activation: the chooser then refuses, as if closed
+test('multi_all_busy_chooser_refused_is_no_free_adapter', async () => {
+  const s = setupMulti({ replies: { open: busy } });
+  s.usb.requestDevice = async () => { throw Object.assign(new Error('needs a user gesture'), { name: 'SecurityError' }); };
+  expect(await s.app.connect(true)).toBe(false);
+  expect(s.app.state).toBe(AppState.NO_ADAPTER);
+  expect(s.app.errorDetail).toBe('No free adapter');
+});
+
+// a closed window, or an add that failed, keeps no watchdog running (each holds its app alive)
+test('the_watchdog_runs_only_while_a_window_is_open', async () => {
+  vi.useFakeTimers();
+  const failed = setupMulti({ replies: { open: busy } });
+  expect(await failed.app.connect(false)).toBe(false);
+  expect(vi.getTimerCount()).toBe(0);
+  const s = setupMulti();
+  expect(await s.app.connect(false)).toBe(true);
+  expect(vi.getTimerCount()).toBe(1);
+  await s.app.close();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test('multi_usb2_adapter_does_not_block_the_next', async () => {
+  const s = setupMulti({ devices: 2, replies: { open: ['USB 2', 'USB 3'] } });
+  expect(await s.app.connect(false)).toBe(true);
+  expect(s.worker.only).toEqual([0, 1]);
+  expect(s.worker.sent.filter((c) => c === 'open' || c === 'close')).toEqual(['open', 'close', 'open']);
+});
+
+test('multi_usb2_and_busy_says_usb2', async () => {
+  for (const open of [['USB 2', busy], [busy, 'USB 2']]) {
+    const s = setupMulti({ devices: 2, replies: { open } });
+    let asked = 0;
+    s.usb.requestDevice = async () => { asked++; };
+    expect(await s.app.connect(true)).toBe(false);
+    expect(s.app.state).toBe(AppState.USB2);
+    expect(asked).toBe(0);
+  }
+});
+
+// every 8812BU starts at USB 2 after a plug: the one stuck there is switched once, so the good one gets its switch too
+test('multi_each_adapter_gets_its_own_usb3_switch', async () => {
+  const s = setupMulti({ devices: 2, replies: { usb3: 'requested', open: ['USB 2', 'USB 3'] } });
+  let list = await s.usb.getDevices();
+  s.usb.getDevices = async () => list;
+  const done = s.app.connect(false);
+  for (const i of [0, 1]) {
+    await vi.waitFor(() => { expect(s.app.state).toBe(AppState.SWITCHING); expect(s.worker.sent.filter((c) => c === 'usb3').length).toBe(i + 1); });
+    list = list.map((d, j) => (j === i ? { ...d } : d)); // back as a new device
+    s.usb.replug();
+  }
+  expect(await done).toBe(true);
+  expect(s.worker.sent.filter((c) => c === 'usb3').length).toBe(2);
+  expect(s.worker.only.at(-1)).toBe(1);
+});
+
+// at USB 2 an open takes longer than the command timeout, and the radio is stuck until it ends: such an adapter is
+// passed over unopened (its one switch tried first)
+test('multi_an_adapter_at_usb2_is_never_opened', async () => {
+  for (const versions of [[2, 3], [3, 2], [2, 2]]) {
+    const s = setupMulti({ devices: 2, replies: { usb3: 'already_tried' } });
+    (await s.usb.getDevices()).forEach((d, i) => (d.usbVersionMajor = versions[i]));
+    let opened = [];
+    s.worker.onCmd = (c) => c === 'open' && opened.push(s.worker.only.at(-1));
+    const good = versions.indexOf(3);
+    expect(await s.app.connect(false)).toBe(good >= 0);
+    expect(opened).toEqual(good >= 0 ? [good] : []);
+    expect(s.app.state).toBe(good >= 0 ? AppState.RUNNING : AppState.USB2);
+  }
 });

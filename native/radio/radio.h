@@ -76,6 +76,11 @@ public:
   // Auto (rules.h AutoRate: 40, down while the link drops data). Takes effect on the next watch(). A change starts
   // Auto at 40 again.
   void set_watch_rate(int rate_sel);
+  // Web multi-window: while on, every stream is 10 MS/s (rate_sel 3): open, idle, every watch whatever set_watch_rate
+  // says, and the scan, which steps through narrow_scan_plan of the standard channels (main band, then the low band as
+  // now) instead of 40 MHz spans. From the next open, watch or scan pass; an idle stream retunes at once. Off (the
+  // default): as before.
+  void set_narrow(bool on);
   // Gain from the next tune on. >= kGainAuto (the default): one of three rungs, 30 dB for a weak signal, 15 or 0 for
   // one that would reach the receiver's ceiling (analog_gain.h AnalogGain, fpvDROID's; a scan and the stream test at
   // kGainScan); the chip's AGC steps upset the picture. 0 .. 49: fixed, dB. < 0: the chip's AGC (debug).
@@ -153,7 +158,8 @@ private:
     Clock::time_point t;  // when it arrived
   };
   struct ScanStep {
-    double hz;  // what to tune to: the centre of a 40 MHz span
+    double hz;  // what to tune to: the centre of a 40 MHz span (narrow: of the chip's 10 MHz channel)
+    std::vector<double> carriers;  // narrow: the standard channels it covers (empty: a 40 MS/s step, or a filler)
   };
 
   // ---- shared (radio.cpp) ----
@@ -236,6 +242,7 @@ private:
   std::atomic<bool> _strips{false};   // set_strips
   std::atomic<bool> _stabilize{false};  // set_stabilize
   std::atomic<bool> _ridge{false};      // set_ridge
+  std::atomic<bool> _narrow{false};     // set_narrow
   Stabilizer _steady;                 // decode thread
   bool _steady_on = false;            // ... its last field was steadied
   std::atomic<bool> _picture_poor{false};  // the watch's PictureGrade, as its decode thread last set it
@@ -255,6 +262,7 @@ private:
   BlindSpotRepair _repair;   // analog: the adapter's DC filter undone, ahead of the combiner (DSP thread)
   // scan
   std::vector<ScanStep> _plan;
+  int _scan_rate = 1;  // the pass's rate_sel: 1, or 3 when narrow (plan_pass)
   size_t _step = 0;
   int _settle = 0;
   uint64_t _cap_last_seq = 0;
@@ -375,7 +383,7 @@ private:
 int64_t now_ms();
 // For the radio's own files:
 constexpr double kFs = 40e6;
-constexpr int kSettleBanks = 40;  // ~8 ms after a retune
+constexpr double kSettleS = 40 * 8192 / 40e6;  // after a retune: 40 banks at 40 MS/s, 10 at 10
 double thread_cpu_s();  // cpu time this thread has had: against the wall clock it tells a slow path from not running
 // Raise this thread's priority (the USB stream thread must never miss a chip deadline; the DSP thread must keep
 // up). Best effort: logs what the OS allowed.

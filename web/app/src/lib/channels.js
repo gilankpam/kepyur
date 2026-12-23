@@ -11,6 +11,9 @@ export function nearestChannel(list, mhz) {
 
 export const channelLabel = (name, mhz) => (name.trim() ? `${name} · ` : '') + `${Math.round(mhz)} MHz`;
 
+/** The label of a frequency: its channel in the table, if any */
+export const labelAt = (channels, hz) => channelLabel(nearestChannel(channels, hz / 1e6)?.name ?? '', hz / 1e6);
+
 export const pushRecent = (list, t) =>
   [t, ...list.filter((x) => Math.abs(x.hz - t.hz) > 1e6)].slice(0, 3);
 

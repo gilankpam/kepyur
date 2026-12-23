@@ -5,6 +5,7 @@
 //   ... --low-band-at S                     after S seconds, the looping scan takes the low band too
 //   kp_live --watch 5769                    watch one frequency (MHz), whether or not anything is there
 //   kp_live --test 1 60                     stream test: rate_sel (1 = 40 MS/s, 2 = 20 MS/s), seconds
+//   kp_live --idle                          open the adapter and stay idle (the stream runs, nothing tuned)
 //   ... --antennas 2|best                   both of the adapter's antennas: combined, or the better one at a
 //                                           time (default 1: antenna A)
 //   ... --stop-after S                      end the scan after S seconds (watch what it found, else idle)
@@ -18,6 +19,9 @@
 //   ... --stabilize                         the watched picture steadied (Radio::set_stabilize: Settings' Stabilize)
 //   ... --ridge                             a picture kept on a signal too weak for one (Radio::set_ridge: Settings'
 //                                           Weak signal boost)
+//   ... --narrow                            every stream at 10 MS/s, the scan too (Radio::set_narrow: the web's
+//                                           multi-window mode)
+//   ... --narrow-at S                       after S seconds, --narrow (a second web window opening)
 //   ... --frames | ffplay -f rawvideo -pixel_format rgb0 -video_size 720x484 -framerate 60 -fflags nobuffer -i -
 //                                           (PAL: 720x576)
 // Status JSON goes to stderr once a second; on exit, `spectrum ` and the band picture's JSON (5630..5955 MHz).
@@ -40,15 +44,17 @@ static std::atomic<bool> g_stop{false};
 
 int main(int argc, char **argv) {
   std::string mode = "scan";
-  double mhz = 5769, secs = 60, rec_secs = 0, stop_after = -1, retune_s = -1, retune_mhz = 0, low_band_at = -1, gain = Radio::kGainAuto;
+  double mhz = 5769, secs = 60, rec_secs = 0, stop_after = -1, retune_s = -1, retune_mhz = 0, low_band_at = -1, narrow_at = -1, gain = Radio::kGainAuto;
   std::string rec_prefix;
   int rate = 1, watch_rate = 2;
   Diversity diversity = Diversity::One;
-  bool frames = false, strips = false, stabilize = false, ridge = false, undc = true;
+  bool frames = false, strips = false, stabilize = false, ridge = false, undc = true, narrow = false;
   for (int i = 1; i < argc; i++) {
     const std::string k = argv[i];
     if (k == "--scan") mode = "scan";
     else if (k == "--survey") mode = "survey";
+    else if (k == "--idle") mode = "idle";
+    else if (k == "--narrow-at" && i + 1 < argc) narrow_at = std::atof(argv[++i]);
     else if (k == "--low-band-at" && i + 1 < argc) low_band_at = std::atof(argv[++i]);
     else if (k == "--gain" && i + 1 < argc) gain = std::string(argv[++i]) == "auto" ? Radio::kGainAuto : std::atof(argv[i]);
     else if (k == "--watch" && i + 1 < argc) { mode = "watch"; mhz = std::atof(argv[++i]); }
@@ -64,6 +70,7 @@ int main(int argc, char **argv) {
     else if (k == "--strips") strips = true;
     else if (k == "--stabilize") stabilize = true;
     else if (k == "--ridge") ridge = true;
+    else if (k == "--narrow") narrow = true;
     else if (k == "--antennas" && i + 1 < argc) {
       const std::string v = argv[++i];
       diversity = v == "best" ? Diversity::Best : v == "2" ? Diversity::Combine : Diversity::One;
@@ -71,8 +78,8 @@ int main(int argc, char **argv) {
     else if (k == "--record" && i + 2 < argc) { rec_secs = std::atof(argv[++i]); rec_prefix = argv[++i]; }
     else if (k == "-v") set_log_debug(true);
     else {
-      std::fprintf(stderr, "usage: kp_live [--scan [--stop-after SECONDS] | --survey [--low-band-at SECONDS] | --watch MHZ [--retune SECONDS MHZ] | --test RATE_SEL SECONDS] "
-                           "[--antennas 1|2|best] [--rate 40|20|10|auto] [--gain DB|auto] [--record SECONDS PREFIX] [--frames] [--strips] [--stabilize] [--ridge] [-v]\n");
+      std::fprintf(stderr, "usage: kp_live [--scan [--stop-after SECONDS] | --survey [--low-band-at SECONDS] | --idle | --watch MHZ [--retune SECONDS MHZ] | --test RATE_SEL SECONDS] "
+                           "[--antennas 1|2|best] [--rate 40|20|10|auto] [--gain DB|auto] [--record SECONDS PREFIX] [--frames] [--strips] [--stabilize] [--ridge] [--narrow] [--narrow-at SECONDS] [-v]\n");
       return 2;
     }
   }
@@ -91,6 +98,7 @@ int main(int argc, char **argv) {
     std::fflush(stdout);
     written[{f.width, f.height}]++;
   });
+  radio.set_narrow(narrow);
   try {
     radio.open(-1);
   } catch (const std::exception &e) {
@@ -108,7 +116,7 @@ int main(int argc, char **argv) {
   if (mode == "scan") radio.scan();
   else if (mode == "survey") radio.survey(false);
   else if (mode == "watch") radio.watch(mhz * 1e6);
-  else radio.stream_test(rate, secs);
+  else if (mode == "test") radio.stream_test(rate, secs);
   const auto t0 = std::chrono::steady_clock::now();
   for (int tick = 1; !g_stop; tick++) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -119,6 +127,10 @@ int main(int argc, char **argv) {
     if (retune_s >= 0 && std::chrono::steady_clock::now() - t0 > std::chrono::duration<double>(retune_s)) {
       radio.watch(retune_mhz * 1e6);
       retune_s = -1;
+    }
+    if (narrow_at >= 0 && std::chrono::steady_clock::now() - t0 > std::chrono::duration<double>(narrow_at)) {
+      radio.set_narrow(true);
+      narrow_at = -1;
     }
     if (low_band_at >= 0 && std::chrono::steady_clock::now() - t0 > std::chrono::duration<double>(low_band_at)) {
       radio.survey(true);

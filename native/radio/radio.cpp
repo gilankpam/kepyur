@@ -59,6 +59,13 @@ Radio::Radio(FrameSink frames) : _frames(std::move(frames)) {
 
 Radio::~Radio() { close(); }
 
+#ifdef __EMSCRIPTEN__
+// WebUSB reads kept in flight (16 KiB each). wifi-sdr's 512 is 8 MiB, and Linux allows 16 MiB of them in all
+// (usbfs_memory_mb): two adapters fill it. At 10 MS/s 192 (3 MiB, ~60 ms) lets four fit; wifi-sdr measured 256
+// and 512 drop-free there, 64 0.4 % (receiver.cpp stream_cfg). Other rates keep its default (0).
+static int web_depth(int rate_sel) { return rate_sel == 3 ? 192 : 0; }
+#endif
+
 bool Radio::is_open() const {
   std::lock_guard<std::mutex> l(_m);
   return _open;
@@ -75,13 +82,15 @@ void Radio::open(int fd) {
   auto rx = std::make_unique<wsdr::Receiver>(log);
   wsdr::RxSettings s;
   s.freq = 5769e6;
-  s.rate_sel = 1;  // 40 MS/s
+  s.rate_sel = _narrow ? 3 : 1;  // 40 MS/s (narrow: 10)
   s.wide = true;
   s.agc = true;  // (the first tune sets the gain its mode wants)
 #ifndef __EMSCRIPTEN__  // (WebUSB reads are queued from JavaScript; not tried there)
   // 31 ms of queued USB reads at 40 MS/s: on a loaded Quest 3S the stream thread is away > 8 ms a few times a
   // minute and the default 256 (10 ms) then missed the chip's deadline (2026-11-24)
   s.depth = 768;
+#else
+  s.depth = web_depth(s.rate_sel);
 #endif
   KP_LOGI("radio: opening adapter (%s)", fd >= 0 ? "Android fd" : "bus scan");
   rx->open(wsdr::kPid8812bu, s, -1, {}, fd);
@@ -243,6 +252,9 @@ void Radio::tune(double hz, int rate_sel) {
   s.freq = hz;
   s.rate_sel = rate_sel;
   s.wide = true;
+#ifdef __EMSCRIPTEN__
+  s.depth = web_depth(rate_sel);
+#endif
   {
     std::lock_guard<std::mutex> l(_m);
     // A watch: the chip's centre is the rule's (analog_centre: beside the carrier at 40 MS/s), asked for as
@@ -324,6 +336,14 @@ void Radio::idle() {
   std::lock_guard<std::mutex> l(_m);
   _mode = Mode::Idle;
   _mode_epoch++;
+}
+
+void Radio::set_narrow(bool on) {
+  std::lock_guard<std::mutex> l(_m);
+  const bool was = _narrow.exchange(on);
+  // the DSP loop's fresh Idle retunes the stream to 10 MS/s; a fresh Watch starts again at the rate narrow says (a
+  // channel picked just before, whose status the app has not seen yet, would else stay at the old rate)
+  if ((on && _mode == Mode::Idle) || (on != was && _mode == Mode::Watch)) _mode_epoch++;
 }
 
 void Radio::stop_scan() {
@@ -422,7 +442,7 @@ void Radio::dsp_loop() {
       double watch_hz;
       {
         std::lock_guard<std::mutex> l(_m);
-        step = _mode == Mode::Watch && _watch_rate == kRateAuto && _auto.jam(now_ms());
+        step = _mode == Mode::Watch && _watch_rate == kRateAuto && !_narrow && _auto.jam(now_ms());
         watch_hz = _watch_hz;
       }
       if (reopens_in_a_row > 3) {
@@ -474,7 +494,7 @@ void Radio::dsp_loop() {
         _settle = -1;
         _scan_t0_ms = now_ms();
         KP_LOGI("radio: scan, %zu steps", _plan.size());
-        tune(_plan[0].hz, 1);
+        tune(_plan[0].hz, _scan_rate);
       } else if (mode == Mode::Test) {
         int rate;
         {
@@ -488,6 +508,14 @@ void Radio::dsp_loop() {
         _test_fs = wsdr::Receiver::rate_of(rate);
         KP_LOGI("radio: stream test at %.1f MS/s", _test_fs / 1e6);
         tune(5769e6, rate);
+      } else if (mode == Mode::Idle && _narrow) {  // (never on Android: idle stays at the rate it was left at)
+        double hz;
+        int rate;
+        {
+          std::lock_guard<std::mutex> l(_m);
+          hz = _req_hz, rate = _req_rate;
+        }
+        if (rate != 3) tune(hz, 3);
       }
     }
     switch (mode) {
@@ -509,7 +537,7 @@ void Radio::dsp_loop() {
       double watch_hz;
       {
         std::lock_guard<std::mutex> l(_m);
-        step = _mode == Mode::Watch && _watch_rate == kRateAuto &&
+        step = _mode == Mode::Watch && _watch_rate == kRateAuto && !_narrow &&
                _auto.counts(t, _banks, _dropped + _mdropped + _ddropped + rs.drops + rs.stale);
         watch_hz = _watch_hz;
       }
@@ -536,7 +564,18 @@ void Radio::plan_pass() {
   std::vector<ScanStep> plan;
   std::lock_guard<std::mutex> l(_m);  // (status_json and stop_scan read _plan and _step)
   // the common bands first (A, B, E, F, R: 5645..5945), then the low band (L: 5362..5621)
-  for (double hz : scan_centres(!_loop || _low_band)) plan.push_back({hz});
+  _scan_rate = _narrow ? 3 : 1;
+  if (_narrow) {
+    for (const auto &[lo, hi] : {std::pair{5645.0, 5945.0}, {5300.0, 5640.0}}) {
+      if (lo < 5645 && _loop && !_low_band) break;
+      std::vector<double> cs;
+      for (const FpvChannel &ch : fpv_channels())
+        if (ch.mhz >= lo && ch.mhz <= hi) cs.push_back(ch.mhz * 1e6);
+      for (const NarrowStep &n : narrow_scan_plan(cs)) plan.push_back({n.centre_hz, n.carriers_hz});
+    }
+  } else {
+    for (double hz : scan_centres(!_loop || _low_band)) plan.push_back({hz, {}});
+  }
   _plan.swap(plan);
   _step = 0;
 }
@@ -554,7 +593,7 @@ bool Radio::scan_next() {
   }
   // start the next retune now; the chip settles while this step is analysed
   if (_step < _plan.size()) {
-    tune(_plan[_step].hz, 1);
+    tune(_plan[_step].hz, _scan_rate);
     _settle = -1;
   }
   return last;

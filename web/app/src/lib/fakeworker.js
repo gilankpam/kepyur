@@ -8,15 +8,19 @@ const CHANNELS = JSON.stringify(
 
 /** replies: op -> text | {ok, text} | (line) => {ok, text} | an array of those, used in turn. silent: ops never answered. */
 export function fakeWorker({ replies = {}, silent = [] } = {}) {
-  const defaults = { usb3: 'NotNeeded', open: 'USB 3', channels: CHANNELS };
+  const defaults = { usb3: 'not_needed', open: 'USB 3', channels: CHANNELS,
+    narrow: (l) => (l.endsWith('1') ? 'on' : 'off'), survey: 'surveying',
+    spectrum: '{"first_mhz":5630.0,"bin_mhz":0.5,"at_mhz":0.0,"db":[]}' };
   const used = {};
   const w = {
     sent: [],
+    only: [],
     onmessage: null,
     emit(ev) {
       w.onmessage?.({ data: { t: 'ev', json: ev } });
     },
     postMessage(m) {
+      if (m.t === 'only') w.only.push(m.index);
       if (m.t !== 'cmd') return;
       w.sent.push(m.text);
       const op = m.text.split(' ')[0];
@@ -35,7 +39,7 @@ export function fakeWorker({ replies = {}, silent = [] } = {}) {
 
 const T4U = { vendorId: 0x2357, productId: 0x0115 };
 
-/** navigator.usb with `n` paired adapters; replug() / unplug() fire its events. */
+/** navigator.usb with `n` paired adapters; replug() / unplug(i) (the i-th) fire its events. */
 export function fakeUsb(n = 1) {
   const listeners = { connect: [], disconnect: [] };
   let devices = Array.from({ length: n }, () => ({ ...T4U }));
@@ -48,33 +52,66 @@ export function fakeUsb(n = 1) {
       devices = listed ? [{ ...T4U }] : [];
       listeners.connect.forEach((f) => f({ device: { ...T4U } }));
     },
-    unplug() {
-      const d = devices[0] ?? { ...T4U };
-      devices = [];
+    unplug(i = 0) {
+      const d = devices[i] ?? { ...T4U };
+      devices = devices.filter((x) => x !== d);
       listeners.disconnect.forEach((f) => f({ device: d }));
     },
   };
 }
 
-/** ?fake: a scan finds F4 and R1, then a locked watch on R1 with two antennas. */
-export function fakeScenario(w) {
-  let mode = 'idle', step = 0, watch = null, t0 = 0;
+/** ?fake=N: N adapters and a worker per window; each claims a free one (as the real ones do) and replays the scenario;
+ *  the third of four loses its signal. */
+export function fakeSite(n) {
+  const usb = fakeUsb(n);
+  let claimed = 0;
+  const workers = []; // the console: workers[i].terminate() stops one (the watchdog's error), emit() fakes a status
+  function makeWorker() {
+    let mine = false;
+    const w = fakeWorker({ replies: {
+      open: () => {
+        if (!mine && claimed >= n) return { ok: false, text: 'claim failed (adapter busy?)' };
+        if (!mine) claimed++;
+        mine = true;
+        return 'USB 3';
+      },
+      close: () => {
+        if (mine) claimed--;
+        mine = false;
+        return 'closed';
+      },
+      spectrum: (line) => w.spectrum(line),
+    } });
+    const i = workers.push(w);
+    fakeScenario(w, { lose: n === 4 && i === 3 });
+    return w;
+  }
+  return { usb, makeWorker, workers };
+}
+
+/** ?fake: a scan finds F4 and R1, then a locked watch on R1 with two antennas (the Scan dialog's survey loops instead);
+ *  lose: the picture goes 6 s into a watch and stays gone. */
+export function fakeScenario(w, { lose = false } = {}) {
+  let mode = 'idle', step = 0, watch = null, t0 = 0, looping = false;
   const pilots = [];
+  const found = (p) => pilots.some((x) => x.mhz === p.mhz) || pilots.push(p);
   w.onCmd = (line) => {
     const [op, a] = line.split(' ');
-    if (op === 'scan') { mode = 'scan'; step = 0; }
-    if (op === 'stop' && mode === 'scan') mode = pilots.length ? 'watch' : 'idle';
-    if (op === 'watch') { mode = 'watch'; watch = { mhz: Number(a) / 1e6 }; t0 = Date.now(); }
+    if (op === 'scan' || op === 'survey') { mode = 'scan'; step = 0; looping = op === 'survey'; }
+    if (op === 'stop' && mode === 'scan') mode = !looping && watch ? 'watch' : 'idle';
+    if (op === 'watch') { mode = 'watch'; watch = { mhz: Number(a) / 1e6 }; t0 = Date.now(); looping = false; }
     if (op === 'idle') mode = 'idle';
   };
-  setInterval(() => {
+  const timer = setInterval(() => {
     if (mode === 'scan') {
       step++;
-      if (step === 8) pilots.push({ mhz: 5800, name: 'F4', std: 'PAL', bars: 4, age_s: 0 });
-      if (step === 20) pilots.push({ mhz: 5658, name: 'R1', std: 'NTSC', bars: 3, age_s: 0 });
-      if (step >= 28) { mode = 'watch'; watch = { mhz: 5658 }; t0 = Date.now(); }
+      if (step === 8) found({ mhz: 5800, name: 'F4', std: 'PAL', bars: 4, age_s: 0 });
+      if (step === 20) found({ mhz: 5658, name: 'R1', std: 'NTSC', bars: 3, age_s: 0 });
+      if (step >= 28 && looping) step = 0;
+      else if (step >= 28) { mode = 'watch'; watch = { mhz: 5658 }; t0 = Date.now(); }
     }
-    const locked = mode === 'watch' && Date.now() - t0 > 1200;
+    const t = Date.now() - t0;
+    const locked = mode === 'watch' && t > 1200 && !(lose && t > 6000);
     const name = watch ? (pilots.find((p) => Math.abs(p.mhz - watch.mhz) < 4)?.name ?? '') : '';
     const jitter = Math.sin(Date.now() / 900) * 3;
     w.emit({ ev: 'status', st: {
@@ -86,4 +123,14 @@ export function fakeScenario(w) {
       latency: { usb_q: 1.2, demod: 6.1, decode_q: 0.4, decode: 9.8, field: 7.9, display: 4.1 },
     } });
   }, 250);
+  // the band picture: a floor with humps at 5658 and 5800 MHz; the sweep runs the main band up with the scan's step
+  w.spectrum = (line) => {
+    const [lo, hi] = line.split(' ').slice(1).map((v) => Number(v) / 1e6);
+    const hump = (f, c, h) => h * Math.exp(-(((f - c) / 5) ** 2));
+    const db = [];
+    for (let f = lo; f <= hi; f += 0.5) db.push(+(5 + 1.6 * Math.sin(f * 0.37) + 1.1 * Math.sin(f * 0.83 + 1) + 0.5 * Math.sin(f * 1.9) + hump(f, 5658, 34) + hump(f, 5800, 26)).toFixed(1));
+    const at = mode === 'scan' ? 5640 + (315 * step) / 28 : 0; // from 5640: under it isLive reads a low-band pass
+    return JSON.stringify({ first_mhz: lo, bin_mhz: 0.5, at_mhz: at, db });
+  };
+  w.terminate = () => clearInterval(timer);
 }
