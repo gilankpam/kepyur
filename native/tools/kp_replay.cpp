@@ -266,6 +266,11 @@ int main(int argc, char **argv) {
   std::vector<float> dbuf;
   std::vector<uint8_t> noisy;  // the carrier follower's marks of dbuf (FrontEnd::demod)
   std::vector<cf> xa;
+  // The antennas combined into 16-bit floats and demodulated from them where the radio would (Radio::watch_analog;
+  // --no-half: never): x16, the ADC's integers again, which is not timed (the radio has them from the bank's words)
+  std::vector<int16_t> x16[4];
+  std::vector<uint16_t> h16;
+  size_t n_half = 0;
   double t_demod = 0, t_decode = 0, t_combine = 0;
   size_t done = 0, next_report = static_cast<size_t>(fs);
   uint64_t last_frames = 0;
@@ -295,9 +300,28 @@ int main(int argc, char **argv) {
     for (size_t at = 0, m; at < nn; at += m) {
       m = sum ? std::min<size_t>(4096, nn - at) : nn;
       cf *xp = x.data() + at, *bp = xb.data() + at;
+      bool half = false;
+#if defined(__aarch64__)
+      half = both && !sum && !undc && !as20 && noise_sd == 0 && mix == 0 && fs_dec >= 40e6 && fe.takes_halves() && combiner.halves(m);
+      if (half) {
+        for (int t = 0; t < 4; t++) {
+          x16[t].resize(m);
+          const cf *from = t < 2 ? xp : bp;
+          for (size_t i = 0; i < m; i++) x16[t][i] = static_cast<int16_t>(t % 2 ? from[i].imag() : from[i].real());
+        }
+        h16.resize(2 * m + 16);
+      }
+#endif
       const auto tc = std::chrono::steady_clock::now();
       const bool alone = sum && fe.alone();
       if (sum && !alone) xa.assign(xp, xp + m);  // (antenna A as it was: the combiner writes over it)
+#if defined(__aarch64__)
+      if (half) {
+        const int16_t *const p[4] = {x16[0].data(), x16[1].data(), x16[2].data(), x16[3].data()};
+        combiner.process(p, m, h16.data(), h16.data() + m);
+        n_half += m;
+      } else
+#endif
       if (both && !alone) {
         if (was_alone) combiner.restart();
         combiner.process(xp, bp, m);
@@ -308,7 +332,8 @@ int main(int argc, char **argv) {
       const auto ta = std::chrono::steady_clock::now();
       t_combine += std::chrono::duration<double>(ta - tc).count();
       noisy.clear();
-      if (alone) fe.demod(nullptr, m, dbuf, xp, bp);
+      if (half) fe.demod_halves(h16.data(), h16.data() + m, m, dbuf, &noisy);
+      else if (alone) fe.demod(nullptr, m, dbuf, xp, bp);
       else if (sum) fe.demod(xp, m, dbuf, xa.data(), bp);
       else fe.demod(xp, m, dbuf, nullptr, nullptr, &noisy);
       const auto tb = std::chrono::steady_clock::now();
@@ -347,6 +372,7 @@ int main(int argc, char **argv) {
   if (stabilize && steady_n)
     std::fprintf(stderr, "stabilize: %.2f ms a field, %d of %d fields with nothing to measure, corrections up to %.1f px and %.2f degrees\n",
                  1e3 * steady_s / steady_n, steady_none, steady_n, steady_px, steady_roll * 180 / M_PI);
+  if (n_half) std::fprintf(stderr, "combined into 16-bit floats: %.0f %% of the samples\n", 100.0 * n_half / done);
   std::fprintf(stderr, "cpu per second of IQ: combine %.0f ms, demod %.0f ms, decode %.0f ms\n",
                t_combine / (done / fs) * 1e3, t_demod / (done / fs) * 1e3, t_decode / (done / fs) * 1e3);
   return 0;

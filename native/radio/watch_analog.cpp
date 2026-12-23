@@ -6,6 +6,8 @@
 #include <cstring>
 #include <tuple>
 
+#include "dc_restore.h"
+#include "half.h"
 #include "log.h"
 #include "radio.h"
 #include "receiver.h"
@@ -19,6 +21,25 @@ constexpr double kCapture = 0.09;    // s of IQ per scan step (60 ms acquisition
 constexpr double kPsdSpan = 0.012;   // s of it for the spectrum
 constexpr int64_t kSnrEveryMs = 500;  // live SNR while watching (~2 % of a core at 20 MS/s)
 constexpr double kSnrSpan = 8e6;      // +- span the BW20 RX filter passes flat (-0.3 dB at 9.25 MHz, -3 at 10.25)
+
+#if defined(__aarch64__)
+// fpvDROID's (its native/radio/bank_paths.h, e1a1f16): n of a bank's words (a multiple of 8) as both antennas' samples,
+// the ADC's integers: A's I and Q into x[0] and x[1], B's into x[2] and x[3]. Eight words at a time: taken apart into
+// their four 16-bit parts, an antenna's 12 bits of I or of Q lie in one of those or across two, and go to the top of
+// an integer, then down with the sign.
+void unpack_both(const uint8_t *p, size_t n, int16_t *const x[4]) {
+  for (size_t i = 0; i < n; i += 8) {
+    const uint16x8x4_t w = vld4q_u16(reinterpret_cast<const uint16_t *>(p + 8 * i));
+    const auto put = [i](int16_t *to, uint16x8_t top) {
+      vst1q_s16(to + i, vshrq_n_s16(vreinterpretq_s16_u16(top), 4));
+    };
+    put(x[0], vshlq_n_u16(w.val[0], 4));                             // [11:0]
+    put(x[1], vsliq_n_u16(vshrq_n_u16(w.val[0], 8), w.val[1], 8));   // [23:12]
+    put(x[2], vsliq_n_u16(vshrq_n_u16(w.val[1], 4), w.val[2], 12));  // [35:24]
+    put(x[3], w.val[2]);                                             // [47:36]
+  }
+}
+#endif
 }  // namespace
 
 void Radio::reset_analog() {
@@ -221,11 +242,30 @@ void Radio::watch_analog(Bank &b) {
     if (watch_fault(req)) return;
   }
   _gen_seen = b.gen;
-  unpack(b, _iq, _combiner ? &_iq_b : nullptr);
+  const size_t rec_ns = record_begin(b, b.data.size() / 8, _combiner != nullptr);
+  // From the bank's words to the demod thread in 16-bit floats (fpvDROID's: half the bytes, eight samples to a
+  // register), where nothing else wants the samples as 32-bit ones: the antennas combined at 40 MS/s with the chip
+  // tuned so far beside the carrier that the blind spot repair is off and the gain's pick held (watch_gain_analog),
+  // no recording, the SNR's reading not due (measure_snr).
+  bool half = false;
+#if defined(__aarch64__)
+  half = _combiner && _fe->takes_halves() && b.fs >= 40e6 && std::fabs(b.shift_hz) >= DcRestore::kNearHz && !rec_ns &&
+         !_snr_psd && now_ms() - _snr_t_ms < kSnrEveryMs && _combiner->halves(b.data.size() / 8);
+  static_assert(DcRestore::kNearHz >= 4.5e6);  // (held from there: watch_gain_analog)
+  if (half) {
+    const size_t ns = b.data.size() / 8;
+    for (auto &v : _x16) v.resize(ns);
+    int16_t *const x[4] = {_x16[0].data(), _x16[1].data(), _x16[2].data(), _x16[3].data()};
+    unpack_both(b.data.data(), ns, x);
+    _half.resize(2 * ns + 16);  // (and room for a register's read past the end)
+    _combiner->process(x, ns, _half.data(), _half.data() + ns);
+  }
+#endif
+  if (!half) unpack(b, _iq, _combiner ? &_iq_b : nullptr);
   watch_gain_analog(b);
   // Debug recording: the watched IQ as int16 (LA value << 4, as wsdr_probe writes .cs16), whole banks, each
   // antenna as it came (B not delayed: kp_replay --b lines it up itself).
-  if (const size_t ns = record_begin(b, _iq.size(), _combiner != nullptr)) {
+  if (const size_t ns = rec_ns) {
     std::vector<int16_t> buf(2 * ns);
     const auto write = [&](const std::vector<cf> &iq, FILE *f) {
       for (size_t i = 0; i < ns; i++) {
@@ -250,21 +290,29 @@ void Radio::watch_analog(Bank &b) {
     _repair.bank({b.fs, b.shift_hz, gain}, now_ms(), _iq, _combiner ? &_iq_b : nullptr);
   }
   // (The ridge reads the combined stream: its reading of the antennas' own, FrontEnd::alone, is the bench's alone.)
-  if (_combiner) {
+  if (_combiner && !half) {
     _combiner->process(_iq.data(), _iq_b.data(), _iq.size());
     if (_ant_active >= 0) _ant_active = _combiner->selected();
   }
-  measure_snr(_iq, b.fs);
+  if (!half) measure_snr(_iq, b.fs);
   {
     std::lock_guard<std::mutex> l(_mqm);
     if (_mq.size() >= 128) {  // ~26 ms behind: drop the oldest (the decoder re-phases)
-      _mpool.push_back(std::move(_mq.front().iq));
+      if (_mq.front().n) _hpool.push_back(std::move(_mq.front().half));
+      else _mpool.push_back(std::move(_mq.front().iq));
       _mq.pop_front();
       _mdropped++;
     }
-    _mq.push_back(MBlock{_fe, std::move(_iq), std::chrono::duration<float, std::milli>(t_in - b.t).count(), t_in});
-    _iq.clear();  // (moved from) ... and an earlier bank's room for the next
-    if (!_mpool.empty()) _iq = std::move(_mpool.back()), _mpool.pop_back();
+    const float waited = std::chrono::duration<float, std::milli>(t_in - b.t).count();
+    if (half) {
+      _mq.push_back(MBlock{_fe, {}, std::move(_half), b.data.size() / 8, waited, t_in});
+      _half.clear();  // (moved from) ... and an earlier bank's room for the next
+      if (!_hpool.empty()) _half = std::move(_hpool.back()), _hpool.pop_back();
+    } else {
+      _mq.push_back(MBlock{_fe, std::move(_iq), {}, 0, waited, t_in});
+      _iq.clear();
+      if (!_mpool.empty()) _iq = std::move(_mpool.back()), _mpool.pop_back();
+    }
   }
   _mqcv.notify_one();
   place_narrow(req);
@@ -293,10 +341,12 @@ void Radio::demod_analog_loop() {
         _dpool.pop_back();
       }
     }
-    blk.fe->demod(blk.iq.data(), blk.iq.size(), d, nullptr, nullptr, &noisy);
+    if (blk.n) blk.fe->demod_halves(blk.half.data(), blk.half.data() + blk.n, blk.n, d, &noisy);
+    else blk.fe->demod(blk.iq.data(), blk.iq.size(), d, nullptr, nullptr, &noisy);
     {
       std::lock_guard<std::mutex> l(_mqm);
-      if (_mpool.size() < 256) _mpool.push_back(std::move(blk.iq));
+      if (blk.n && _hpool.size() < 256) _hpool.push_back(std::move(blk.half));
+      else if (!blk.n && _mpool.size() < 256) _mpool.push_back(std::move(blk.iq));
     }
     const auto t_done = Clock::now();
     {

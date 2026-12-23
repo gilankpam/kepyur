@@ -1,5 +1,7 @@
 #include "combine.h"
 
+#include "combine_half.h"
+
 #include <algorithm>
 #include <cstring>
 
@@ -115,6 +117,31 @@ void Combiner::process(cf *a, const cf *b, size_t n) {
     a += m, b += m, n -= m;
   }
 }
+
+#if defined(__aarch64__)
+void Combiner::process(const int16_t *const x[4], size_t n, uint16_t *r, uint16_t *q) {
+  for (size_t at = 0; at < n;) {
+    const int m = static_cast<int>(std::min<size_t>(n - at, BLOCK - _fill));
+    const int16_t *const p[4] = {x[0] + at, x[1] + at, x[2] + at, x[3] + at};
+    for (size_t s = 0; s < AntennaWeights::kStretches; s++) {  // the weights' look, as process() has it
+      const int from = static_cast<int>(AntennaWeights::stretch_at(s, BLOCK)) - _fill;
+      for (int i = std::max(from, 0); i < std::min(from + static_cast<int>(AntennaWeights::kPoints), m); i++)
+        _look[s][i - from] = v4f{float(p[0][i]), float(p[1][i]), float(p[2][i]), float(p[3][i])};
+    }
+    // (sample i by the weights at _fill + i; the ramp counts from 1)
+    const cf wa = _wa + float(_fill - 1) * _wa_step, wb = _wb + float(_fill - 1) * _wb_step;
+    const Ramp w = {wa, wb, -(wa * _dc[0] + wb * _dc[1]), _wa_step, _wb_step, -(_wa_step * _dc[0] + _wb_step * _dc[1])};
+    combine_half::weighted(p, static_cast<size_t>(m), w, r + at, q + at);
+    for (int t = 0; t < 2; t++) {  // the sums of each antenna's samples without its DC, for the DC
+      _sx[t][0] += (combine_half::mean(p[2 * t], static_cast<size_t>(m)) - _dc[t].real()) * m;
+      _sx[t][1] += (combine_half::mean(p[2 * t + 1], static_cast<size_t>(m)) - _dc[t].imag()) * m;
+    }
+    _fill += m;
+    if (_fill == BLOCK) block_done();
+    at += static_cast<size_t>(m);
+  }
+}
+#endif
 
 float Combiner::snr_db(int t) {
   // (as _snr: no more than 40 dB, -30 without a carrier. A run of _dec samples has the carrier's power _dec^2 times

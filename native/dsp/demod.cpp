@@ -140,10 +140,22 @@ void FrontEnd::demod_alone(size_t n, std::vector<float> &out, const cf *xa, cons
 
 void FrontEnd::demod(const cf *xs, size_t n, std::vector<float> &out, const cf *xa, const cf *xb,
                      std::vector<uint8_t> *noisy) {
+  demod_any(xs, nullptr, nullptr, n, out, xa, xb, noisy);
+}
+
+void FrontEnd::demod_halves(const uint16_t *r, const uint16_t *q, size_t n, std::vector<float> &out,
+                            std::vector<uint8_t> *noisy) {
+  demod_any(nullptr, r, q, n, out, nullptr, nullptr, noisy);
+}
+
+// xs, or the same stream in 16-bit floats (hr, hq: with _half_demod only)
+void FrontEnd::demod_any(const cf *xs, const uint16_t *hr, const uint16_t *hq, size_t n, std::vector<float> &out,
+                         const cf *xa, const cf *xb, std::vector<uint8_t> *noisy) {
+  (void)hq;  // (arm64's alone)
   out.clear();
   if (noisy) noisy->clear();
   _can_alone = _ridge && !_track && xa && xb && !_decimate && !_interpolate;
-  if (!xs) {  // alone(): the ridge reads the antennas' own streams, and nothing else is worked out
+  if (!xs && !hr) {  // alone(): the ridge reads the antennas' own streams, and nothing else is worked out
     if (_can_alone) demod_alone(n, out, xa, xb);
     return;
   }
@@ -212,18 +224,22 @@ void FrontEnd::demod(const cf *xs, size_t n, std::vector<float> &out, const cf *
   if (_half_demod) {  // 40 MS/s in 16-bit floats (half_demod.h): the same steps, and the same _dc, _rot and _phase
     while (n > 0) {
       const int m = static_cast<int>(std::min<size_t>(n, kTab));
-      _dc += (mean(xs, m) - _dc) * 0.3f;
+      const HalfSamples hs = {hr, hq};
+      _dc += ((hr ? HalfDemod::mean(hs, m) : mean(xs, m)) - _dc) * 0.3f;
       const cf rot = _rot;
       _rot = m < kTab ? rot * cf(_tr[m], _ti[m]) : rot * _stepN;
       _rot /= std::abs(_rot);
       const size_t o0 = out.size();
       out.resize(o0 + static_cast<size_t>(m / 2 + 1));
-      const int ny = _half_demod->run(FloatSamples{xs}, m, _phase, _dc, rot, _tr.data(), _ti.data(), k, centre, _follow,
-                                      out.data() + o0, look);
+      const int ny = hr ? _half_demod->run(hs, m, _phase, _dc, rot, _tr.data(), _ti.data(), k, centre, _follow,
+                                           out.data() + o0, look)
+                        : _half_demod->run(FloatSamples{xs}, m, _phase, _dc, rot, _tr.data(), _ti.data(), k, centre,
+                                           _follow, out.data() + o0, look);
       out.resize(o0 + static_cast<size_t>(ny));
       if (_track && ny > 0) mark(o0, ny);
       if (_ridge && ny > 0) hand_over(_half_demod->late_r(), _half_demod->late_q(), out.data() + o0, ny, centre, look);
-      xs += m;
+      if (hr) hr += m, hq += m;
+      else xs += m;
       n -= m;
     }
     late_marks();

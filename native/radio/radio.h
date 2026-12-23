@@ -308,6 +308,9 @@ private:
   struct MBlock {
     std::shared_ptr<FrontEnd> fe;
     std::vector<cf> iq;            // a bank of the stream, the antennas combined
+    // ... or (n > 0) its n samples in 16-bit floats, every I and then every Q (FrontEnd::demod_halves)
+    std::vector<uint16_t> half;
+    size_t n = 0;
     float usb_q_ms;                // its wait for the DSP thread
     Clock::time_point t_in;        // when the DSP thread took it
   };
@@ -317,6 +320,11 @@ private:
   std::condition_variable _mqcv;
   std::deque<MBlock> _mq;
   std::vector<std::vector<cf>> _mpool;
+  std::vector<std::vector<uint16_t>> _hpool;  // (MBlock::half's)
+  // the bank in hand where it is combined in 16-bit floats (watch_analog): each antenna's I and Q as the ADC's
+  // integers, and the stream
+  std::vector<int16_t> _x16[4];
+  std::vector<uint16_t> _half;
   std::atomic<uint64_t> _mdropped{0};  // demod queue drops
   double _mload = 0, _mcpu = 0;        // under _m
   struct DBlock {

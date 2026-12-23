@@ -199,6 +199,11 @@ public:
   // noisy (null: not wanted): filled with decode()'s marks of out where the carrier follower has them, else emptied.
   void demod(const cf *x, size_t n, std::vector<float> &out, const cf *a = nullptr, const cf *b = nullptr,
              std::vector<uint8_t> *noisy = nullptr);
+  // The same of a stream in 16-bit floats (their bits: every I at r, every Q at q; in ADC steps, as
+  // Combiner::process makes it of the ADC's integers): only where takes_halves() says so (fpvDROID's IqBlock).
+  void demod_halves(const uint16_t *r, const uint16_t *q, size_t n, std::vector<float> &out,
+                    std::vector<uint8_t> *noisy = nullptr);
+  bool takes_halves() const { return _half_demod != nullptr; }
   // demod()'s side. True: the signal is so weak that the ridge demodulator's output is what goes out, and it reads
   // the antennas' own streams: the next demod() may be given no x (null) with a and b, and the caller need not make
   // one (the combiner's work, and here the channel filter's and the discriminator's, is left out). When it is false
@@ -253,6 +258,8 @@ private:
   // halfband, channel filter and discriminator in them (half_demod.h, fpvDROID's). Null: in 32-bit floats.
   class HalfDemod;
   HalfDemod *_half_demod = nullptr;
+  void demod_any(const cf *x, const uint16_t *hr, const uint16_t *hq, size_t n, std::vector<float> &out, const cf *a,
+                 const cf *b, std::vector<uint8_t> *noisy);
   static constexpr int kPast = 64;
   WithHistory<float, kPast> _past_r, _past_q;
   std::atomic<float> _period{0};

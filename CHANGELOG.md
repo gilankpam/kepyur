@@ -12,10 +12,11 @@
   from fpvDROID). At the very edge of range, where that picture is gone too, a soft picture without colour is kept
   for a little longer before the snow; at 10 MS/s that soft picture is all the boost gives. The usual picture comes
   back as the signal does. Uses more CPU on a weak signal. Not in the web app yet, and not yet flown.
-- **Less CPU for analog on a Quest and on recent phones**: the receiver's filters, the colour (comb) filter and the
-  noise filter count in 16-bit floats where the processor has them (from fpvDROID). On a Quest 3S the demodulator
-  takes a quarter less time at 20 MS/s and nearly half less at 40 MS/s, and drawing the picture a third less. The
-  picture is the same.
+- **Less CPU for analog on a Quest and on recent phones**: the receiver's filters, the colour (comb) filter, the
+  noise filter, combining two antennas at 40 MS/s and following a weak signal (Weak signal boost) count in 16-bit
+  floats where the processor has them (mostly from fpvDROID). On a Quest 3S the demodulator takes a quarter less
+  time at 20 MS/s and half less at 40 MS/s, drawing the picture a third less and combining at 40 MS/s a quarter
+  less. The picture is the same.
 - **Analog keeps up on a weak signal with the boost on** (phone, Quest and web): demodulating now has a processor
   core of its own, apart from combining the antennas. On a Quest 3S the two together needed more than one core gives
   at 40 MS/s with Weak signal boost on. Not yet tried on a phone, a Quest or a real adapter.

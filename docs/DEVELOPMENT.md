@@ -570,8 +570,8 @@ over lost samples (the follower is not told of a dropped block), its demod threa
 eight values to a register where 32-bit floats are four: the channel filter and the follower's narrower filter at
 every rate (`EvenFir`, which is now the channel filter's filter in 32-bit floats too, in place of kepyur's own loop),
 and at 40 MS/s the mixer, the halfband and the discriminator as well (`half_demod.h`; not with the ridge, which
-reads the 32-bit stream). The decoder's comb in 16-bit floats came after (below). The combiner is fpvDROID's in 16-bit
-floats too and is not taken: it is other code here, and was no faster there. A PC and the web stay 32-bit. Quest 3S, `kp_replay` on a fast core at 1.65 GHz, ms a
+reads the 32-bit stream). The decoder's comb in 16-bit floats came after (below). The follower's chain and the combiner
+in 16-bit floats came later still (further below). A PC and the web stay 32-bit. Quest 3S, `kp_replay` on a fast core at 1.65 GHz, ms a
 second of signal, 32-bit as committed before → 16-bit:
 
 | weak stretch | | combine | demod | decode |
@@ -610,6 +610,51 @@ pictures are the ones before to a level (98 to 102 dB PSNR on `ab-still`, `ab-mo
 `gone-for-good-20`, boost off and on) and decode takes 12 to 27 % less (`ab-still` 162 -> 137 ms, `home-20` with
 the boost 207 -> 174). No test runs the 16-bit path (the PC's are 32-bit; fpvDROID has `kp_half_lines_tests` for a
 phone, not taken): it is checked by hand as above. Not run live.
+
+**The follower's chain and the combiner in 16-bit floats** (2026-12-23). Two more stretches of the stream stay in
+16-bit floats on an arm64 core with FP16, both off with `kp_replay --no-half`:
+
+- *The carrier follower, from the turning back to the output* (`CarrierTrack::turn_back16`, kepyur's own; then
+  `EvenFir::run16` and `half_demod.cpp`'s discriminator, shared as `discriminate_halves`), at 20 and 40 MS/s. The
+  strength's measure and the line's frequencies stay 32-bit: they add up many small products. The angle is the phase's
+  top 16 bits, folded to a quarter turn while they are whole numbers, so right to 4e-4 rad. At 20 MS/s the stream
+  comes to the follower in 32-bit floats and is made 1 / 32 as large on the way in (`scale16`), as `HalfDemod` has
+  it at 40, so that the discriminator's products fit.
+- *The combiner at 40 MS/s* (fpvDROID's loop, `combine_half.h`, on kepyur's `Combiner`: `process()` of the ADC's
+  integers, `halves()`): the bank's words go to four arrays of integers (`unpack_both`, fpvDROID's), are combined
+  into 16-bit floats and reach `HalfDemod` as they are (`FrontEnd::demod_halves`). The weights are worked out as
+  before, in 32-bit. Only where nothing else wants the samples as 32-bit floats (`Radio::watch_analog`): Combine (not
+  Best), the chip tuned 5 MHz or more beside the carrier (the blind spot repair is off there and the gain's pick
+  held), no recording, and not the 12 ms in every 500 that the SNR is read from; a bank that is not a multiple of 8
+  samples goes the 32-bit way. The two kinds take turns freely.
+
+Quest 3S, `kp_replay` on cpu2 at 1.65 GHz, both antennas, ms a second of signal, b955e37 -> the follower's chain ->
+the combiner too:
+
+| 40 MS/s | combine | demod |
+|---|---|---|
+| weak (`rec/home-40` 11 to 13 s), boost on | 310 -> 300 -> 234 | 750 -> 653 -> 626 |
+| the same, boost off (b955e37 not run: no follower there) | 306 -> 224 | 262 -> 218 |
+| strong (`rec/ab-still`), boost on | 300 -> 298 -> 235 | 217 -> 227 -> 184 |
+| the ridge in (`home-40` 2 to 4.1 s with noise added), boost on | 306 -> 308 -> 240 | 835 -> 825 -> 787 |
+
+(At 20 MS/s, the weak 2.4 s with the boost on, the follower's chain alone: demod 323 -> 285 at 2.36 GHz, where the
+40 MS/s weak stretch is 368 -> 332.)
+
+The pictures, checked on the Quest (a PC does not run any of this). The follower's two chains on the same samples
+(a build that runs both, 78 to 115 M samples of each of `home-40` 8 to 14 s, `home-20` 8 to 14 s, `gone-for-good-20`
+24 to 32 s): where it reads over 5 dB they are 0.001 to 0.007 MHz rms apart (the output's own swing is 0.9 to 1 MHz);
+under 0 dB 0.04 MHz, most of it from 2 to 4 samples in a million that are a whole turn apart (which way round a
+sample of no size the phase is taken to go, which is noise in either); and the two outputs' own rms is the same to
+0.06 %. As pictures, with the boost on, the 16-bit chain's against the 32-bit one's are 0.14 to 0.32 of 255 apart
+(mean; `home-20`, the 20 MS/s stretch, `home-40`) with the same lines locked, where +-0.003 MHz of noise added to
+the 32-bit chain's output moves them by 0.23 to 0.50. How many frames a decoder draws of a stretch with no signal in
+it jumps by itself (`gone-for-good-20`: 460 with the 32-bit chain, 476 with the 16-bit one, 475 and 479 with the
+noise); on the ridge clip the 16-bit chain drew 86 for 119, in its second second at 5 % of lines locked, not traced.
+The combiner in 16-bit against 32-bit: the strong clip 54.0 dB PSNR (99.7 % of bytes within 2, the most 26), the
+weak `home-40` stretch with the boost on the same frames and lines locked, 0.50 of 255 apart. The radio's own part
+(the words unpacked, the queue's blocks) is not run by `kp_replay`: `unpack_both` gives `Radio::unpack`'s numbers on
+random words (a one-off under qemu-aarch64), the rest is built for the Quest and not run live. No test runs any of it.
 
 Diversity **Best** (`kp_live --antennas best`, `kp_replay --select`; debug: `--es diversity best|combine`, and
 `--ei antennas 1` for antenna A alone, which the settings no longer offer) receives on one antenna at a time,

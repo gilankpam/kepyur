@@ -44,6 +44,7 @@
 #include <cmath>
 #include <complex>
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 #include "antenna_weights.h"
@@ -67,6 +68,19 @@ class Combiner {
   // a, b: the same n instants of each antenna; the combined stream replaces a. State carries across calls:
   // any chunking gives the same output (up to float rounding).
   void process(cf *a, const cf *b, size_t n);
+  // The same from the ADC's integers into 16-bit floats (half.h; fpvDROID's, combine_half.h): x: A's I and Q, then
+  // B's; r, q: the combined stream's I and Q, in the same ADC steps. The weights are worked out as process() does;
+  // the stream is the same but for the 16-bit floats' rounding. Only where halves(n) says so, and on a core that has
+  // the arithmetic (half::cpu_has_fp16); the two kinds of call may take turns.
+  bool halves(size_t n) const { return _shared && !_skew && n % 8 == 0 && _fill % 8 == 0; }
+#if defined(__aarch64__)
+  void process(const int16_t *const x[4], size_t n, uint16_t *r, uint16_t *q);
+#endif
+  // How a stretch's samples are combined (combine_half.h): sample i (from 0) of both antennas by the weights
+  // a + (i + 1) da and b + (i + 1) db, and k + (i + 1) dk added, which is what takes the antennas' DCs out.
+  struct Ramp {
+    cf a, b, k, da, db, dk;
+  };
   // The streams go on after a stretch that was not given to process() (FrontEnd::alone): nothing of the estimates
   // from before it is used. The block that begins here has the weights as they were (wrong by now), the next moves
   // to its own, and from the third the output is whole.
