@@ -154,6 +154,46 @@ inline Signal moving_stripes(double seconds, const Tv &tv = kNtscTv) {
   }, tv);
 }
 
+// The clean signal in colour, every line alike: a burst on the back porch, and across the picture what paint(us)
+// gives for the place us microseconds after the hsync's edge: brightness (MHz), and U and V on the subcarrier (MHz
+// each way), against the burst. NTSC's subcarrier makes 227.5 cycles a line, PAL's 283.75, with V the other way
+// round on every second line and the burst 45 degrees either side of the reference to say which. burst_share: the
+// burst's size, of a whole one's.
+struct Yuv {
+  double y, u, v;
+};
+inline Signal colour_video(const Tv &tv, double seconds, const std::function<Yuv(double)> &paint,
+                           double burst_share = 1) {
+  const double sub = 2 * M_PI * tv.sub_hz / kFs;  // the subcarrier, rad a sample
+  const double burst = burst_share * 0.5 * (kBlank - kTip);  // (a whole one: half the sync depth each way)
+  return video(seconds, on_the_grid, [&](Signal &s, int64_t line, double start) {
+    const auto at = [&](double us) {
+      return std::min(static_cast<int64_t>(s.d.size()), static_cast<int64_t>(std::llround(start + us * kUs)));
+    };
+    const double sw = tv.v_switch && line % 2 ? -1 : 1;  // V's sign on this line
+    const double swing = tv.v_switch ? sw * M_PI / 4 : 0;
+    for (int64_t i = at(tv.burst0); i < at(tv.burst1); i++)
+      s.d[i] += static_cast<float>(burst * std::cos(sub * i - swing));
+    for (int64_t i = at(tv.pic0); i < at(tv.pic1); i++) {
+      const Yuv c = paint((static_cast<double>(i) - start) / kUs);
+      s.d[i] = static_cast<float>(c.y - c.u * std::cos(sub * i) + sw * c.v * std::sin(sub * i));
+    }
+  }, tv);
+}
+
+// Five bars of flat colour, the last one white, on every line.
+inline constexpr Yuv kBars[] = {{3.0, 0.5, 0}, {2.0, 0, 0.5}, {2.5, -0.4, -0.4}, {1.0, 0.3, -0.3}, {3.5, 0, 0}};
+inline constexpr double kBarUs = 10, kBar0 = 10;  // each this wide, the first from here, microseconds after the hsync's edge
+// ... so many seconds of them in a standard, with the burst and the colours at a share of their size (the same
+// colours: colour is drawn against the burst)
+inline Signal bar_video(const Tv &tv, double seconds, double share = 1) {
+  return colour_video(tv, seconds, [share](double us) {
+    const int bar = static_cast<int>((us - kBar0) / kBarUs);
+    if (us < kBar0 || bar >= 5) return Yuv{0.4, 0, 0};
+    return Yuv{kBars[bar].y, share * kBars[bar].u, share * kBars[bar].v};
+  }, share);
+}
+
 // ---------------------------------------------------------------------------------------- its pictures
 
 struct Picture {

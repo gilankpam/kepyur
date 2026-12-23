@@ -54,7 +54,7 @@ void LineDrawer::draw_grey(uint32_t *row, const SampleRings &R, double base, flo
       a[q] = lr[i0 & mask];
       b[q] = lr[(i0 + 1) & mask];
     }
-    const v4u px = grey_px(sg * (a + (b - a) * f - sb) * yscale);
+    const v4u px = grey_px(sg * (a + (b - a) * f - sb) * yscale + p.look.offset);
     store_lanes(row + x, px, cnt);
   }
 }
@@ -103,7 +103,7 @@ void LineDrawer::draw_colour(uint32_t *row, const SampleRings &R, double base, f
         c1r[q] = c1.real();
         c1i[q] = c1.imag();
       }
-      const v4f y = sg * (a + (b - a) * f - sb) * yscale;
+      const v4f y = sg * (a + (b - a) * f - sb) * yscale + p.look.offset;
       const v4f cre = c0r + (c1r - c0r) * fc, cim = c0i + (c1i - c0i) * fc;
       const float k = sized ? k_uv * sized[x / 4] : k_uv;
       v4f u = -((cre * rr - cim * ri) * k), v = -((cre * ri + cim * rr) * k);
@@ -195,7 +195,7 @@ void LineDrawer::draw_colour_calm(uint32_t *row, const SampleRings &R, double ba
       u[q] = du[g];
       v[q] = dv[g];
     }
-    const v4f y = sg * (a + (b - a) * f - sb) * yscale;
+    const v4f y = sg * (a + (b - a) * f - sb) * yscale + p.look.offset;
     const v4u px = yuv_px(y, u, v);
     store_lanes(row + x, px, cnt);
   }
@@ -223,11 +223,11 @@ const float *LineDrawer::size_by_brightness(const SampleRings &R, double base, i
 
 void LineDrawer::draw(uint32_t *row, const SampleRings &R, const LineInfo &l, const DrawParams &p) {
   const float white = p.blank + 2.5f * (p.blank - p.tip);
-  const float yscale = 1.f / (white - p.blank);
+  const float yscale = p.look.gain / (white - p.blank);
   // chroma -> U/V in luma units: the burst is 0.15/0.7 (PAL; NTSC 20/92.5) of black-to-white, and demodulated
   // chroma comes out as -(U + jV)/2 against a burst of +1/2 (see fpv_sim.py's composite())
   const LineColour &c = l.colour;
-  const float k_uv = 0.215f / std::max(c.size, 1e-6f);
+  const float k_uv = p.look.colour * 0.215f / std::max(c.size, 1e-6f);
   const std::complex<float> rot = std::polar(1.f, static_cast<float>(-c.phase));
   // [x0, x1): the pixels whose samples are in the rings (a pixel's first sample only grows with x). The others,
   // a run at either end of the line, are black.

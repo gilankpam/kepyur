@@ -14,10 +14,9 @@
 extern "C" int __android_log_write(int, const char *, const char *text) { return std::fprintf(stderr, "%s\n", text); }
 #endif
 
-// A still grey picture on its carrier at fs, `above` MHz over the stream's middle, in the ADC's integers: white noise
+// A signal on its carrier at fs, `above` MHz over the stream's middle, in the ADC's integers: white noise
 // cnr_db under it in the whole stream.
-static std::vector<int16_t> adc(double fs, double seconds, double cnr_db, double above, unsigned seed, double turn) {
-  const Signal s = video(seconds, on_the_grid, nullptr);
+static std::vector<int16_t> adc(const Signal &s, double fs, double cnr_db, double above, unsigned seed, double turn) {
   const size_t times = static_cast<size_t>(fs / kFs);
   std::vector<int16_t> x(2 * s.d.size() * times);
   constexpr double kAmp = 300;
@@ -33,11 +32,14 @@ static std::vector<int16_t> adc(double fs, double seconds, double cnr_db, double
   return x;
 }
 
+static Signal still_grey(double seconds) { return video(seconds, on_the_grid, nullptr); }
+
 // Two antennas combined: from integers into 16-bit floats, with every fourth bank the 32-bit way (the radio's turns, for
 // the SNR's reading), against 32-bit throughout.
 static void the_combiner() {
   constexpr size_t kBank = 8192;
-  const std::vector<int16_t> a = adc(40e6, 0.02, 3, -6, 1, 0), b = adc(40e6, 0.02, 0, -6, 2, 2.1);
+  const Signal grey = still_grey(0.02);
+  const std::vector<int16_t> a = adc(grey, 40e6, 3, -6, 1, 0), b = adc(grey, 40e6, 0, -6, 2, 2.1);
   Combiner c16(0, false, 40e6, -6e6), c32(0, false, 40e6, -6e6);
   std::vector<cf> xa(kBank), xb(kBank);
   std::vector<int16_t> x[4];
@@ -74,10 +76,13 @@ static void the_combiner() {
 }
 
 // One stream through two front ends, each with its decoder: what demod() gives, and the pictures.
-// most: the MHz rms they may be apart, a half more than they are.
-static void front_end(double fs, double cnr_db, bool boost, double most) {
+// most: the MHz rms they may be apart, a half more than they are. look: the picture's brightness, contrast and
+// saturation. most_apart: how far apart the pictures may be, of 255 on the mean.
+static void front_end(double fs, double cnr_db, bool boost, double most, const Signal &s = still_grey(0.2),
+                      PictureOpts look = {}, double most_apart = 0.1) {
   const double above = fs >= 40e6 ? -6 : 1.5;
-  const std::vector<int16_t> x = adc(fs, 0.2, cnr_db, above, 3, 0);
+  const std::vector<int16_t> x = adc(s, fs, cnr_db, above, 3, 0);
+  look.hold_torn = look.noise_filter = boost;
   DecoderOpts o;
   o.follow_carrier = o.ridge = boost;
   o.channel_filter_in = true;  // (in from the start, not once the sync has shown its noise)
@@ -86,7 +91,7 @@ static void front_end(double fs, double cnr_db, bool boost, double most) {
     o.half_floats = half;
     return FrontEnd(fs, above * 1e6, [&pics, half](const Frame &f) {
       if (f.finished()) pics[half].emplace_back(f.data, f.data + static_cast<size_t>(f.width) * f.height * 4);
-    }, o, PictureOpts{.hold_torn = boost, .noise_filter = boost});
+    }, o, look);
   };
   FrontEnd fe32 = make(false), fe16 = make(true);
   CHECK(fe16.takes_halves() == (fs >= 40e6) && !fe32.takes_halves());
@@ -123,7 +128,7 @@ static void front_end(double fs, double cnr_db, bool boost, double most) {
   for (size_t k = 0; k < std::min(pics[0].size(), pics[1].size()); k++)
     for (size_t i = 0; i < pics[0][k].size(); i++, bytes++) apart += std::abs(pics[0][k][i] - pics[1][k][i]);
   apart /= static_cast<double>(std::max<size_t>(bytes, 1));
-  const bool ok = rms < most && share < 3e-3 && pics[0].size() >= 4 && pics[0].size() == pics[1].size() && apart < 0.1;
+  const bool ok = rms < most && share < 3e-3 && pics[0].size() >= 4 && pics[0].size() == pics[1].size() && apart < most_apart;
   CHECK(ok);
   if (shown(ok))
     std::fprintf(stderr, "  %.0f MS/s, %.0f dB, boost %s: %.4f MHz rms apart, %.1f in a million over 0.1 MHz; pictures %zu "
@@ -134,6 +139,14 @@ static void at_40_strong() { front_end(40e6, 20, false, 0.0023); }
 static void at_40_weak_with_the_boost() { front_end(40e6, 1, true, 0.005); }
 static void at_20_strong() { front_end(20e6, 20, false, 0.0012); }
 static void at_20_weak_with_the_boost() { front_end(20e6, 4, true, 0.0014); }
+// The picture adjusted: the same in both, in colour and without, and with all the colour there can be asked for (4 times
+// what was sent) no 16-bit float overflows.
+static void adjusted_colour() {
+  const Signal s = bar_video(kNtscTv, 0.2);
+  front_end(20e6, 20, false, 0.0012, s, {.brightness = 20, .contrast = 20, .saturation = 50});
+  front_end(20e6, 20, false, 0.0012, s, {.contrast = 100, .saturation = 100}, 0.5);
+}
+static void adjusted_grey() { front_end(20e6, 20, false, 0.0012, still_grey(0.2), {.brightness = 20, .contrast = 20}); }
 
 static const TestCase kCases[] = {
     KP_CASE(the_combiner),
@@ -141,6 +154,8 @@ static const TestCase kCases[] = {
     KP_CASE(at_40_weak_with_the_boost),
     KP_CASE(at_20_strong),
     KP_CASE(at_20_weak_with_the_boost),
+    KP_CASE(adjusted_colour),
+    KP_CASE(adjusted_grey),
 };
 
 int main(int argc, char **argv) {

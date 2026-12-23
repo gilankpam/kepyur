@@ -640,33 +640,6 @@ static void smooth_lines_stay_between_their_neighbours() {
 
 // ---------------------------------------------------------------------------------------- the comb filter
 
-// The clean signal in colour, every line alike: a burst on the back porch, and across the picture what paint(us)
-// gives for the place us microseconds after the hsync's edge: brightness (MHz), and U and V on the subcarrier (MHz
-// each way), against the burst. NTSC's subcarrier makes 227.5 cycles a line, PAL's 283.75, with V the other way
-// round on every second line and the burst 45 degrees either side of the reference to say which. burst_share: the
-// burst's size, of a whole one's.
-struct Yuv {
-  double y, u, v;
-};
-static Signal colour_video(const Tv &tv, double seconds, const std::function<Yuv(double)> &paint,
-                           double burst_share = 1) {
-  const double sub = 2 * M_PI * tv.sub_hz / kFs;  // the subcarrier, rad a sample
-  const double burst = burst_share * 0.5 * (kBlank - kTip);  // (a whole one: half the sync depth each way)
-  return video(seconds, on_the_grid, [&](Signal &s, int64_t line, double start) {
-    const auto at = [&](double us) {
-      return std::min(static_cast<int64_t>(s.d.size()), static_cast<int64_t>(std::llround(start + us * kUs)));
-    };
-    const double sw = tv.v_switch && line % 2 ? -1 : 1;  // V's sign on this line
-    const double swing = tv.v_switch ? sw * M_PI / 4 : 0;
-    for (int64_t i = at(tv.burst0); i < at(tv.burst1); i++)
-      s.d[i] += static_cast<float>(burst * std::cos(sub * i - swing));
-    for (int64_t i = at(tv.pic0); i < at(tv.pic1); i++) {
-      const Yuv c = paint((static_cast<double>(i) - start) / kUs);
-      s.d[i] = static_cast<float>(c.y - c.u * std::cos(sub * i) + sw * c.v * std::sin(sub * i));
-    }
-  }, tv);
-}
-
 // A stretch of a picture (of the standard std), from the place `from` to the place `to` microseconds after the
 // hsync's edge, rows 100 to 380: its mean red, green and blue; how far its green ripples along the rows (rms about
 // each row's mean); and how far its pixels are from grey (the mean of each one's red or blue against its green,
@@ -725,18 +698,6 @@ static void stripes_at_the_subcarrier_stay_brightness() {
   }
 }
 
-// Five bars of flat colour, the last one white, on every line.
-constexpr Yuv kBars[] = {{3.0, 0.5, 0}, {2.0, 0, 0.5}, {2.5, -0.4, -0.4}, {1.0, 0.3, -0.3}, {3.5, 0, 0}};
-constexpr double kBarUs = 10, kBar0 = 10;  // each this wide, the first from here, microseconds after the hsync's edge
-// ... so many seconds of them in a standard, with the burst and the colours at a share of their size (the same
-// colours: colour is drawn against the burst)
-static Signal bar_video(const Tv &tv, double seconds, double share = 1) {
-  return colour_video(tv, seconds, [share](double us) {
-    const int bar = static_cast<int>((us - kBar0) / kBarUs);
-    if (us < kBar0 || bar >= 5) return Yuv{0.4, 0, 0};
-    return Yuv{kBars[bar].y, share * kBars[bar].u, share * kBars[bar].v};
-  }, share);
-}
 // ... 0.4 s of them, and what a decoder makes of that with the comb filter and with the notch chain (made once for
 // each standard)
 struct Bars {
@@ -754,19 +715,21 @@ static const Bars &bars(const Tv &tv) {
   return at->second;
 }
 // ... a bar of a picture of them (its middle, clear of its edges): as drawn, the colour sent, and how far the one's
-// red, green or blue is from the other's. (Brightness: blanking to white is 2.5 sync depths. Colour: U and V against
+// red, green or blue is from the other's, the picture adjusted by o's three values. (Brightness: blanking to white is 2.5 sync depths. Colour: U and V against
 // the burst, which is 0.215 of black to white.)
 struct BarDrawn {
   Stretch m;
   double r, g, b, off;
 };
-static BarDrawn bar_drawn(const Picture &p, const Tv &tv, int bar) {
+static BarDrawn bar_drawn(const Picture &p, const Tv &tv, int bar, const PictureOpts &o = {}) {
   const double depth = kBlank - kTip, white = 2.5 * depth, burst = 0.5 * depth;
   const double from = kBar0 + kBarUs * bar + 3, to = from + 4;
   const Stretch m = stretch(p, from, to, tv.std);
   const Yuv &sent = kBars[bar];
   const double y = (sent.y - kBlank) / white, u = 0.215 * sent.u / burst, v = 0.215 * sent.v / burst;
-  const double r = 255 * (y + 1.140 * v), g = 255 * (y - 0.395 * u - 0.581 * v), b = 255 * (y + 2.032 * u);
+  const double gain = 1 + o.contrast / 100.0, colour = gain * (1 + o.saturation / 100.0);
+  const auto level = [&](double c) { return std::clamp(255 * (gain * y + o.brightness / 200.0 + colour * c), 0.0, 255.0); };
+  const double r = level(1.140 * v), g = level(-0.395 * u - 0.581 * v), b = level(2.032 * u);
   return {m, r, g, b, std::max({std::fabs(m.r - r), std::fabs(m.g - g), std::fabs(m.b - b)})};
 }
 
@@ -907,6 +870,104 @@ static void chip_colour_undoes_a_cut_sideband() {
   CHECK(std::fabs(f.gain(0) - g) < 0.02 && std::fabs(g - 1.96) < 0.02);
 }
 
+// ------------------------------------------------------------------- brightness, contrast and saturation
+
+static void the_look_is_held_to_its_range() {
+  constexpr Look none = PictureOpts{}.look();
+  CHECK(none.gain == 1 && none.offset == 0 && none.colour == 1);
+  constexpr Look low = PictureOpts{.brightness = -128, .contrast = -128, .saturation = -128}.look();
+  CHECK(low.gain == 0 && low.offset == -0.5f && low.colour == 0);
+  constexpr Look high = PictureOpts{.brightness = 100, .contrast = 100, .saturation = 100}.look();
+  CHECK(high.gain == 2 && high.offset == 0.5f && high.colour == 4);
+}
+
+static PictureOpts with_comb(PictureOpts p, bool comb) {
+  p.comb = comb;
+  return p;
+}
+static void show_bar(const char *what, const Tv &tv, bool comb, const PictureOpts &p, int bar, const BarDrawn &d) {
+  std::fprintf(stderr, "  %s, %s, comb filter %s, %+d %+d %+d, bar %d: drawn %.0f %.0f %.0f, wanted %.0f %.0f %.0f\n", what,
+               tv.std.name, comb ? "on" : "off", p.brightness, p.contrast, p.saturation, bar, d.m.r, d.m.g, d.m.b, d.r, d.g,
+               d.b);
+}
+
+// Each value does to the bars what video.h says, on both ways to a picture, and the decoder goes on as it did.
+static void the_picture_is_adjusted_as_asked() {
+  constexpr PictureOpts kSets[] = {{.brightness = 20}, {.brightness = -20}, {.contrast = 20}, {.contrast = -40},
+                                   {.saturation = 40}, {.saturation = -100},
+                                   {.brightness = 10, .contrast = -20, .saturation = 30}};
+  for (const Tv *tv : kBothTv)
+    for (const bool comb : {true, false})
+      for (const PictureOpts &set : kSets) {
+        const Watched &plain = comb ? bars(*tv).comb : bars(*tv).notch, w = watched(bars(*tv).s, with_comb(set, comb));
+        CHECK(w.pics.size() == plain.pics.size() && w.st.acquisitions == plain.st.acquisitions &&
+              w.st.losses == plain.st.losses);
+        if (w.pics.empty()) continue;
+        for (int bar = 0; bar < 5; bar++) {
+          const BarDrawn d = bar_drawn(w.pics.back(), *tv, bar, set);
+          const bool ok = d.off < 3 && (set.saturation > -100 || d.m.tint < 1);
+          CHECK(ok);
+          if (shown(ok)) show_bar("adjusted", *tv, comb, set, bar, d);
+        }
+      }
+}
+
+// A picture without colour: brighter and with more contrast, and no colour however much is asked for.
+static void a_grey_picture_is_adjusted_too() {
+  constexpr PictureOpts kSet{.brightness = 10, .contrast = 20, .saturation = 100};
+  for (const Tv *tv : kBothTv)
+    for (const bool comb : {true, false}) {
+      const Watched w = watched(bars(*tv).s, with_comb(kSet, comb), nullptr, DecoderOpts{.colour = false});
+      CHECK(!w.pics.empty() && !w.st.colour);
+      if (w.pics.empty()) continue;
+      const BarDrawn d = bar_drawn(w.pics.back(), *tv, 4, kSet);
+      const bool ok = d.off < 3 && d.m.tint < 1;
+      CHECK(ok);
+      if (shown(ok)) show_bar("grey", *tv, comb, kSet, 4, d);
+    }
+}
+
+// What is brighter than white (a sky, 1.2 of black to white here) is cut to white; with the contrast down it is not.
+static void contrast_down_brings_back_what_was_over_white() {
+  for (const Tv *tv : kBothTv) {
+    const Signal s = colour_video(*tv, 0.2, [](double) { return Yuv{6.0, 0, 0}; });
+    for (const bool comb : {true, false}) {
+      const Watched plain = watched(s, with_comb({}, comb)), down = watched(s, with_comb({.contrast = -30}, comb));
+      CHECK(!plain.pics.empty() && !down.pics.empty());
+      if (plain.pics.empty() || down.pics.empty()) continue;
+      const double a = stretch(plain.pics.back(), 24, 46, tv->std).g, b = stretch(down.pics.back(), 24, 46, tv->std).g;
+      const bool ok = a > 254 && std::fabs(b - 214.2) < 3;
+      CHECK(ok);
+      if (shown(ok))
+        std::fprintf(stderr, "  %s, comb filter %s, over white: %.0f, with the contrast down %.0f\n", tv->std.name,
+                     comb ? "on" : "off", a, b);
+    }
+  }
+}
+
+// Changed in the middle of the stream: the pictures after are the new ones, on the same lock.
+static void adjusting_while_it_runs_keeps_the_lock() {
+  constexpr PictureOpts kSet{.brightness = 10, .contrast = -20, .saturation = 30};
+  for (const Tv *tv : kBothTv)
+    for (const bool comb : {true, false}) {
+      const Signal &s = bars(*tv).s;
+      std::vector<Picture> pics;
+      FrontEnd fe(kFs, 0, [&](const Frame &f) {
+        pics.push_back({std::vector<uint8_t>(f.data, f.data + static_cast<size_t>(f.width) * f.height * 4), {}});
+      }, DecoderOpts{}, with_comb({}, comb));
+      feed(fe, s, [&](size_t at) { if (at > s.d.size() / 2) fe.set_picture(with_comb(kSet, comb)); });
+      const DecoderStats st = fe.stats();
+      CHECK(st.acquisitions == 1 && st.losses == 0 && pics.size() > 4);
+      if (pics.size() <= 4) continue;
+      for (int bar = 0; bar < 5; bar++) {
+        const BarDrawn a = bar_drawn(pics[1], *tv, bar), b = bar_drawn(pics.back(), *tv, bar, kSet);
+        const bool ok = a.off < 3 && b.off < 3;
+        CHECK(ok);
+        if (shown(ok)) show_bar("before", *tv, comb, {}, bar, a), show_bar("after", *tv, comb, kSet, bar, b);
+      }
+    }
+}
+
 int main() {
   if (std::getenv("KP_TEST_DEBUG")) set_log_debug(true);
   the_comb_filter_is_on_by_default();
@@ -935,6 +996,11 @@ int main() {
   the_sync_path_four_samples_a_step();
   chip_colour_flat_when_centred();
   chip_colour_undoes_a_cut_sideband();
+  the_look_is_held_to_its_range();
+  the_picture_is_adjusted_as_asked();
+  a_grey_picture_is_adjusted_too();
+  contrast_down_brings_back_what_was_over_white();
+  adjusting_while_it_runs_keeps_the_lock();
   std::printf("%d checks, %d failed\n", g_checks, g_failed);
   return g_failed ? 1 : 0;
 }

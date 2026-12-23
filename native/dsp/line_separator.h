@@ -85,7 +85,8 @@ public:
   // The line lag() lines before the one that ended last, into a row of `width` RGBX pixels: combed with the line
   // that far before it and with the one that ended last, each if it is in colour as that line is and that many rows
   // from it (Place). False, and nothing drawn: it is not lag() rows above the one that ended last.
-  virtual bool draw(uint32_t *row) = 0;
+  // look: the picture's brightness, contrast and saturation.
+  virtual bool draw(uint32_t *row, const Look &look) = 0;
 
   // From where the brightness is rolled off (MHz; 0: not at all) for a signal whose sync reads this clean. An FM
   // signal's noise is mostly in the fine detail, so the noisier the signal the less of that is kept: as much as did

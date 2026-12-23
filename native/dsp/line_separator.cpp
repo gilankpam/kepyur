@@ -101,7 +101,7 @@ public:
   std::optional<Burst> take(const SampleRings &R, double ls, Place at, float sign, LevelPair lv) override;
   void refer(const LineColour &c) override;
   void pass(Place at) override { next(at); }
-  bool draw(uint32_t *row) override;
+  bool draw(uint32_t *row, const Look &look) override;
 
 private:
   // A line on the pixel grid, as take() and refer() leave it.
@@ -155,13 +155,13 @@ private:
   void bands(Line &l);
   Burst burst_of(const Line &l) const;
   // draw()'s passes
-  void grey(uint32_t *row, const Line &l);
+  void grey(uint32_t *row, const Line &l, const Look &look);
   void separate(const Line *up, const Line &mid, const Line *dn);
   void mean_with_above(bool there);
   void calm_colour(const Line &l, bool runs_on);
   void size_by_brightness(const Line &l);
   const T *rolled_off();
-  void paint(uint32_t *row, const T *y, float k_uv);
+  void paint(uint32_t *row, const T *y, float k_uv, const Look &look);
 
   double _fs;
   int _w, _n;  // the picture's pixels, and a line's with its margins (a multiple of 8)
@@ -492,7 +492,7 @@ template <typename N> void Separator<N>::refer(const LineColour &c) {
       });
 }
 
-template <typename N> bool Separator<N>::draw(uint32_t *row) {
+template <typename N> bool Separator<N>::draw(uint32_t *row, const Look &look) {
   const Line &cur = back(0), &mid = back(_lag), &up = back(2 * _lag);
   if (mid.at.field != cur.at.field || mid.at.k != cur.at.k - _lag) return false;
   // (what runs on from the row above, if that is the row drawn last: PAL's mean if it was in colour too, calm
@@ -505,7 +505,7 @@ template <typename N> bool Separator<N>::draw(uint32_t *row) {
   if (!mid.have) {
     std::fill(row, row + _w, 0xff000000u);
   } else if (!mid.col) {
-    grey(row, mid);
+    grey(row, mid, look);
   } else {
     // A line to comb with: in colour as this one is, in row k of its field, on the same side of any jump in the
     // stream. (One whose own burst was off still counts: the reference is the lock's, smoothed over lines.)
@@ -520,18 +520,18 @@ template <typename N> bool Separator<N>::draw(uint32_t *row) {
     const T *y = rolled_off();
     const float edge = _roll ? _roll_mhz : kEdgeMhz;
     if (filter) y = _noise_filter.brightness(y, mid.yl.data(), mid.noise, edge, filter_on);
-    paint(row, y, mid.k_uv);
+    paint(row, y, mid.k_uv, look);
   }
   return true;
 }
 
 // A line without colour: through 3 MHz, grey.
-template <typename N> void Separator<N>::grey(uint32_t *row, const Line &l) {
+template <typename N> void Separator<N>::grey(uint32_t *row, const Line &l, const Look &look) {
   T *y = _y.data() + kPad;
   fir<kLT>(l.s.data() + kPad, y, _h3, _n);
   const T *yp = y + kPre;
-  const V g = N::all(N::kFull);
-  fill_row<N>(row, _w, [=](int x) KP_LANE_FN { return N::grey(N::load(yp + x) * g); });
+  const V g = N::all(look.gain * N::kFull), o = N::all(look.offset * N::kFull);
+  fill_row<N>(row, _w, [=](int x) KP_LANE_FN { return N::grey(N::load(yp + x) * g + o); });
 }
 
 // The 3-line comb: mid with up and dn where they are given (the lines lag() rows above and below it). Its brightness
@@ -675,13 +675,14 @@ template <typename N> const typename N::T *Separator<N>::rolled_off() {
   return _yr.data();
 }
 
-// The picture's pixels: brightness y, and the colour in _u and _v by k_uv.
-template <typename N> void Separator<N>::paint(uint32_t *row, const T *y, float k_uv) {
-  const V k = N::all(-std::min(k_uv, N::kMost) * N::kFull), g = N::all(N::kFull);
+// The picture's pixels: brightness y, and the colour in _u and _v by k_uv, as look has them.
+template <typename N> void Separator<N>::paint(uint32_t *row, const T *y, float k_uv, const Look &look) {
+  const V k = N::all(-std::min(k_uv * look.colour, N::kMost) * N::kFull);
+  const V g = N::all(look.gain * N::kFull), o = N::all(look.offset * N::kFull);
   const V rv = N::all(kRv), gu = N::all(kGu), gv = N::all(kGv), bu = N::all(kBu);
   const T *yp = y + kPre, *up = _u.data() + kPre, *vp = _v.data() + kPre;
   fill_row<N>(row, _w, [=](int x) KP_LANE_FN {
-    const V l = N::load(yp + x) * g, u = N::load(up + x) * k, v = N::load(vp + x) * k;
+    const V l = N::load(yp + x) * g + o, u = N::load(up + x) * k, v = N::load(vp + x) * k;
     return N::rgb(l + rv * v, l - gu * u - gv * v, l + bu * u);
   });
 }
