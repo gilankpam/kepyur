@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Two antennas hold a weak signal longer** (Diversity on Combine, at 20 and 40 MS/s; phone, Quest and web): part of
+  the noise is the same on both antennas, and the combiner now takes that part off instead of adding it up. On our weak
+  recordings about half of the lost lines come back. The antenna dB figures read higher on a strong signal than they
+  did (about 30 where they showed 12 to 18). From fpvDROID. Not yet tried on a phone, a Quest or a real adapter.
 - **Weak signal boost** (Settings → Video, off by default, phone and Quest): where the signal is too weak for a
   picture and the screen goes to black and white specks, a soft picture without colour is kept instead, and the
   usual picture comes back as the signal does. Best with Diversity on Combine at 20 MS/s, where it reads both

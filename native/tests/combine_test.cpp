@@ -14,8 +14,11 @@ using cf = std::complex<float>;
 
 namespace {
 constexpr int kSkew = 6, kN = 1 << 18, kBlock = 1024, kAmp = 300;
+// Where the carrier is in the stream: beside its middle, as the radio tunes at 40 MS/s (rules.h analog_centre). (At
+// the middle the adapter's DC is, which the weights' estimates leave out: antenna_weights.h.)
+constexpr double kShift = -6e6;
 
-// A wideband FM carrier (random video-like modulation, +-3 MHz at 40 MS/s), kSkew samples longer than kN.
+// A wideband FM carrier (random video-like modulation, +-3 MHz at 40 MS/s) at kShift, kSkew samples longer than kN.
 std::vector<cf> carrier() {
   std::mt19937 rng(1);
   std::normal_distribution<float> nd(0, 1);
@@ -23,7 +26,7 @@ std::vector<cf> carrier() {
   double ph = 0, f = 0;
   for (auto &v : s) {
     f += 0.05 * (nd(rng) * 3e6 - f);  // low-passed deviation
-    ph += 2 * M_PI * f / 40e6;
+    ph += 2 * M_PI * (f + kShift) / 40e6;
     v = cf(kAmp * std::cos(ph), kAmp * std::sin(ph));
   }
   return s;
@@ -88,7 +91,7 @@ double run(const Case &c, const std::vector<cf> &s, int chunk, double *alone_a, 
     for (int i = kSkew; i < kN; i++) bd[i] = b[i - kSkew];
     *alone_b = cnr_db(bd, ref);
   }
-  Combiner comb(kSkew, select);
+  Combiner comb(kSkew, select, 40e6, kShift);
   for (int i = 0; i < kN; i += chunk) comb.process(a.data() + i, b.data() + i, std::min(chunk, kN - i));
   if (switches) *switches = comb.switches();
   const double both = cnr_db(a, ref);
@@ -153,6 +156,26 @@ void weak_signal_uses_the_antenna_with_the_carrier() {
   check(part(a, 400 * kBank, n) > 0.6, "then on A alone: A's part of the stream", part(a, 400 * kBank, n), 0.6);
   check(part(b, 400 * kBank, n) < 0.3, "then on A alone: B's part of the stream", part(b, 400 * kBank, n), 0.3);
 }
+
+// Noise the two antennas share (an RTL8812BU's USB 3 link radiates into both paths): 0.9 of each one's here, at an
+// angle. A has the carrier at 0 dB and B none: B's noise is still A's in part, and that part is taken off A. (Weights
+// that take the two noises for unrelated leave B out, and the stream is A alone.)
+void shared_noise_is_taken_off(const std::vector<cf> &s) {
+  std::mt19937 rng(5);
+  std::normal_distribution<float> nd(0, kAmp / std::sqrt(2.f));
+  const float k = std::sqrt(0.9f), o = std::sqrt(0.1f);
+  const cf turn(std::cos(1.f), std::sin(1.f));
+  std::vector<cf> a(kN), b(kN), ref(s.begin(), s.begin() + kN);
+  for (int i = 0; i < kN; i++) {
+    const cf z(nd(rng), nd(rng));
+    a[i] = s[i] + k * z + o * cf(nd(rng), nd(rng)) + cf(2.4f, -1.f);
+    b[i] = turn * k * z + o * cf(nd(rng), nd(rng)) + cf(21, 14);
+  }
+  const double alone = cnr_db(a, ref);
+  Combiner comb(0, false, 40e6, kShift);
+  comb.process(a.data(), b.data(), kN);
+  check(cnr_db(a, ref) >= alone + 4, "noise 0.9 shared, carrier on A alone: dB over A", cnr_db(a, ref) - alone, 4);
+}
 }  // namespace
 
 int main() {
@@ -208,5 +231,6 @@ int main() {
   for (int i = 0; i < kN; i++) worst = std::max<double>(worst, std::abs(y1[i] - y2[i]));
   check(worst < 0.05, "select, chunks of 8192 against 777: largest difference", worst, 0.05);
   weak_signal_uses_the_antenna_with_the_carrier();
+  shared_noise_is_taken_off(s);
   return g_fail ? 1 : 0;
 }

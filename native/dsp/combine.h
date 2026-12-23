@@ -2,6 +2,15 @@
 // stream for FrontEnd::demod. Each antenna's DC out, B delayed to line up with A (no delay on the adapters
 // measured so far), then the two added in phase, each weighted by how clean it is (maximal-ratio combining).
 //
+// Combining, the weights are AntennaWeights' (antenna_weights.h, fpvDROID's d134c57): the pair with the most signal
+// for the noise that comes out with it. The noise is measured beside the carrier, each antenna's and the part the two
+// share: the adapter's USB 3 link radiates into both paths, and weights that take the two noises for unrelated add
+// that part up as they do the signal. They are made from two short stretches of each BLOCK, and move in a straight
+// line through the next one. (2026-12-23, PC replay, both antennas: lines that find their hsync on rec/home-20
+// 80.6 -> 90.7 %, rec/home-40 81.1 -> 91.2 %, rec/indoor-night 82.8 -> 93.4 %; none of 45 recordings fewer.)
+//
+// What follows is the estimate before that. It is still select's, and combining's where the stream has no room
+// beside the carrier to measure noise in (10 MS/s: AntennaWeights::measures()).
 // How clean: an FM carrier has a constant envelope, noise does not, so each antenna's signal and noise powers
 // follow from its own 2nd and 4th moments (s^2 = 2 M2^2 - M4). That needs no assumption about the two
 // antennas' gains or noise floors being alike (the chip's AGC sets them per path). The phase between them:
@@ -37,6 +46,7 @@
 #include <cstddef>
 #include <vector>
 
+#include "antenna_weights.h"
 #include "m2m4.h"
 
 namespace kp {
@@ -94,6 +104,9 @@ class Combiner {
   int _skew;
   std::vector<cf> _bw;  // antenna B: _skew samples of history, then the chunk in hand
   const bool _select;
+  AntennaWeights _aw;         // combining: the weights by the noise beside the carrier, the antennas' shared part known ...
+  const bool _shared;         // ... in use: not select, and the stream has room beside the carrier for that noise
+  AntennaWeights::Look _look; // ... and the block in hand's stretches for them
   int _sel = 0;
   unsigned long _switches = 0;
   int _fill = 0;        // samples of the current block done

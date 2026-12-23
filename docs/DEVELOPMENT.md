@@ -473,6 +473,21 @@ the noise, lines that find their hsync with an 8 MHz channel filter (the weak st
 spot at 40 MS/s, the chip beside the channel) 6.0 → 16.2 % and -6.9 → -2.3 dB. Strong takes decode as before. It
 costs the combiner a third more (PC: 30 → 41 ms a second of signal at 20 MS/s, 60 → 85 at 40).
 
+**Combine's weights know the noise the antennas share** (2026-12-23; `antenna_weights.h`, fpvDROID's `AntennaWeights`
+of its d134c57, taken as it is, and its two-signal `Fft::run`). An RTL8812BU's USB 3 link radiates into both receive
+paths, so part of the two antennas' noise is one and the same; weights that take the noises for unrelated add that
+part up as they do the signal. `AntennaWeights` measures the noise beside the carrier (each antenna's and the shared
+part) from two 64-sample stretches of each 1024-sample block, and gives the pair of weights with the most signal over
+it; `Combiner` moves to them through the next block. The estimate above stays for Best, and for combining where the
+stream has no room beside the carrier to measure noise in (10 MS/s). fpvDROID's measuring of the time offset between
+the paths is not taken: ours is fixed at none. PC replay, both antennas, Weak signal boost off, lines that find their
+hsync: `rec/home-20` 80.6 → 90.7 %, `rec/home-40` 81.1 → 91.2 %, `rec/indoor-night` 82.8 → 93.4 %, `rec/edge-gone`
+54.2 → 58.4 %; `rec/home-10` as before (84.0 %); none of the 45 two-antenna recordings has fewer. Frame-to-frame
+change over the weak stretch (a moving camera reads about 20 on a strong signal): `home-20` 83 → 51, `home-40`
+79 → 48. With the boost on the takes read as before (it reads the antennas itself at 20 MS/s), and it is in a sixth to a
+quarter less often. PC, the combiner's time a second of signal: 39 ms as before at 20 MS/s, 85 → 71 at 40. ctest `combine` has a case with 0.9 of the noise shared (7 dB over antenna A alone). Not
+timed on a phone or a Quest, not run live.
+
 Diversity **Best** (`kp_live --antennas best`, `kp_replay --select`; debug: `--es diversity best|combine`, and
 `--ei antennas 1` for antenna A alone, which the settings no longer offer) receives on one antenna at a time,
 for about one antenna's CPU: the cleaner one (the combiner's select mode: its sums over an eighth of the
@@ -484,10 +499,14 @@ over the better antenna (348 against 315 and 413); picture noise on the still ta
 2.0 to 2.3 dB cleaner than the better antenna, best 0.1 to 0.5 dB. Not measured on a phone or a Quest.
 
 While watching with both, the app's label ends with `A x B y dB` (status `ant_snr_db`): each antenna's carrier
-over its noise as the combiner measures it, mean power over mean power for the last second. It is for telling
-the antennas apart and seeing a fade, not a CNR to quote: a clean signal on the bench reads 12-14 dB (the
-video's fast edges are not constant in amplitude after the receiver's filter and count as noise), the moving
-take 6-10 dB (A) and 8-12 dB (B), the still take with noise added to 8 dB CNR 4-6 dB.
+over its noise as the combiner measures it, mean power over mean power for the last second. Combining at 20 and
+40 MS/s it is `AntennaWeights`' reading (the carrier's band over the noise beside it, as powers over the whole
+stream): `rec/ab-still`, a clean signal, reads 25 to 31 dB, a weak one what it read before to within 1 to 5 dB. Best, and
+combining at 10 MS/s, have the reading before, which is for telling the antennas apart and seeing a fade, not a CNR
+to quote: a clean signal on the bench reads 12-14 dB (the video's fast edges are not constant in amplitude after
+the receiver's filter and count as noise), the moving take 6-10 dB (A) and 8-12 dB (B), the still take with noise
+added to 8 dB CNR 4-6 dB. (The apps' 15 dB line for a weak signal, `WEAK_DB_ANALOG`, was a first guess against the
+reading before and is not looked at again.)
 
 ```sh
 build/desktop/kp_live --watch 5769 --antennas 2 --record 5 rec/take   # rec/take.cs16 + take-b.cs16 + take.json
