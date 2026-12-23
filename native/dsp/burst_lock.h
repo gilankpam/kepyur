@@ -51,6 +51,12 @@ struct Calm {
   int cells = 0;    // along the line: the mean over so many cells either side (a cell: a few pixels)
 };
 
+// How noisy a line's colour path is, and how far that is filtered away (PictureOpts::noise_filter, noise_filter.h).
+struct LineNoise {
+  float filter = 0;  // 0: not at all (the line is drawn as it comes), 1: whole
+  float power = 0;   // a sample, mean square, MHz^2 (as Burst::noise, over the last lines)
+};
+
 // What the burst lock makes of a line: whether it is in colour, and the reference its colour is drawn against. Both
 // ways of drawing a line take it (LineDrawer::draw, LineSeparator::refer).
 struct LineColour {
@@ -59,6 +65,7 @@ struct LineColour {
   double phase = 0;         // the reference phase after its burst, rad ...
   float size = 0;           // ... and the burst amplitude its colour is drawn against, MHz
   Calm calm;                // how calm that is drawn (share 0: as it comes)
+  LineNoise noise;          // how noisy, and how far that is filtered away (filter 0: not at all)
 };
 
 class BurstLock {
@@ -93,6 +100,7 @@ public:
   double phase() const { return _phase; }            // the reference phase after the last burst (rad) ...
   float size() const { return _size; }               // ... and the burst amplitude the colour is drawn against
   Calm calm() const;                                 // ... and how calm it is drawn
+  LineNoise noise() const;                           // ... and how noisy it is (PictureOpts::noise_filter)
   float err() const { return _err; }                 // the bursts' mean |phase error| against the reference (rad)
 
 private:
@@ -128,6 +136,10 @@ private:
       if (lines >= kMin) clean = power >= (clean ? kBurstOff : kBurstOn) * noise;
     }
   };
+  // The noise filter goes by the colour's own noise, which the sync does not show: an FM signal's noise grows with the
+  // frequency, and the colour sits at the top of the band. Not at all with the noise under kNoiseLo of the bursts'
+  // size, whole from kNoiseHi. (fpvDROID's lines, a03c0bb: a close signal reads 0.053 there, a sync snr of 140 0.075.)
+  static constexpr float kNoiseLo = 0.055f, kNoiseHi = 0.067f;
   static constexpr Calm kMeanCalm{0.1f, 3};  // Way::mean's colour is drawn this calm
   // A moderately noisy signal's colour, line by line still (Way::each), is drawn calm too (NTSC), the more the
   // noisier the sync: not at all at a sync snr of kEachHi and over, at the most (kEachCalm) at kEachLo and under.

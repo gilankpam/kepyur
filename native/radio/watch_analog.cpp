@@ -1,10 +1,13 @@
-// The analog half of the radio: its watch (demod on the DSP thread, the video decoder on a thread of its own)
+// The analog half of the radio: its watch (the antennas combined on the DSP thread; demod and the video decoder
+// each on a thread of its own)
 // and its scan step (a spectrum of 40 MHz, a sync check on every hump).
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <tuple>
 
+#include "dc_restore.h"
+#include "half.h"
 #include "log.h"
 #include "radio.h"
 #include "receiver.h"
@@ -18,6 +21,25 @@ constexpr double kCapture = 0.09;    // s of IQ per scan step (60 ms acquisition
 constexpr double kPsdSpan = 0.012;   // s of it for the spectrum
 constexpr int64_t kSnrEveryMs = 500;  // live SNR while watching (~2 % of a core at 20 MS/s)
 constexpr double kSnrSpan = 8e6;      // +- span the BW20 RX filter passes flat (-0.3 dB at 9.25 MHz, -3 at 10.25)
+
+#if defined(__aarch64__)
+// fpvDROID's (its native/radio/bank_paths.h, e1a1f16): n of a bank's words (a multiple of 8) as both antennas' samples,
+// the ADC's integers: A's I and Q into x[0] and x[1], B's into x[2] and x[3]. Eight words at a time: taken apart into
+// their four 16-bit parts, an antenna's 12 bits of I or of Q lie in one of those or across two, and go to the top of
+// an integer, then down with the sign.
+void unpack_both(const uint8_t *p, size_t n, int16_t *const x[4]) {
+  for (size_t i = 0; i < n; i += 8) {
+    const uint16x8x4_t w = vld4q_u16(reinterpret_cast<const uint16_t *>(p + 8 * i));
+    const auto put = [i](int16_t *to, uint16x8_t top) {
+      vst1q_s16(to + i, vshrq_n_s16(vreinterpretq_s16_u16(top), 4));
+    };
+    put(x[0], vshlq_n_u16(w.val[0], 4));                             // [11:0]
+    put(x[1], vsliq_n_u16(vshrq_n_u16(w.val[0], 8), w.val[1], 8));   // [23:12]
+    put(x[2], vsliq_n_u16(vshrq_n_u16(w.val[1], 4), w.val[2], 12));  // [35:24]
+    put(x[3], w.val[2]);                                             // [47:36]
+  }
+}
+#endif
 }  // namespace
 
 void Radio::reset_analog() {
@@ -185,11 +207,20 @@ void Radio::watch_analog(Bank &b) {
   // yet beside it)
   if (std::fabs(b.centre_hz + b.shift_hz - req) > 1e3 || b.fs != wsdr::Receiver::rate_of(req_rate)) return;
   if (req_centre > 0 && b.centre_hz != req_centre) return;
-  if (!_fe || b.fs != _fe_fs || b.shift_hz != _fe_shift) {
-    _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, [this](const Frame &f) { on_frame(f); }, DecoderOpts{},
-                                     PictureOpts{.strips = _strips.load() && !_stabilize.load()});
+  const bool ridge = _ridge.load();
+  if (!_fe || b.fs != _fe_fs || b.shift_hz != _fe_shift || ridge != _fe_ridge) {
+    DecoderOpts opts;
+    // Weak signal boost: at 20 and 40 MS/s the carrier followed (dsp/carrier_track.h: the colour stays), and the
+    // ridge under where that has a picture (FrontEnd::hand_over); at 10 the ridge alone, which holds more of a
+    // picture there (the follower's filters are made for a 20 MS/s stream's signal)
+    opts.ridge = ridge;
+    opts.follow_carrier = ridge && b.fs >= 20e6;
+    _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, [this](const Frame &f) { on_frame(f); }, opts,
+                                     PictureOpts{.strips = _strips.load() && !_stabilize.load(), .hold_torn = ridge,
+                                                 .noise_filter = ridge});
     _fe_fs = b.fs;
     _fe_shift = b.shift_hz;
+    _fe_ridge = ridge;
     _repair.new_stream();
     bool two, asked, best;
     {
@@ -211,11 +242,30 @@ void Radio::watch_analog(Bank &b) {
     if (watch_fault(req)) return;
   }
   _gen_seen = b.gen;
-  unpack(b, _iq, _combiner ? &_iq_b : nullptr);
+  const size_t rec_ns = record_begin(b, b.data.size() / 8, _combiner != nullptr);
+  // From the bank's words to the demod thread in 16-bit floats (fpvDROID's: half the bytes, eight samples to a
+  // register), where nothing else wants the samples as 32-bit ones: the antennas combined at 40 MS/s with the chip
+  // tuned so far beside the carrier that the blind spot repair is off and the gain's pick held (watch_gain_analog),
+  // no recording, the SNR's reading not due (measure_snr).
+  bool half = false;
+#if defined(__aarch64__)
+  half = _combiner && _fe->takes_halves() && b.fs >= 40e6 && std::fabs(b.shift_hz) >= DcRestore::kNearHz && !rec_ns &&
+         !_snr_psd && now_ms() - _snr_t_ms < kSnrEveryMs && _combiner->halves(b.data.size() / 8);
+  static_assert(DcRestore::kNearHz >= 4.5e6);  // (held from there: watch_gain_analog)
+  if (half) {
+    const size_t ns = b.data.size() / 8;
+    for (auto &v : _x16) v.resize(ns);
+    int16_t *const x[4] = {_x16[0].data(), _x16[1].data(), _x16[2].data(), _x16[3].data()};
+    unpack_both(b.data.data(), ns, x);
+    _half.resize(2 * ns + 16);  // (and room for a register's read past the end)
+    _combiner->process(x, ns, _half.data(), _half.data() + ns);
+  }
+#endif
+  if (!half) unpack(b, _iq, _combiner ? &_iq_b : nullptr);
   watch_gain_analog(b);
   // Debug recording: the watched IQ as int16 (LA value << 4, as wsdr_probe writes .cs16), whole banks, each
   // antenna as it came (B not delayed: kp_replay --b lines it up itself).
-  if (const size_t ns = record_begin(b, _iq.size(), _combiner != nullptr)) {
+  if (const size_t ns = rec_ns) {
     std::vector<int16_t> buf(2 * ns);
     const auto write = [&](const std::vector<cf> &iq, FILE *f) {
       for (size_t i = 0; i < ns; i++) {
@@ -239,33 +289,88 @@ void Radio::watch_analog(Bank &b) {
     if (b.gain_db >= 0 && std::fabs(b.gain_db - gain) >= 1) gain = std::round(b.gain_db);
     _repair.bank({b.fs, b.shift_hz, gain}, now_ms(), _iq, _combiner ? &_iq_b : nullptr);
   }
-  if (_combiner) {
+  if (_combiner && !half) {
     _combiner->process(_iq.data(), _iq_b.data(), _iq.size());
     if (_ant_active >= 0) _ant_active = _combiner->selected();
   }
-  measure_snr(_iq, b.fs);
-  std::vector<float> d;
+  if (!half) measure_snr(_iq, b.fs);
   {
-    std::lock_guard<std::mutex> l(_dqm);
-    if (!_dpool.empty()) {
-      d = std::move(_dpool.back());
-      _dpool.pop_back();
+    std::lock_guard<std::mutex> l(_mqm);
+    if (_mq.size() >= 128) {  // ~26 ms behind: drop the oldest (the decoder re-phases)
+      if (_mq.front().n) _hpool.push_back(std::move(_mq.front().half));
+      else _mpool.push_back(std::move(_mq.front().iq));
+      _mq.pop_front();
+      _mdropped++;
+    }
+    const float waited = std::chrono::duration<float, std::milli>(t_in - b.t).count();
+    if (half) {
+      _mq.push_back(MBlock{_fe, {}, std::move(_half), b.data.size() / 8, waited, t_in});
+      _half.clear();  // (moved from) ... and an earlier bank's room for the next
+      if (!_hpool.empty()) _half = std::move(_hpool.back()), _hpool.pop_back();
+    } else {
+      _mq.push_back(MBlock{_fe, std::move(_iq), {}, 0, waited, t_in});
+      _iq.clear();
+      if (!_mpool.empty()) _iq = std::move(_mpool.back()), _mpool.pop_back();
     }
   }
-  _fe->demod(_iq.data(), _iq.size(), d);
-  {
-    std::lock_guard<std::mutex> l(_dqm);
-    if (_dq.size() >= 128) {  // ~26 ms behind: drop the oldest (the decoder re-phases)
-      _dpool.push_back(std::move(_dq.front().d));
-      _dq.pop_front();
-      _ddropped++;
+  _mqcv.notify_one();
+  place_narrow(req);
+}
+
+void Radio::demod_analog_loop() {
+  boost_thread("demod");
+  double busy = 0, cpu_t0 = thread_cpu_s();
+  int64_t t0 = now_ms();
+  while (!_stop) {
+    MBlock blk;
+    {
+      std::unique_lock<std::mutex> l(_mqm);
+      _mqcv.wait_for(l, std::chrono::milliseconds(200), [&] { return !_mq.empty() || _stop; });
+      if (_mq.empty()) continue;
+      blk = std::move(_mq.front());
+      _mq.pop_front();
+    }
+    const auto ta = Clock::now();
+    std::vector<float> d;
+    std::vector<uint8_t> noisy;  // the carrier follower's marks of d (FrontEnd::demod; empty: none)
+    {
+      std::lock_guard<std::mutex> l(_dqm);
+      if (!_dpool.empty()) {
+        d = std::move(_dpool.back());
+        _dpool.pop_back();
+      }
+    }
+    if (blk.n) blk.fe->demod_halves(blk.half.data(), blk.half.data() + blk.n, blk.n, d, &noisy);
+    else blk.fe->demod(blk.iq.data(), blk.iq.size(), d, &noisy);
+    {
+      std::lock_guard<std::mutex> l(_mqm);
+      if (blk.n && _hpool.size() < 256) _hpool.push_back(std::move(blk.half));
+      else if (!blk.n && _mpool.size() < 256) _mpool.push_back(std::move(blk.iq));
     }
     const auto t_done = Clock::now();
-    _dq.push_back(DBlock{_fe, std::move(d), std::chrono::duration<float, std::milli>(t_in - b.t).count(),
-                         std::chrono::duration<float, std::milli>(t_done - t_in).count(), t_done});
+    {
+      std::lock_guard<std::mutex> l(_dqm);
+      if (_dq.size() >= 128) {  // ~26 ms behind: drop the oldest (the decoder re-phases)
+        _dpool.push_back(std::move(_dq.front().d));
+        _dq.pop_front();
+        _ddropped++;
+      }
+      _dq.push_back(DBlock{std::move(blk.fe), std::move(d), blk.usb_q_ms,
+                           std::chrono::duration<float, std::milli>(t_done - blk.t_in).count(), t_done,
+                           std::move(noisy)});
+    }
+    _dqcv.notify_one();
+    busy += std::chrono::duration<double>(t_done - ta).count();
+    if (const int64_t t = now_ms(); t - t0 >= 1000) {
+      const double cpu = thread_cpu_s();
+      std::lock_guard<std::mutex> l(_m);
+      _mload = busy / ((t - t0) / 1000.0);
+      _mcpu = (cpu - cpu_t0) / ((t - t0) / 1000.0);
+      cpu_t0 = cpu;
+      busy = 0;
+      t0 = t;
+    }
   }
-  _dqcv.notify_one();
-  place_narrow(req);
 }
 
 // A 10 MS/s watch: the chip's 10 MHz channel (flat to +-4.4 MHz, on the 5 MHz grid) placed again where the video
@@ -342,8 +447,9 @@ void Radio::decode_analog_loop() {
     _lat_blk[0] = blk.usb_q_ms, _lat_blk[1] = blk.demod_ms;
     _lat_blk[2] = std::chrono::duration<float, std::milli>(ta - blk.t_done).count();
     _lat_t = ta;
-    cur->set_picture({.strips = _strips.load() && !_stabilize.load()});
-    cur->decode(blk.d);
+    const bool boost = _ridge.load();  // (Weak signal boost: with it, Hold torn lines and the noise filter)
+    cur->set_picture({.strips = _strips.load() && !_stabilize.load(), .hold_torn = boost, .noise_filter = boost});
+    cur->decode(blk.d, 0, blk.noisy.empty() ? nullptr : blk.noisy.data());
     busy += std::chrono::duration<double>(Clock::now() - ta).count();
     if (const int64_t now = now_ms(); now - graded_ms >= 100) {  // the sync's noise, 10 times a second (0: not known)
       graded_ms = now;
@@ -481,21 +587,22 @@ void Radio::tick_analog() {
 }
 
 void Radio::log_status_analog() {
-  KP_LOGI("status: watch %.1f MHz, antennas %d (a %.0f b %.0f dB), cpu demod %.0f%% decode %.0f%%, dropped usb "
-          "%llu decode %llu, restarts %llu, dropped banks %llu, "
+  KP_LOGI("status: watch %.1f MHz, antennas %d (a %.0f b %.0f dB), cpu dsp %.0f%% demod %.0f%% decode %.0f%%, dropped usb "
+          "%llu demod %llu decode %llu, restarts %llu, dropped banks %llu, "
           "reopens %llu, gain retries %u, %s %s%s lock %.2f fps %.0f, acq %llu lost %llu rephase %llu, holds %llu, fields "
-          "coasted %llu, sync snr %.0f, filter %.0f MHz at %+.2f (levels %.0f spectrum %.0f, %llu changes), cpu time: demod %.0f%% "
-          "decode %.0f%%, usb gaps 2/5/8 ms: %llu/%llu/%llu, latency usb queue %.1f demod %.1f decode queue %.1f "
+          "coasted %llu, sync snr %.0f, filter %.0f MHz at %+.2f (levels %.0f spectrum %.0f, %llu changes), cpu time: dsp %.0f%% "
+          "demod %.0f%% decode %.0f%%, usb gaps 2/5/8 ms: %llu/%llu/%llu, latency usb queue %.1f demod %.1f decode queue %.1f "
           "decode %.1f field %.1f display %.1f screen %.1f = %.1f ms", _watch_hz / 1e6, _ants.load(), _ant_snr[0],
-          _ant_snr[1], _load * 100, _dload * 100,
-          (unsigned long long)_dropped.load(), (unsigned long long)_ddropped.load(),
+          _ant_snr[1], _load * 100, _mload * 100, _dload * 100,
+          (unsigned long long)_dropped.load(), (unsigned long long)_mdropped.load(),
+          (unsigned long long)_ddropped.load(),
           (unsigned long long)(_rx ? _rx->status().restarts : 0), (unsigned long long)(_rx ? _rx->status().drops : 0),
-          (unsigned long long)_reopens.load(), _rx ? _rx->status().gain_retries : 0u, _vstats.std_name, _vstats.colour ? "colour" : "grey", _vstats.holding ? " held" : "", _vstats.lock_recent, _fps,
+          (unsigned long long)_reopens.load(), _rx ? _rx->status().gain_retries : 0u, _vstats.std_name, _vstats.colour ? "colour" : "grey", _vstats.holding ? " held" : _vstats.ridge ? " ridge" : "", _vstats.lock_recent, _fps,
           (unsigned long long)_vstats.acquisitions, (unsigned long long)_vstats.losses,
           (unsigned long long)_vstats.rephases, (unsigned long long)_vstats.holds,
           (unsigned long long)_vstats.fields_coasted, _vstats.sync_snr, _vstats.filter_mhz,
           _vstats.filter_centre, _vstats.filter_levels, _vstats.filter_spectrum,
-          (unsigned long long)_vstats.filter_changes, _cpu * 100, _dcpu * 100,
+          (unsigned long long)_vstats.filter_changes, _cpu * 100, _mcpu * 100, _dcpu * 100,
           (unsigned long long)_usb_gaps[0].load(), (unsigned long long)_usb_gaps[1].load(),
           (unsigned long long)_usb_gaps[2].load(), _lat[0], _lat[1], _lat[2], _lat[3], _lat[4],
           _display_ms.load(), _screen_ms.load(), now_analog().latency_ms);
@@ -510,7 +617,7 @@ Radio::WatchNow Radio::now_analog() {
   w.locked = locked(_vstats);
   w.fps = _fps;
   w.bars = w.locked ? snr_bars(_snr_db) : 0;
-  w.load = std::max(_load, _dload);
+  w.load = std::max({_load, _mload, _dload});
   w.latency_ms = _lat[4] > 0 ? _lat[0] + _lat[1] + _lat[2] + _lat[3] + _lat[4] + _display_ms + _screen_ms : 0;
   w.poor = w.locked && _picture_poor;
   return w;
@@ -518,7 +625,7 @@ Radio::WatchNow Radio::now_analog() {
 
 void Radio::status_analog(std::ostream &o) {
   const bool watching = _mode == Mode::Watch;
-  o << ",\"decode_load\":" << _dload;
+  o << ",\"demod_load\":" << _mload << ",\"decode_load\":" << _dload;
   if (watching && _ants == 2) o << ",\"ant_snr_db\":[" << _ant_snr[0] << "," << _ant_snr[1] << "]";
   if (watching && _snr_db >= 0) o << ",\"snr_db\":" << _snr_db;
   if (watching && _lat[4] > 0) {

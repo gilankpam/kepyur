@@ -49,6 +49,7 @@
 #include <vector>
 
 #include "carrier_span.h"
+#include "even_fir.h"
 #include "sync_noise.h"
 
 namespace kp {
@@ -62,7 +63,8 @@ public:
   // it came (before any halfband); shift_hz: how far the stream's own 0 Hz, where the adapter's DC is, lies under the
   // carrier (FrontEnd's shift). always_in: in whatever the sync's noise, as soon as there are levels to put it by
   // (DecoderOpts::channel_filter_in: for the bench)
-  ChannelFilter(double fs, double fs_in, double shift_hz, bool always_in = false);
+  // half: the filter counts in 16-bit floats (half.h; only on a core that has them, DecoderOpts::half_floats)
+  ChannelFilter(double fs, double fs_in, double shift_hz, bool always_in = false, bool half = false);
 
   // A filter: how wide (MHz; 0: out), and its middle, MHz above the carrier.
   struct Shape {
@@ -92,6 +94,7 @@ public:
   // The filter's middle, MHz above the carrier (0 with the filter out). The mixer brings it to 0, a low-pass does
   // the rest, and the discriminator's output gets it added back, so that the decoder's levels are where they were.
   float centre() const { return _centre; }
+  const float *taps() const { return _fir.taps(); }  // the filter's, as run() has them (demod()'s side)
   struct Stream {
     const float *r, *q;
   };
@@ -103,6 +106,15 @@ public:
   // A chunk of the mixed samples as run() is about to get them (n of I at r, of Q at q, after the room in front), for
   // the spectrum (CarrierSpan::look).
   void look(const float *r, const float *q, int n) { _carrier.look(r, q, n, _centre); }
+  // run() and look() of 16-bit floats (half.h; arm64 only), in and out, as fpvDROID has them: the room in front is
+  // the stream's last kHistory samples. What comes out has a place in front that may be written. r and q have room
+  // for kRun16Over more values after the chunk's, which run16() reads (its outputs past n are not used).
+  struct Stream16 {
+    uint16_t *r, *q;
+  };
+  Stream16 run16(uint16_t *r, uint16_t *q, int n);
+  static constexpr int kRun16Over = EvenFir::kOver;
+  void look16(const uint16_t *r, const uint16_t *q, int n) { _carrier.look16(r, q, n, _centre); }
 
   // ---- any thread ----
   // Where the carrier goes, as the spectrum of the last tenth of a second or so shows it (CarrierSpan::span).
@@ -139,7 +151,6 @@ private:
   // (the deepest measured: 2.3 MHz)
   static constexpr float kTipDepths = 1.75f, kDeepestMhz = 2.6f;
 
-  void fir(const float *s, int n, std::vector<float> &out) const;
   bool steer_acquiring(const Sync &s, double seconds, Shape &want);  // steer() while acquiring
   void out(Shape &want);                                              // steer(): the filter out
   float tip_reach(float sign) const;  // steer(): from the filter's middle out to the tip where the spectrum has it
@@ -167,9 +178,11 @@ private:
   // retune(), run(): the filter in use, its taps, the stream's last kHistory samples (I and Q), and a chunk
   // through the filter
   float _width = 0, _centre = 0;
-  float _h[kTaps] = {};
+  EvenFir _fir;  // (fpvDROID's: in 32-bit floats, or 16-bit ones)
   std::vector<float> _hist_r, _hist_q;
   std::vector<float> _fr, _fq;
+  std::vector<uint16_t> _fr16, _fq16;  // ... and run16()'s
+  std::vector<uint16_t> _hist_r16 = std::vector<uint16_t>(kHistory), _hist_q16 = std::vector<uint16_t>(kHistory);
   // look(): where the carrier goes, by the spectrum of the stream as the filter's mixer has it
   CarrierSpan _carrier;
 };

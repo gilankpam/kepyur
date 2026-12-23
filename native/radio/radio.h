@@ -89,6 +89,13 @@ public:
   // (dsp/stabilize.h), from the next field on. It needs whole fields: no strips while it is on, so the latency's
   // `field` stage is a whole field's again, and `decode` grows by the stabilizer's time.
   void set_stabilize(bool on) { _stabilize = on; }
+  // Weak signal boost. At 20 and 40 MS/s fpvDROID's three: the carrier followed ahead of the discriminator while
+  // the channel filter is in (dsp/carrier_track.h), lines torn by interference held from the picture before
+  // (dsp/torn_lines.h), and the noise filter (dsp/noise_filter.h); and under where the follower has a picture the
+  // ridge demodulator's (dsp/ridge.h: without colour or fine detail, where there was snow; FrontEnd::hand_over). At
+  // 10 MS/s the ridge in place of the discriminator while the signal is too weak for one, with the last two. The
+  // decoder starts again when this changes.
+  void set_ridge(bool on) { _ridge = on; }
   // Analog: the adapter's DC filter undone on the watched stream (Blind spot repair: blind_spot_repair.h), on by
   // default. Debug: off to see the picture without it. Takes effect with the next samples.
   void set_blind_spot_repair(bool on) { _repair.set_wanted(on); }
@@ -109,7 +116,7 @@ public:
   // Status "latency", ms, the mean over the last second's frames: how old the picture is when it is handed to
   // the screen, as a sum of stages:
   //   usb_q    the bank that completed the field waiting for the DSP thread      (measured)
-  //   demod    that bank through unpack, combine and demod                       (measured)
+  //   demod    that bank through unpack, combine, its wait for the demod thread and demod (measured)
   //   decode_q its samples waiting for the decode thread                         (measured)
   //   decode   from there to the frame going to the FrameSink                    (measured)
   //   field    the picture's mean age when its field is complete: the field's last line is new, its first
@@ -228,6 +235,7 @@ private:
   std::atomic<bool> _stop{false};
   std::atomic<bool> _strips{false};   // set_strips
   std::atomic<bool> _stabilize{false};  // set_stabilize
+  std::atomic<bool> _ridge{false};      // set_ridge
   Stabilizer _steady;                 // decode thread
   bool _steady_on = false;            // ... its last field was steadied
   std::atomic<bool> _picture_poor{false};  // the watch's PictureGrade, as its decode thread last set it
@@ -293,12 +301,38 @@ private:
   bool _placed_spectrum = false, _placed_lock = false;
   int64_t _place_t_ms = 0;
   float _ant_snr[2] = {};    // each antenna's carrier over noise as the combiner sees it, dB
-  // decode thread: watch mode runs demod on the DSP thread and the video decoder here (two cores)
+  // Three threads for a watch, as fpvDROID has them (its analog_watch.h): the DSP thread makes one stream of the
+  // antennas, the demod thread takes that through the front end (FrontEnd::demod), the decode thread makes the
+  // pictures. One core does not do any two of them on every signal: MEASURED on a Quest 3S at 1.65 GHz, 40 MS/s, a
+  // weak signal with Weak signal boost on, combining 310 ms a second of signal and demodulating 832.
+  struct MBlock {
+    std::shared_ptr<FrontEnd> fe;
+    std::vector<cf> iq;            // a bank of the stream, the antennas combined
+    // ... or (n > 0) its n samples in 16-bit floats, every I and then every Q (FrontEnd::demod_halves)
+    std::vector<uint16_t> half;
+    size_t n = 0;
+    float usb_q_ms;                // its wait for the DSP thread
+    Clock::time_point t_in;        // when the DSP thread took it
+  };
+  void demod_analog_loop();
+  std::thread _demod;
+  std::mutex _mqm;
+  std::condition_variable _mqcv;
+  std::deque<MBlock> _mq;
+  std::vector<std::vector<cf>> _mpool;
+  std::vector<std::vector<uint16_t>> _hpool;  // (MBlock::half's)
+  // the bank in hand where it is combined in 16-bit floats (watch_analog): each antenna's I and Q as the ADC's
+  // integers, and the stream
+  std::vector<int16_t> _x16[4];
+  std::vector<uint16_t> _half;
+  std::atomic<uint64_t> _mdropped{0};  // demod queue drops
+  double _mload = 0, _mcpu = 0;        // under _m
   struct DBlock {
     std::shared_ptr<FrontEnd> fe;
     std::vector<float> d;
-    float usb_q_ms, demod_ms;      // its bank's wait for the DSP thread, its time there
-    Clock::time_point t_done;      // when the DSP thread queued it
+    float usb_q_ms, demod_ms;      // its bank's wait for the DSP thread; from there to the end of its demod
+    Clock::time_point t_done;      // when the demod thread queued it
+    std::vector<uint8_t> noisy = {};  // the carrier follower's marks of d (FrontEnd::decode; empty: none)
   };
   // latency (see note_display): the block being decoded (decode thread), sums over this second's frames
   // (decode thread), the last second's means (under _m): usb_q, demod, decode_q, decode, field
@@ -322,6 +356,7 @@ private:
   int64_t _snr_t_ms = 0;
   float _snr_db = -1;  // < 0: none yet (under _m)
   double _fe_fs = 0, _fe_shift = 0;
+  bool _fe_ridge = false;               // ... and was made with the ridge demodulator
   std::vector<cf> _iq, _iq_b;           // the bank in hand; antenna B's (two antennas)
   std::unique_ptr<Combiner> _combiner;  // two antennas: built with the decoder
   // scan

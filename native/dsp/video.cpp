@@ -21,9 +21,14 @@
 #include "line_separator.h"
 #include "log.h"
 #include "picture_filters.h"
+#include "carrier_track.h"
+#include "half.h"
+#include "half_demod.h"
+#include "ridge.h"
 #include "rings.h"
 #include "sync_levels.h"
 #include "sync_noise.h"
+#include "torn_lines.h"
 #include "vert_sync.h"
 
 namespace kp {
@@ -42,9 +47,9 @@ public:
   // picture: the switches, which whoever owns the decoder may change at any time (FrontEnd::set_picture)
   Decoder(double fs, FrameSink sink, const DecoderOpts &o, const std::atomic<PictureOpts> &picture)
       : fs(fs), sink(std::move(sink)), o(o), picture(picture), levels(fs, o.follow_levels), filter_colour(fs),
-        drawer(o.width, fs, filter_colour), sep(fs, o.width, filter_colour),
+        drawer(o.width, fs, filter_colour), sep(LineSeparator::make(fs, o.width, filter_colour, o.half_floats && half::cpu_has_fp16())),
         comb(picture.load(std::memory_order_relaxed).comb), burst(o.hold), filt(fs, o.colour),
-        flip(fs), hold(fs, o.coast ? o.coast_s : 0) {
+        flip(fs), torn(fs), spare_row(static_cast<size_t>(o.width)), hold(fs, o.coast ? o.coast_s : 0) {
     acq.resize(static_cast<size_t>(fs * kAcqS));
     set_std(o.std_force == 2 ? kPal : kNtsc);
     refresh_switches();
@@ -73,6 +78,8 @@ public:
     s.burst_err = burst.err();
     s.holding = hold.holding();
     s.holds = hold.holds();
+    s.rows_torn = torn.rows_torn();
+    s.rows_held = torn.rows_held();
     s.sync_snr = sync_snr();
     s.depth_ref = depth_ref;
     if (!acquiring && line_start >= 0) {
@@ -84,6 +91,10 @@ public:
   }
 
   // The sync as the front end's channel filter steers by it (channel_filter.h).
+  // For the ridge demodulator: the line's length in samples (0: none yet) and the whole lines in a field.
+  double line_samples() const { return T; }
+  double period() const { return acquiring ? 0 : T; }  // the line period the grid runs at (0: there is no grid)
+  int field_lines() const { return std_->field_lines; }
   ChannelFilter::Sync sync() const {
     return {acquiring, sync_snr(), levels.tip, levels.blank, depth_ref, levels.sign, acq_missed, acq_mean};
   }
@@ -103,13 +114,16 @@ public:
   // (fpvDROID ran the luma and colour paths behind the tracking instead, in runs between its events, and the sync
   // path's filter in a loop of its own; kepyur: one pass ahead of it, as its decoder had before.)
   // t_end: when the block's last sample was taken (steady clock, s; 0: not known), for the frames' LineTimes.
-  void push_block(const float *d, size_t cnt, double t_end) {
+  // marks: of every TornLines::kMark of the block, whether they are noise more than signal (null: not known).
+  void push_block(const float *d, size_t cnt, double t_end, const uint8_t *marks = nullptr) {
+    const float *const d0 = d;
     blk_end = n + cnt;
     blk_t = t_end;
     float mb[kPiece], lp[kPiece + 2];  // the sync path after its median and before it, the last two in front
     while (cnt > 0) {
       const size_t pn = std::min(cnt, kPiece);
       lp[0] = med_b, lp[1] = med_a;
+      if (pic.hold_torn) torn.keep(n, d0, marks, static_cast<size_t>(d - d0), pn);
       filt.run(R, d, pn, lp + 2, comb);
       // (the middle one of three, by value: through std::min and max on the array itself the compilers made
       // branches of it, taken by the noise, and it cost more than the filters)
@@ -158,7 +172,7 @@ private:
   // With the comb filter (PictureOpts::comb): the whole-line separator (line_separator.h), in place of the notch
   // chain and LineDrawer, off the discriminator's output as it is. It draws each line once the lines it is combed
   // with are in: one line late (NTSC, with the lines above and below it) or two (PAL, with the lines two away).
-  LineSeparator sep;
+  std::unique_ptr<LineSeparator> sep;
   const bool comb;            // the lines go through it (PictureOpts::comb as the decoder was made)
   uint64_t stream_epoch = 0;  // bumped where the sample stream may have jumped: lines across it don't comb
   BurstLock burst;  // fpvDROID: colour. The reference the lines' bursts give (PAL: and each line's V switch)
@@ -185,6 +199,10 @@ private:
   float acq_mean = 0;       // where the signal lies, for the channel filter (channel_filter.h)
   UpsideDown flip;  // fpvDROID: while the lock is poor, is the signal plainly the other way up? (acquire.h)
   std::vector<uint8_t> fieldA, fieldB, frame;
+  // Hold torn lines (PictureOpts::hold_torn): which lines are torn and which rows are held for it (torn_lines.h),
+  // and the row a held one is drawn into in place of its own (row_to_draw)
+  TornLines torn;
+  std::vector<uint32_t> spare_row;
   Deinterlacer deint;
   bool haveA = false, haveB = false;
   int cur_field = -1;
@@ -351,9 +369,10 @@ private:
     fieldB = fieldA;
     frame.assign(static_cast<size_t>(o.width) * s.window.frame_lines() * 4, 0);
     row_t.assign(s.window.lines, 0);
+    torn.set_std(s);
     part_y = 0;
     filt.set_std(s);
-    sep.set_std(s);
+    sep->set_std(s);
     stream_epoch++;
     drawer.set_std(s);
     burst.set_std(&s == &kPal);
@@ -362,7 +381,11 @@ private:
 
   // The picture switches as they now stand, for the line that begins. (But the comb filter: the rings hold another
   // kind of sample with it, and are filled ahead of the lines.)
-  void refresh_switches() { pic = picture.load(std::memory_order_relaxed); }
+  void refresh_switches() {
+    const bool held_before = pic.hold_torn;
+    pic = picture.load(std::memory_order_relaxed);
+    if (pic.hold_torn != held_before) torn.forget();  // (what it kept until now is not the picture's that comes)
+  }
 
   void count_line(bool locked) {
     lines++;
@@ -513,6 +536,7 @@ private:
     l.own = own;
     const bool picture = in_picture(l.k);
     if (picture && locked && !own && !hold.holding()) levels.measure(R, ls);
+    if (picture && pic.hold_torn) torn.line(l.k, ls, T, levels.sign, {levels.tip, levels.blank});
     if (comb) comb_line(l, picture, locked);
     else if (picture) notch_line(l, locked);
   }
@@ -521,7 +545,7 @@ private:
   void notch_line(LineInfo &l, bool locked) {
     l.colour = colour(filt.burst(R, l.ls), locked);
     const LevelPair lv = drawn_against(l);
-    drawer.draw(field_row(l.k), R, l, DrawParams{levels.sign, lv.tip, lv.blank, filt.cdel()});
+    drawer.draw(row_to_draw(l.k), R, l, DrawParams{levels.sign, lv.tip, lv.blank, filt.cdel()});
     row_drawn(l.k);
   }
 
@@ -531,10 +555,10 @@ private:
   // lines after the picture's last bring its last rows.)
   void comb_line(const LineInfo &l, bool picture, bool locked) {
     const LineSeparator::Place at{l.field, l.k, stream_epoch};
-    if (picture) sep.refer(colour(sep.take(R, l.ls, at, levels.sign, drawn_against(l)), locked));
-    else sep.pass(at);
-    const int64_t above = l.k - sep.lag();
-    if (in_picture(above) && sep.draw(field_row(above))) row_drawn(above);
+    if (picture) sep->refer(colour(sep->take(R, l.ls, at, levels.sign, drawn_against(l)), locked));
+    else sep->pass(at);
+    const int64_t above = l.k - sep->lag();
+    if (in_picture(above) && sep->draw(row_to_draw(above))) row_drawn(above);
   }
 
   // What the burst lock makes of a line's burst (b; none: it was not there to measure): whether the line is in
@@ -547,6 +571,7 @@ private:
     c.phase = burst.phase();
     c.size = burst.size();
     if (c.on) c.calm = burst.calm();
+    if (c.on && pic.noise_filter) c.noise = burst.noise();
     return c;
   }
 
@@ -556,6 +581,14 @@ private:
   // Row k of the field being built, as pixels.
   uint32_t *field_row(int64_t k) {
     return reinterpret_cast<uint32_t *>((cur_field == 0 ? fieldA : fieldB).data()) + static_cast<size_t>(k) * o.width;
+  }
+
+  // ... or, where the row is held (Hold torn lines, torn_lines.h), a spare row in its place: the field's own row
+  // keeps what the frame before had. The line is drawn all the same, for what the drawers carry on from one row
+  // into the next (PAL's mean with the line before, a noisy signal's calm colour).
+  uint32_t *row_to_draw(int64_t k) {
+    const bool held = pic.hold_torn && torn.hold_row(cur_field, k, comb ? sep->lag() : 0);
+    return held ? spare_row.data() : field_row(k);
   }
 
   // Row k of the field has been drawn. With strips, the frame lines that are now final go out once there are a
@@ -598,6 +631,7 @@ private:
     field_strips = o.fields && pic.strips;
     part_y = 0;
     std::fill(row_t.begin(), row_t.end(), 0);
+    torn.begin_field();
   }
 
   // The field being drawn has ended (DecoderOpts::fields): what is not out yet of its frame goes out. All of it, or
@@ -697,7 +731,7 @@ private:
       if (noise.round()) {
         if (const float snr = noise.snr(depth); snr > 0) {
           burst.sync_snr(snr);  // (colour goes by it ...
-          sep.sync_snr(snr);    // ... and how much fine detail the whole-line separator keeps)
+          sep->sync_snr(snr);    // ... and how much fine detail the whole-line separator keeps)
         }
         snr_now = noise.snr(depth, SyncNoise::kEvery);
       }
@@ -844,12 +878,28 @@ FrontEnd::FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderO
   _uxi.assign(kHb / 2, 0.f);
   _dec = new Decoder(_fs_out, std::move(sink), o, _picture);
   // (the filter goes by the hold's measure of the sync's noise: without the hold there is none)
-  if (o.channel_filter && o.hold) _chan = new ChannelFilter(_fs_out, fs_in, shift_hz, o.channel_filter_in);
+  const bool in16 = o.half_floats && half::cpu_has_fp16();
+  if (o.channel_filter && o.hold) _chan = new ChannelFilter(_fs_out, fs_in, shift_hz, o.channel_filter_in, in16);
+  if (o.ridge && _chan) _ridge = new Ridge(_fs_out);
+  if (o.follow_carrier && _chan) {
+    // (in 16-bit floats at 40 MS/s the stream reaches it small enough already: HalfDemod::kScale)
+    _track = new CarrierTrack(_fs_out, in16, in16 && _decimate ? 1.f : 1.f / 32);
+    static_assert(kTab <= CarrierTrack::kMost && kPast >= CarrierTrack::kKept);
+    for (auto *v : {&_past_r, &_past_q}) *v = WithHistory<float, kPast>(kTab);
+  }
+#if defined(__aarch64__)
+  if (in16 && _decimate && (!_ridge || _track)) _half_demod = new HalfDemod(_h, _chan, _track);
+#endif
   if (_interpolate) _dec->chip_filter(static_cast<float>(-shift_hz / 1e6));  // (10 MS/s: the 10 MHz channel)
   set_shift(shift_hz);
 }
 
 FrontEnd::~FrontEnd() {
+#if defined(__aarch64__)
+  delete _half_demod;
+#endif
+  delete _track;
+  delete _ridge;
   delete _chan;
   delete _dec;
 }
@@ -865,20 +915,24 @@ DecoderStats FrontEnd::stats() const {
     s.filter_spectrum = _chan->by_spectrum();
     s.filter_changes = _chan->changes();
   }
+  if (_ridge) s.ridge = _ridge->in(), s.ridge_peak = _ridge->peak();
+  if (_ridge && _track) s.carrier_db = 10 * std::log10(_over.load(std::memory_order_relaxed) + 1e-9f);
   return s;
 }
 
-void FrontEnd::decode(const std::vector<float> &d, double t_end) {
+void FrontEnd::decode(const std::vector<float> &d, double t_end, const uint8_t *noisy) {
   // (the filter demod() has in use now: this block's, or with the two halves on two threads that of a block
   // a moment after it, which matters to a few lines' colour when the filter changes)
   if (_chan) _dec->filtered_by(_chan->in_use());
-  _dec->push_block(d.data(), d.size(), t_end);
+  _dec->push_block(d.data(), d.size(), t_end, noisy);
   if (_chan) _chan->steer(_dec->sync(), static_cast<double>(d.size()) / _fs_out);
+  if (_ridge && _dec->line_samples() > 0) _ridge->set_line(_dec->line_samples(), _dec->field_lines());
+  _period.store(static_cast<float>(_dec->period()), std::memory_order_relaxed);
 }
 
 void FrontEnd::feed(const cf *xs, size_t n) {
-  demod(xs, n, _dbuf);
-  decode(_dbuf);
+  demod(xs, n, _dbuf, &_noisy);
+  decode(_dbuf, 0, _noisy.empty() ? nullptr : _noisy.data());
 }
 
 }  // namespace kp

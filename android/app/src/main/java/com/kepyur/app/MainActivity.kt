@@ -108,6 +108,7 @@ open class MainActivity : Activity() {
         Native.init(getExternalFilesDir(null)!!.absolutePath + "/kepyur.log")
         Native.setStrips(prefs.strips)  // the native Radio lives for the whole process
         Native.setStabilize(prefs.stabilize)
+        Native.setRidge(prefs.ridge)
         Native.setDiversity(diversityMode())
         Native.setWatchRate(rateSel(prefs.analogRate))
         Native.log("start, mode=$mode, ${Build.MANUFACTURER} ${Build.MODEL} Android ${Build.VERSION.RELEASE}")
@@ -663,6 +664,7 @@ open class MainActivity : Activity() {
             "diversity" -> { Native.setDiversity(diversityMode()); Native.log("settings: diversity ${prefs.diversity}") }
             "strips" -> { Native.setStrips(prefs.strips); Native.log("settings: strips ${prefs.strips}") }  // (from the next field or frame)
             "analog_rate" -> { Native.setWatchRate(rateSel(prefs.analogRate)); Native.log("settings: analog rate ${prefs.analogRate}") }
+            "ridge" -> { Native.setRidge(prefs.ridge); Native.log("settings: weak signal boost ${prefs.ridge}") }
             "stabilize" -> { Native.setStabilize(prefs.stabilize); Native.log("settings: stabilize ${prefs.stabilize}") }  // (from the next field)
         }
         // the decoder is rebuilt by a new watch; the readout follows prefs on the next poll

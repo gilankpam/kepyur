@@ -2,6 +2,15 @@
 // stream for FrontEnd::demod. Each antenna's DC out, B delayed to line up with A (no delay on the adapters
 // measured so far), then the two added in phase, each weighted by how clean it is (maximal-ratio combining).
 //
+// Combining, the weights are AntennaWeights' (antenna_weights.h, fpvDROID's d134c57): the pair with the most signal
+// for the noise that comes out with it. The noise is measured beside the carrier, each antenna's and the part the two
+// share: the adapter's USB 3 link radiates into both paths, and weights that take the two noises for unrelated add
+// that part up as they do the signal. They are made from two short stretches of each BLOCK, and move in a straight
+// line through the next one. (2026-12-23, PC replay, both antennas: lines that find their hsync on rec/home-20
+// 80.6 -> 90.7 %, rec/home-40 81.1 -> 91.2 %, rec/indoor-night 82.8 -> 93.4 %; none of 45 recordings fewer.)
+//
+// What follows is the estimate before that. It is still select's, and combining's where the stream has no room
+// beside the carrier to measure noise in (10 MS/s: AntennaWeights::measures()).
 // How clean: an FM carrier has a constant envelope, noise does not, so each antenna's signal and noise powers
 // follow from its own 2nd and 4th moments (s^2 = 2 M2^2 - M4). That needs no assumption about the two
 // antennas' gains or noise floors being alike (the chip's AGC sets them per path). The phase between them:
@@ -35,8 +44,10 @@
 #include <cmath>
 #include <complex>
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
+#include "antenna_weights.h"
 #include "m2m4.h"
 
 namespace kp {
@@ -57,6 +68,19 @@ class Combiner {
   // a, b: the same n instants of each antenna; the combined stream replaces a. State carries across calls:
   // any chunking gives the same output (up to float rounding).
   void process(cf *a, const cf *b, size_t n);
+  // The same from the ADC's integers into 16-bit floats (half.h; fpvDROID's, combine_half.h): x: A's I and Q, then
+  // B's; r, q: the combined stream's I and Q, in the same ADC steps. The weights are worked out as process() does;
+  // the stream is the same but for the 16-bit floats' rounding. Only where halves(n) says so, and on a core that has
+  // the arithmetic (half::cpu_has_fp16); the two kinds of call may take turns.
+  bool halves(size_t n) const { return _shared && !_skew && n % 8 == 0 && _fill % 8 == 0; }
+#if defined(__aarch64__)
+  void process(const int16_t *const x[4], size_t n, uint16_t *r, uint16_t *q);
+#endif
+  // How a stretch's samples are combined (combine_half.h): sample i (from 0) of both antennas by the weights
+  // a + (i + 1) da and b + (i + 1) db, and k + (i + 1) dk added, which is what takes the antennas' DCs out.
+  struct Ramp {
+    cf a, b, k, da, db, dk;
+  };
   // Carrier-to-noise of an antenna (0 = A, 1 = B) over the whole sampled band, dB (as measured around the carrier,
   // the noise taken to be as much everywhere): its mean carrier power over
   // its mean noise power since this antenna was last asked (the status asks once a second; the estimate the
@@ -86,6 +110,9 @@ class Combiner {
   int _skew;
   std::vector<cf> _bw;  // antenna B: _skew samples of history, then the chunk in hand
   const bool _select;
+  AntennaWeights _aw;         // combining: the weights by the noise beside the carrier, the antennas' shared part known ...
+  const bool _shared;         // ... in use: not select, and the stream has room beside the carrier for that noise
+  AntennaWeights::Look _look; // ... and the block in hand's stretches for them
   int _sel = 0;
   unsigned long _switches = 0;
   int _fill = 0;        // samples of the current block done

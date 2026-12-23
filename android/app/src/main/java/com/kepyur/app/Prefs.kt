@@ -36,6 +36,10 @@ class Prefs(ctx: Context) {
     var stabilize: Boolean
         get() = p.getBoolean("stabilize", false)
         set(v) = p.edit().putBoolean("stabilize", v).apply()
+    /** Weak signal boost: more of a picture kept on a weak signal (Radio::set_ridge says how) */
+    var ridge: Boolean
+        get() = p.getBoolean("ridge", false)
+        set(v) = p.edit().putBoolean("ridge", v).apply()
     /** "10" | "20" | "40" | "auto": the analog watch's rate, MS/s (Auto: 40, down while the link drops data) */
     var analogRate: String
         get() = analogRateFrom(p.getString("analog_rate", null), if (p.contains("rate40")) p.getBoolean("rate40", false) else null)

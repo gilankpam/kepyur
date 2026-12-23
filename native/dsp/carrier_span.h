@@ -53,6 +53,8 @@ public:
   // kEvery-th stretch of kN of them into the power spectrum, and every kWindows stretches what it shows (span). Cheap:
   // an FFT of 128 points every 8192 samples.
   void look(const float *r, const float *q, int n, float centre);
+  // ... the same of 16-bit floats (half.h; arm64 only)
+  void look16(const uint16_t *r, const uint16_t *q, int n, float centre);
   // The mixer moved: the spectrum summed so far starts again. (What it showed is in the stream's frame, and stands.)
   void restart();
 
@@ -62,6 +64,7 @@ public:
   float dc() const { return _dc; }
 
 private:
+  template <class T, class F> void look_at(const T *r, const T *q, int n, float centre, F value);
   static constexpr int kN = 128, kEvery = 8192, kWindows = 256;
   static constexpr int kMinBins = 8;  // bins enough to tell the noise by (of the band, or of one side)
   static constexpr double kOver = 0.5, kFound = 1.0, kRel = 0.03, kNoiseShare = 0.2, kGapMhz = 2.0, kPeakMhz = 0.75;

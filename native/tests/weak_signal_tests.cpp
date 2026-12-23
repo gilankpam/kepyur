@@ -13,6 +13,7 @@
 #include <functional>
 #include <initializer_list>
 #include <optional>
+#include <random>
 #include <utility>
 #include <vector>
 
@@ -23,6 +24,7 @@
 #include "filter_colour.h"
 #include "fold.h"
 #include "log.h"
+#include "ridge.h"
 #include "sync_noise.h"
 #include "video.h"
 
@@ -478,10 +480,11 @@ static Watched watch(const std::vector<cf> &x, double above, const DecoderOpts &
     w.pics.push_back(Picture{std::vector<uint8_t>(f.data, f.data + bytes), f.times});
   }, o, p);
   std::vector<float> d;
+  std::vector<uint8_t> noisy;
   for (size_t at = 0; at < x.size(); at += 4096) {
     const size_t n = std::min<size_t>(4096, x.size() - at);
-    fe.demod(x.data() + at, n, d);
-    fe.decode(d, kT0 + static_cast<double>(at + n - 1) / fs);
+    fe.demod(x.data() + at, n, d, &noisy);
+    fe.decode(d, kT0 + static_cast<double>(at + n - 1) / fs, noisy.empty() ? nullptr : noisy.data());
     w.widest = std::max(w.widest, fe.stats().filter_mhz);
   }
   w.st = fe.stats();
@@ -605,6 +608,74 @@ static void a_weak_signal_under_its_tuning_is_acquired() {
       std::fprintf(stderr, "  noise alone, its power off the middle: the filter in for %zu of %zu blocks, at most %.2f "
                    "MHz off the middle, %llu acquisitions\n", in, blocks, furthest,
                    (unsigned long long)fe.stats().acquisitions);
+  }
+}
+
+// The last pictures' middles, each against the one before: of a still scene, the noise (of 255).
+static double change(const std::vector<Picture> &v) {
+  double sum = 0;
+  size_t cnt = 0;
+  for (size_t k = v.size() > 8 ? v.size() - 8 : 1; k < v.size(); k++)
+    for (size_t i = v[k].px.size() / 4; i < 3 * v[k].px.size() / 4; i += 4, cnt++)
+      sum += std::abs(static_cast<int>(v[k].px[i + 1]) - static_cast<int>(v[k - 1].px[i + 1]));
+  return cnt ? sum / static_cast<double>(cnt) : 1e9;
+}
+
+// fpvDROID's three for a weak signal's picture, as kepyur has them hooked in: the carrier followed
+// (DecoderOpts::follow_carrier), Hold torn lines and the noise filter (PictureOpts). A still scene in colour, so that
+// what changes from one picture to the next is noise: with the three there is much less of it on a weak signal, and a
+// clean signal's pictures are what they were.
+static void a_weak_signal_is_cleaner_with_fpvdroids_three() {
+  DecoderOpts follow;
+  follow.follow_carrier = true;
+  const PictureOpts three{.hold_torn = true, .noise_filter = true};
+  const Signal s = coloured(0.8, 0.6);
+  const double above = 1.5;
+  {
+    const std::vector<cf> x = on_a_carrier(s, 4, above);
+    const Watched with = watch(x, above, follow, three), without = watch(x, above);
+    const double a = change(with.pics), b = change(without.pics);
+    const bool ok = with.pics.size() >= 10 && with.st.losses == 0 && a < 0.6 * b;
+    CHECK(ok);
+    if (shown(ok))
+      std::fprintf(stderr, "  4 dB: a picture differs from the one before by %.1f of 255 with the three, %.1f without "
+                   "(%zu pictures, %llu losses, rows held %llu)\n", a, b, with.pics.size(),
+                   (unsigned long long)with.st.losses, (unsigned long long)with.st.rows_held);
+  }
+  {
+    const std::vector<cf> x = on_a_carrier(s, 99, above);
+    const Watched with = watch(x, above, follow, three), without = watch(x, above);
+    const bool ok = with.pics.size() == without.pics.size() && same_pictures(with.pics, without.pics, 20, 3) &&
+                    with.st.rows_held == 0;
+    CHECK(ok);
+    if (shown(ok))
+      std::fprintf(stderr, "  clean: %zu pictures with the three, %zu without, rows held %llu\n", with.pics.size(),
+                   without.pics.size(), (unsigned long long)with.st.rows_held);
+  }
+}
+
+// The follower and the ridge together (FrontEnd::hand_over), on the same still scene. While the follower has a
+// picture the ridge stays out and the pictures are no noisier than the follower's own. Faded to where the follower
+// has snow (a reading of about -5 dB) the ridge is in, and there is much less noise. Faded to nothing it is out
+// again: the snow says so.
+static void the_ridge_takes_over_under_the_follower() {
+  DecoderOpts follow, both;
+  follow.follow_carrier = both.follow_carrier = both.ridge = true;
+  const PictureOpts three{.hold_torn = true, .noise_filter = true};
+  const Signal s = coloured(0.8, 0.6);
+  const double above = 1.5;
+  const std::vector<cf> fair = on_a_carrier(s, 4, above);
+  for (const double cnr : {4.0, -8.0, -40.0}) {
+    std::vector<cf> x = on_a_carrier(s, cnr, above);
+    std::copy_n(fair.begin(), x.size() / 4, x.begin());  // (it fades: the first quarter is the fair signal's)
+    const Watched w = watch(x, above, both, three), f = watch(x, above, follow, three);
+    const double a = change(w.pics), b = change(f.pics);
+    const bool ok = cnr > 0 ? !w.st.ridge && a < 1.1 * b : cnr > -20 ? w.st.ridge && a < 0.7 * b : !w.st.ridge;
+    CHECK(ok);
+    if (shown(ok))
+      std::fprintf(stderr, "  %.0f dB: ridge %s, the follower reads %.1f dB; a picture differs from the one before by "
+                   "%.1f of 255, %.1f with the follower alone (%zu pictures, %zu)\n", cnr, w.st.ridge ? "in" : "out",
+                   w.st.carrier_db, a, b, w.pics.size(), f.pics.size());
   }
 }
 
@@ -865,6 +936,60 @@ static void ten_msps_decodes_as_twenty() {
   }
 }
 
+// The ridge demodulator by itself (ridge.h), on a line made here: a sync pulse, a porch and three flat stretches of
+// picture, the same every line, as a frequency; white noise over the whole stream. At a carrier 3 dB over the noise in
+// 7 MHz the discriminator's output, even averaged over 16 samples, is off by most of a MHz; the ridge is in and
+// follows the picture to a fraction of that. On a clean signal it stays out, and what comes back is the
+// discriminator's own output, kDelay samples late.
+static void the_ridge_reads_what_the_discriminator_cannot() {
+  constexpr int kLine = 1271, kLines = 400;
+  const auto level = [](int at) { return at < 94 ? -2.0f : at < 190 ? -0.9f : at < 600 ? 0.5f : at < 900 ? -0.5f : 1.5f; };
+  for (const double cnr : {3.0, 40.0}) {
+    std::mt19937 rng(7);
+    // (the noise over all 20 MHz, as the adapter gives it: the 7 MHz around the carrier hold 7/20 of it)
+    std::normal_distribution<float> noise(0.f, static_cast<float>(std::sqrt(0.5 * 20 / 7 / std::pow(10, cnr / 10))));
+    const size_t n = static_cast<size_t>(kLine) * kLines;
+    std::vector<float> r(n), q(n), d(n), want(n);
+    double ph = 0;
+    cf last{1, 0};
+    for (size_t j = 0; j < n; j++) {
+      want[j] = level(static_cast<int>(j % kLine));
+      ph += 2 * M_PI * want[j] * 1e6 / kFs;
+      const cf x = cf(static_cast<float>(std::cos(ph)), static_cast<float>(std::sin(ph))) + cf(noise(rng), noise(rng));
+      r[j] = x.real(), q[j] = x.imag();
+      d[j] = static_cast<float>(std::arg(x * std::conj(last)) * kFs / (2 * M_PI) / 1e6);
+      last = x;
+    }
+    const std::vector<float> disc = d;
+    Ridge ridge(kFs);
+    ridge.set_line(kLine, 262);
+    const int lengths[] = {4096, 1000, 50, 77, 3000};  // (uneven, down to fewer samples than four hops span)
+    for (size_t j = 0, k = 0, m; j < n; j += m, k++) {
+      m = std::min<size_t>(lengths[k % 5], n - j);
+      ridge.run(&r[j], &q[j], &d[j], static_cast<int>(m), 0, true);
+    }
+    // the picture's flat stretches of the later lines, clear of their edges
+    double off = 0, off_disc = 0, same = 0;
+    size_t m = 0;
+    for (size_t j = static_cast<size_t>(kLine) * 100; j + Ridge::kDelay < n; j++) {
+      const int at = static_cast<int>(j % kLine);
+      if (at < 230 || (at > 560 && at < 640) || (at > 860 && at < 940) || at > 1230) continue;
+      float mean = 0;
+      for (int k = -8; k < 8; k++) mean += disc[j + k] / 16;
+      off += std::pow(d[j + Ridge::kDelay] - want[j], 2), off_disc += std::pow(mean - want[j], 2);
+      same += std::fabs(d[j + Ridge::kDelay] - disc[j]);
+      m++;
+    }
+    off = std::sqrt(off / m), off_disc = std::sqrt(off_disc / m), same /= m;
+    const bool ok = cnr < 10 ? ridge.in() && off < 0.25 && off_disc > 2 * off : !ridge.in() && same == 0;
+    CHECK(ok);
+    if (shown(ok))
+      std::fprintf(stderr, "  carrier %.0f dB over the noise: ridge %s, off by %.2f MHz rms (the discriminator over 16 samples "
+                   "%.2f), %.3f MHz from the discriminator's own, strongest bin %.0f over the noise\n", cnr,
+                   ridge.in() ? "in" : "out", off, off_disc, same, ridge.peak());
+  }
+}
+
 static const TestCase kCases[] = {
     KP_CASE(the_fold_finds_the_hsync),
     KP_CASE(noisy_by_how_much_of_the_time),
@@ -881,12 +1006,15 @@ static const TestCase kCases[] = {
     KP_CASE(the_colour_goes_by_its_bursts_as_well),
     KP_CASE(a_noisy_signal_keeps_its_colour),
     KP_CASE(a_noisy_signal_gets_a_channel_filter),
+    KP_CASE(a_weak_signal_is_cleaner_with_fpvdroids_three),
+    KP_CASE(the_ridge_takes_over_under_the_follower),
     KP_CASE(a_weak_signal_under_its_tuning_is_acquired),
     KP_CASE(the_filter_takes_of_a_colour_by_its_brightness),
     KP_CASE(the_colour_is_evened_out_behind_the_filter),
     KP_CASE(a_signal_upside_down_is_the_same_picture),
     KP_CASE(acquired_upside_down_then_upright),
     KP_CASE(ten_msps_decodes_as_twenty),
+    KP_CASE(the_ridge_reads_what_the_discriminator_cannot),
 };
 
 int main(int argc, char **argv) {

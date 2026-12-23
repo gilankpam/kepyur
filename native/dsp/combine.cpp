@@ -1,12 +1,15 @@
 #include "combine.h"
 
+#include "combine_half.h"
+
 #include <algorithm>
 #include <cstring>
 
 namespace kp {
 
 Combiner::Combiner(int skew, bool select, double fs, double shift_hz)
-    : _fs(fs), _skew(std::max(skew, 0)), _bw(_skew + BLOCK), _select(select) {
+    : _fs(fs), _skew(std::max(skew, 0)), _bw(_skew + BLOCK), _select(select), _aw(fs, shift_hz),
+      _shared(!select && _aw.measures()) {
   _dec = 1;
   while (_dec < 8 && fs / (2 * _dec) >= kBandHz) _dec *= 2;
   for (int i = 0; i < 8; i++) _turn[i] = std::polar(1.f, static_cast<float>(-2 * M_PI * shift_hz / fs * i));
@@ -48,9 +51,16 @@ void Combiner::process(cf *a, const cf *b, size_t n) {
     const float ur0 = wa0.real(), ui0 = wa0.imag(), dur = _wa_step.real(), dui = _wa_step.imag();
     const float vr0 = wb0.real(), vi0 = wb0.imag(), dvr = _wb_step.real(), dvi = _wb_step.imag();
     float sar = 0, sai = 0, sbr = 0, sbi = 0;
-    // The estimates' sums (combine.h), of what the block's estimates go by: whole runs several at a time, and a run
-    // that a chunk's end cuts sample by sample.
-    {
+    if (_shared) {
+      // the weights' look at the block (antenna_weights.h): its stretches of both antennas as they come, with their DC
+      for (size_t s = 0; s < AntennaWeights::kStretches; s++) {
+        const int from = static_cast<int>(AntennaWeights::stretch_at(s, BLOCK)) - _fill;  // (in this chunk)
+        for (int i = std::max(from, 0); i < std::min(from + static_cast<int>(AntennaWeights::kPoints), m); i++)
+          _look[s][i - from] = v4f{a[i].real(), a[i].imag(), bd[i].real(), bd[i].imag()};
+      }
+    } else {
+      // The estimates' sums (combine.h), of what the block's estimates go by: whole runs several at a time, and a run
+      // that a chunk's end cuts sample by sample.
       const int cnt = std::min(m, (_select ? kStat : kEst) - _fill);
       int i = 0;
       const auto one = [&] {
@@ -108,6 +118,31 @@ void Combiner::process(cf *a, const cf *b, size_t n) {
   }
 }
 
+#if defined(__aarch64__)
+void Combiner::process(const int16_t *const x[4], size_t n, uint16_t *r, uint16_t *q) {
+  for (size_t at = 0; at < n;) {
+    const int m = static_cast<int>(std::min<size_t>(n - at, BLOCK - _fill));
+    const int16_t *const p[4] = {x[0] + at, x[1] + at, x[2] + at, x[3] + at};
+    for (size_t s = 0; s < AntennaWeights::kStretches; s++) {  // the weights' look, as process() has it
+      const int from = static_cast<int>(AntennaWeights::stretch_at(s, BLOCK)) - _fill;
+      for (int i = std::max(from, 0); i < std::min(from + static_cast<int>(AntennaWeights::kPoints), m); i++)
+        _look[s][i - from] = v4f{float(p[0][i]), float(p[1][i]), float(p[2][i]), float(p[3][i])};
+    }
+    // (sample i by the weights at _fill + i; the ramp counts from 1)
+    const cf wa = _wa + float(_fill - 1) * _wa_step, wb = _wb + float(_fill - 1) * _wb_step;
+    const Ramp w = {wa, wb, -(wa * _dc[0] + wb * _dc[1]), _wa_step, _wb_step, -(_wa_step * _dc[0] + _wb_step * _dc[1])};
+    combine_half::weighted(p, static_cast<size_t>(m), w, r + at, q + at);
+    for (int t = 0; t < 2; t++) {  // the sums of each antenna's samples without its DC, for the DC
+      _sx[t][0] += (combine_half::mean(p[2 * t], static_cast<size_t>(m)) - _dc[t].real()) * m;
+      _sx[t][1] += (combine_half::mean(p[2 * t + 1], static_cast<size_t>(m)) - _dc[t].imag()) * m;
+    }
+    _fill += m;
+    if (_fill == BLOCK) block_done();
+    at += static_cast<size_t>(m);
+  }
+}
+#endif
+
 float Combiner::snr_db(int t) {
   // (as _snr: no more than 40 dB, -30 without a carrier. A run of _dec samples has the carrier's power _dec^2 times
   // and the noise's _dec times: over the whole band it is that much less.)
@@ -132,6 +167,18 @@ void Combiner::block_done() {
     }
     _dc_first = false;
     _dc_blocks = 0;
+  }
+  if (_shared) {
+    // the weights this block ended on, and the next one's: the pair with the most signal over the noise, shared or not
+    _fill = 0;
+    _wa += float(BLOCK) * _wa_step;
+    _wb += float(BLOCK) * _wb_step;
+    _aw.next(_look);
+    const AntennaWeights::Reading r = _aw.reading();
+    for (int t = 0; t < 2; t++) _sum_s[t] += t ? r.snr_b : r.snr_a, _sum_n[t] += 1.0 / _dec;  // (as snr_db() counts)
+    _wa_step = (_aw.now().a - _wa) / float(BLOCK);
+    _wb_step = (_aw.now().b - _wb) / float(BLOCK);
+    return;
   }
   float g[2];
   double b2[2], b4[2];  // this block's own moments

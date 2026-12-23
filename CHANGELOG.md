@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **Two antennas hold a weak signal longer** (Diversity on Combine, at 20 and 40 MS/s; phone, Quest and web): part of
+  the noise is the same on both antennas, and the combiner now takes that part off instead of adding it up. On our weak
+  recordings about half of the lost lines come back. The antenna dB figures read higher on a strong signal than they
+  did (about 30 where they showed 12 to 18). From fpvDROID. Not yet tried on a phone, a Quest or a real adapter.
+- **Weak signal boost** (Settings → Video, off by default, phone and Quest): keeps a picture on a signal weak enough
+  to go to black and white specks. At 20 and 40 MS/s the picture stays in colour: the signal is followed under the
+  noise, lines torn by interference are held from the picture before, and colour noise is smoothed (the three are
+  from fpvDROID). At the very edge of range, where that picture is gone too, a soft picture without colour is kept
+  for a little longer before the snow; at 10 MS/s that soft picture is all the boost gives. The usual picture comes
+  back as the signal does. Uses more CPU on a weak signal. Not in the web app yet. Flown once
+  so far, on a Quest; not yet tried on a phone.
+- **Less CPU for analog on a Quest and on recent phones**: the receiver's filters, the colour (comb) filter, the
+  noise filter, combining two antennas at 40 MS/s and following a weak signal (Weak signal boost) count in 16-bit
+  floats where the processor has them (mostly from fpvDROID). On a Quest 3S the demodulator takes a quarter less
+  time at 20 MS/s and half less at 40 MS/s, drawing the picture a third less and combining at 40 MS/s a quarter
+  less. The picture is the same.
+- **Analog keeps up on a weak signal with the boost on** (phone, Quest and web): demodulating now has a processor
+  core of its own, apart from combining the antennas. On a Quest 3S the two together needed more than one core gives
+  at 40 MS/s with Weak signal boost on. Not yet tried on a phone, a Quest or a real adapter.
 - **Spectrum scales to the strongest signal** (scan screen, phone and Quest): a transmitter close by is no longer cut
   off flat at 45 dB; the chart grows in 15 dB steps to fit its peak. Weak bands keep the 45 dB scale.
 - **Colour filter always on** (the setting is gone, phone, Quest and web): analog pictures always get the fewer

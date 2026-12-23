@@ -41,6 +41,7 @@ else
       pkgs.jdk17
       pkgs.gradle
       pkgs.libusb1
+      pkgs.qemu-user  # scripts/test-half.sh: the arm64 code's test on a PC
       pkgs.ffmpeg
       (pkgs.python3.withPackages (ps: [ ps.numpy ps.scipy ps.matplotlib ps.pillow ]))
     ];

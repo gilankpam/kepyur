@@ -178,6 +178,45 @@ the lines locked are the old decoder's (84.1 % at 5 dB on `r4`) and the frames a
 is what finds the hsyncs, the hold and the flywheel what keeps the fields. Not measured: a real weak signal,
 a flight, a PAL recording (the tests' PAL is synthetic).
 
+**The ridge demodulator** (`ridge.h`, 2026-12-22; `DecoderOpts::ridge`, off: `kp_replay --ridge`; in the apps behind Weak signal boost).
+Under the FM threshold (a carrier less than about 9 dB over the noise in the channel filter) the discriminator's output
+is noise before any filter behind it can help: the frames are black and white specks, and a narrower brightness filter
+buys 3 dB a halving, not 9. The ridge demodulator takes no phase steps. It takes the short-time spectrum of the stream
+(halved in rate, 16 samples under a Hann window every 8, 32 points) and finds the frequency track through it that
+collects the most energy, a jump costing in proportion to its size (Viterbi); then again, each step drawn a bounded
+way to the first search's lines above and below and its field before; with what is the same in every line (the sync
+pulse, the porches) added from a fold of the energies, so the track goes down into sync pulses too weak to pay for
+their jumps and the decoder behind keeps its levels. Its output goes to the decoder in place of the discriminator's
+where the signal is weak (the strongest bin under 30 times the noise, back out over 45): brightness only, about
+0.6 MHz of it. The stream reaches the decoder 0.17 ms later, in or out. Measured on `rec/indoor-night` (a drone
+carried indoors, 8 to 16 s a carrier +8 to -5 dB over the noise): pixels at black or white in the three worst seconds
+56 / 59 / 50 % → 9 / 7 / 6 %, lines that found their hsync 82.8 → 95.5 %, and the room where there was snow. On the
+bench (the take's strong end + noise, picture over noise against its own clean picture, at a carrier 3 / 0 / -3 dB):
+discriminator -10 / -14 / -19 dB, ridge +10 / +8 / +6.
+Tried and taken out (2026-12-24; in the history up to 19a5f14): the spectrum of each antenna's own stream, the energies
+added bin by bin, with nothing combined or demodulated while the ridge was in. On this take it was the better one
+(lines 96.6 %), but since the combiner takes the shared noise off it is the worse (`rec/gone-for-good-20` seconds 30 to
+34: 18 % of lines against 41), and the watch never used it.
+Cost on the PC, demod a second of that take (the ridge looks 20 of its 30 s, is in 7): 60 ms without, 124 with
+(254 as first written); of its weakest 2.4 s, the ridge in throughout: 70, 193, the decoder behind 155 → 120 (no colour). What made it cheaper, none of it a change to what is
+found: each search's scores go on hop by hop, a hop taken once (the look ahead was searched twice); the bins lie six
+rows of four, so a step's two running maxima go down six rows four runs at a time, not along 21 bins one by one; the
+way back keeps a bin where nothing better came into it and looks nearest first where it jumped; a pull is the three
+bins near the old track, not all 21, written without a test (two or three by a test took a wrong branch every other
+time); the second search runs only while the ridge is in; the spectrum is four
+hops side by side from the halving on, nothing a float at a time (a vector load of floats just stored one by one
+waits for them: `take` once spent half its time so).
+Tried and left: a 16-point spectrum (half the bins, half the FFT and the search) loses 1.0 to 1.2 dB of picture over
+noise on the bench at a carrier 6 to 0 dB. What is left is on all the time it looks, in or out: the spectra (a third),
+the first search, the fold. On a Quest 3S (`BENCH_SKIP=11 BENCH_FLAGS=--ridge scripts/phone.sh bench
+rec/indoor-night.cs16`: those weakest 2.4 s, a fast core at 1.92 GHz) demod is 248 ms without, 640 with. A pass for ARM took 30 and 60 ms of that (the FFT compiled into its caller on arrays of its
+own, a half finished before the other is begun: as a function given pointers it stored and loaded every value at
+every level; the pulls four hops at a time; the output written by fours). Not done: the phone, nothing while the
+signal is far over the threshold, the ridge in a thread of its own. What did not work: a pull
+to the track's own earlier output (it feeds on itself: a black band below the blanking lines), the mean of the tracks
+in place of the best one, lag products summed ahead of the angle, a wide discriminator steering a narrow one. Test:
+`the_ridge_reads_what_the_discriminator_cannot`. Bench scripts: `rec/bench-ridge/` (not in git).
+
 **The line PLL, after tinkerglass** (2026-12-22, ideas from [tinkerglass-mod-analog](https://github.com/tinkerglass-org/tinkerglass-mod-analog)'s
 `SYNC.md`; AGPL code, none of it copied): each hsync moves the line's start a sixteenth of its error (15 % for the first
 64 after the grid is put on the signal), where it moved 60 %, and the line period a share that falls from 0.4 % to
@@ -332,7 +371,7 @@ are in the status (`"latency"`) and in the log's `status:` line:
 | part | what | how |
 |---|---|---|
 | usb queue | a bank of samples waiting for the DSP thread | measured |
-| demod | unpack, combine, demod of that bank | measured |
+| demod | unpack, combine, the wait for the demod thread (up to 26 ms when that is behind) and demod of that bank | measured |
 | decode queue | its samples waiting for the decode thread (up to 26 ms when that thread is behind) | measured |
 | decode | from there to the finished frame | measured |
 | field | a field is shown when it is complete: its last line is new, its first most of a field old; the mean | from the standard: NTSC 7.9 ms, PAL 9.4 ms; 1.0 ms where the phone draws straight into the display's buffer: the field then goes up in strips of 32 lines as they are decoded (Settings → Video → Low latency, on by default); the same on the Quest, where every strip is posted to the picture's layer as it comes, the whole picture each time (485 posts a second, never over 0.7 ms for a buffer: the layer keeps the newest) |
@@ -418,6 +457,191 @@ the noise, lines that find their hsync with an 8 MHz channel filter (the weak st
 spot at 40 MS/s, the chip beside the channel) 6.0 → 16.2 % and -6.9 → -2.3 dB. Strong takes decode as before. It
 costs the combiner a third more (PC: 30 → 41 ms a second of signal at 20 MS/s, 60 → 85 at 40).
 
+**Combine's weights know the noise the antennas share** (2026-12-23; `antenna_weights.h`, fpvDROID's `AntennaWeights`
+of its d134c57, taken as it is, and its two-signal `Fft::run`). An RTL8812BU's USB 3 link radiates into both receive
+paths, so part of the two antennas' noise is one and the same; weights that take the noises for unrelated add that
+part up as they do the signal. `AntennaWeights` measures the noise beside the carrier (each antenna's and the shared
+part) from two 64-sample stretches of each 1024-sample block, and gives the pair of weights with the most signal over
+it; `Combiner` moves to them through the next block. The estimate above stays for Best, and for combining where the
+stream has no room beside the carrier to measure noise in (10 MS/s). fpvDROID's measuring of the time offset between
+the paths is not taken: ours is fixed at none. PC replay, both antennas, Weak signal boost off, lines that find their
+hsync: `rec/home-20` 80.6 → 90.7 %, `rec/home-40` 81.1 → 91.2 %, `rec/indoor-night` 82.8 → 93.4 %, `rec/edge-gone`
+54.2 → 58.4 %; `rec/home-10` as before (84.0 %); none of the 45 two-antenna recordings has fewer. Frame-to-frame
+change over the weak stretch (a moving camera reads about 20 on a strong signal): `home-20` 83 → 51, `home-40`
+79 → 48. PC, the combiner's time a second of signal: 39 ms as before at 20 MS/s, 85 → 71 at 40. ctest `combine` has a case with 0.9 of the noise shared (7 dB over antenna A alone). Not
+timed on a phone or a Quest, not run live.
+
+**fpvDROID's three for a weak signal's picture** (2026-12-23; behind Weak signal boost, `Radio::set_ridge`; in
+`kp_replay`: `--follow --hold-torn --noise-filter`). Taken as they are, hooked in where kepyur's decoder has the same
+places:
+- *The carrier followed* (`carrier_track.h` with `carrier_lines`, `carrier_strength`, `even_fir`, `discriminator`,
+  `history.h`; fpvDROID e1a1f16; `DecoderOpts::follow_carrier`). Behind the channel filter, while that is in and the
+  decoder has a line grid, the stream is turned back by where the lines before say the carrier is, goes through a
+  filter the narrower the weaker the signal, and the discriminator takes that: `FrontEnd::demod`. The colour stays.
+  With it the stream is 23 samples late, always. It also says which stretches are noise more than signal, 32 samples
+  at a time, which go with the block to `decode()` for Hold torn lines. At 10 MS/s the boost is the ridge alone,
+  which holds more there (`rec/home-10`, lines that find their hsync: follower 88.1 %, ridge 94.1 %); at 20 and 40
+  the follower, and the ridge under it (below).
+- *Hold torn lines* (`torn_lines.h`, e1a1f16; `PictureOpts::hold_torn`): a line with a stretch of samples beyond
+  anything video reaches, or marked as noise, keeps its row of the picture before, two pictures at most.
+- *The noise filter* (`noise_filter.h`, `lanes.h`; fpvDROID a03c0bb, as first written, which is the separator kepyur
+  has; `PictureOpts::noise_filter`): colour speckle and grain out of the level parts of a row, by how noisy the
+  bursts are (`BurstLock::noise`), in `LineSeparator::draw`.
+
+PC replay, both antennas, frame-to-frame change over the weak stretch (a moving camera reads about 20 on a strong
+signal): `rec/home-20` 55 without, 43 with Hold torn lines alone, 27 with the follower alone, 21 with both, 18 with
+all three (fpvDROID 1.2.0 on the same take: 12; the ridge on the antennas' spectra: 16, without colour); `rec/home-40`
+54 → 17 (fpvDROID 12). Lines that find their hsync, off → on as the radio sets it: `home-20` 90.7 → 95.2 %, `home-40`
+91.2 → 95.5 %, `indoor-night` 93.4 → 96.1 %, `edge-gone` 58.4 → 95.5 %, `snow20` 19.6 → 95.2 %, `snow40`
+16.4 → 95.7 % (looked at: pictures in colour where there were specks), `home-10` (the ridge, with the last two)
+84.0 → 94.1 %; none of the 45 two-antenna recordings has fewer, and off they read what they did. PC, demod a second
+of signal: 66 → 126 ms at 20 MS/s, 112 → 156 at 40; decode about the same. ctest `weak_signal`: a still scene at
+4 dB changes by 6.5 of 255 from picture to picture with the three, 20.6 without; a clean one is the same picture.
+
+**The ridge under the follower** (2026-12-23; `FrontEnd::hand_over` in `demod.cpp`; `kp_replay --follow --ridge`; the
+boost at 20 and 40 MS/s). The follower's picture is the better one while it has one (colour, sharp); under that it
+has snow where the ridge still has a soft grey picture; and with no signal at all the ridge draws black and white
+streaks where snow is what says "no signal". So both are made, the ridge behind the follower: it reads the stream
+the follower was given, as late as the follower's output, and its latch is not its own (`Ridge::told`) but the follower's reading of the carrier over the
+noise in 10 MHz (`CarrierStrength::db`, as a ratio capped at 6 dB, over 20 ms; measured too while the decoder has no
+grid and nothing is followed). In under -1.5 dB, out over 0; not in under -8.5 dB (out of that over -7.7): nothing
+there. It looks (spectra and first search, which cost about what the follower does) only under 0 dB, to 1.5; the
+follower rests while the ridge is in and the reading under -1.5. The follower's marks go to the decoder as late as
+the ridge makes the stream (`Ridge::kDelay`, 109 marks), and none where the ridge's output goes out. At 40 MS/s in
+16-bit floats `HalfDemod` hands the stream on in 32-bit ones (`late_r`, `late_q`) where it is wanted.
+Measured on `rec/gone-for-good-20` (20 MS/s, both antennas, a signal that fades to nothing over a minute; PC
+replay): frame-to-frame change of the follower's picture and the ridge's by the reading: 2 to 4 dB 22 and 19, 0 to 2
+dB 28 and 18, -2 to 0 38 and 21, -4 to -2 70 and 34, -6 to -4 106 and 45, -8 to -6 118 and 57; no signal reads -10 to
+-11. Lines that find their hsync over the take: off 45.5 %, the follower's three 55.9, with the hand-over 61.4 (the
+ridge throughout, streaks and all: 63.1); `rec/far-5770` 11.0 → 49.0 % (looked at: the scene where there was snow,
+its levels too bright at first); the other 20 and 40 MS/s recordings read what they did, and with the boost off
+all 45 do. PC, demod a second of signal, the follower's three → with the hand-over: where the ridge is never in
+(`snow20`, `snow40`, `home-20`, `home-40`) 2 to 8 ms more; `far-5770` (in throughout) 133 → 199;
+`gone-for-good-20` 132 → 158 (200 with both always on). Not run live.
+Quest 3S (kp_replay on one core at 1.65 GHz, ms a second of signal; combine and demod share a thread: 1000 between
+them), the follower's three → with the hand-over:
+
+| | combine | demod | decode |
+|---|---|---|---|
+| 20 MS/s, the ridge never in (weak 2.4 s) | 150 | 603 → 628 | 840 |
+| 40 MS/s, the ridge never in (`home-40` 11 to 13 s) | 300 | 701 → 729 | 825 |
+| 20 MS/s, the ridge in (`far-5770`, 2.4 s) | 150 | 479 → 798 (832 in 32-bit floats) | 670 → 535 |
+| 40 MS/s, the ridge in (`home-40` 2 to 4.1 s with noise added to a reading of -5 to -8 dB) | 310 | 599 → 832 (1000 in 32-bit) | 677 → 604 |
+
+So at 40 MS/s with the ridge in the shared thread had 1142 to do in 1000 on a Quest, and blocks would have been
+dropped there. Since 2026-12-23 demod has a thread of its own (`Radio::demod_analog_loop`, as fpvDROID has it in its
+`analog_watch.h`): the DSP thread unpacks and combines (310 of those), the demod thread has the 832, the decode
+thread the pictures. The status line has each (`cpu dsp / demod / decode`, `dropped usb / demod / decode`); the
+readout's CPU is the busier of the first two, its second DROP the last two together. PC, `kp_sim` on `rec/home-40`
+with both antennas and the boost: the same frames, lock and re-phases as before, DSP thread 28 % -> 18 % and 9 % for
+demod. Not run on a Quest or a phone: three busy threads on a Quest's three cores (with the USB thread and the
+screen's) are what to look at there.
+(Before: the follower alone has no grid to follow by on those clips, and little to do.) The 16-bit path's hand-over
+(`HalfDemod`) reads the same as the 32-bit one there (lines that find their hsync 32.6 % both, the reading the same).
+The
+levels are set on one recording of one adapter: a noise floor that is less white (another adapter, 40 MS/s behind
+the halfband) may read "no signal" higher or lower than -10 dB, and then kNone wants looking at. ctest
+`the_ridge_takes_over_under_the_follower`: a still scene faded to a reading of -5 dB changes by 35 of 255 from
+picture to picture with the ridge in, 122 with the follower alone; on a fair signal and on none the ridge is out.
+Not taken from fpvDROID: its levels from the camera's own range, its colour that holds, its line clock, its running on
+over lost samples (the follower is not told of a dropped block), its demod thread. Not run live.
+
+**The front end's filters in 16-bit floats** (2026-12-23; `DecoderOpts::half_floats`, on; `kp_replay --no-half` for
+32-bit). On an arm64 core with ARMv8.2's FP16 (`half::cpu_has_fp16`; a Quest 3S has it) fpvDROID's 16-bit code runs,
+eight values to a register where 32-bit floats are four: the channel filter and the follower's narrower filter at
+every rate (`EvenFir`, which is now the channel filter's filter in 32-bit floats too, in place of kepyur's own loop),
+and at 40 MS/s the mixer, the halfband and the discriminator as well (`half_demod.h`; not with the ridge, which
+reads the 32-bit stream). The decoder's comb in 16-bit floats came after (below). The follower's chain and the combiner
+in 16-bit floats came later still (further below). A PC and the web stay 32-bit. Quest 3S, `kp_replay` on a fast core at 1.65 GHz, ms a
+second of signal, 32-bit as committed before → 16-bit:
+
+| weak stretch | | combine | demod | decode |
+|---|---|---|---|---|
+| 20 MS/s (2.4 s) | boost off | 152 | 330 → 245 | 715 |
+| | boost on (follower) | 147 | 727 → 612 | 834 |
+| | the ridge on the antennas' spectra (20 MS/s, 3c500dc) | 30 | 748 | 571 |
+| 40 MS/s (`rec/home-40` 11 to 13 s) | boost off | 300 | 462 → 255 | 720 |
+| | boost on (follower) | 300 | 850 → 691 | 825 |
+
+(At 20 MS/s about 58 ms of either gain is `EvenFir`'s 32-bit loop against kepyur's own, the rest the 16-bit one.) The
+pictures are the same: on the 40 MS/s stretch 16-bit against 32-bit differ by 0.2 of 255 a frame (median) once both
+have acquired, which they do some frames apart. On the PC nothing moves: all 45 two-antenna recordings read the same
+lines, off and on. Combine and demod share the DSP thread, so the boost at 40 MS/s on a weak signal is 990 ms a
+second of it on a Quest (1150 before): too much for one thread still.
+
+**The comb and the noise filter in 16-bit floats** (2026-12-23; `line_separator.h`, fpvDROID's of its a03c0bb in place
+of the one kepyur had, which was its 201f303 with the noise filter hooked in: taken as it is but for the picture's
+black and white points and the lost rows, which kepyur's decoder does not have). The separator's passes are written
+once over a lane type (`lanes.h`): `Lanes32` on any machine, `Lanes16` on an arm64 core with FP16
+(`LineSeparator::make`, by `DecoderOpts::half_floats`; `kp_replay --no-half` for 32-bit), a line being 16-bit from the
+pixel grid to its pixels, and the noise filter with it. fpvDROID's separator had also become cheaper in 32-bit since
+(its 4765a41), which comes along. Quest 3S, `kp_replay` on cpu2 at 1.92 GHz (the headset awake; not the 1.65 GHz of
+the tables above), both antennas, decode ms a second of signal, the comb before -> now in 16-bit (now in 32-bit):
+
+| | boost off | boost on |
+|---|---|---|
+| 40 MS/s strong (`rec/ab-still`, first 2.1 s) | 485 -> 296 (413) | 507 -> 312 |
+| 40 MS/s weak (`rec/home-40` 11 to 13 s) | 562 -> 364 (435) | 647 -> 420 |
+| 20 MS/s weak (2.4 s) | 565 -> 356 (445) | 649 -> 415 |
+| 40 MS/s, the ridge in (`home-40` 2 to 4.1 s with noise added) | 483 -> 301 (321) | 478 -> 293 |
+
+The same frames and lines that find their hsync in every row. Pictures there, the comb before against 16-bit, boost
+on: the strong clip 59.4 dB PSNR, no byte more than 3 of 255 apart; the weak one 60.0 dB, 2. On the PC (32-bit) the
+pictures are the ones before to a level (98 to 102 dB PSNR on `ab-still`, `ab-move`, `home-20`, `home-40`,
+`gone-for-good-20`, boost off and on) and decode takes 12 to 27 % less (`ab-still` 162 -> 137 ms, `home-20` with
+the boost 207 -> 174). Test: ctest `half` (below). Not run live.
+
+**The follower's chain and the combiner in 16-bit floats** (2026-12-23). Two more stretches of the stream stay in
+16-bit floats on an arm64 core with FP16, both off with `kp_replay --no-half`:
+
+- *The carrier follower, from the turning back to the output* (`CarrierTrack::turn_back16`, kepyur's own; then
+  `EvenFir::run16` and `half_demod.cpp`'s discriminator, shared as `discriminate_halves`), at 20 and 40 MS/s. The
+  strength's measure and the line's frequencies stay 32-bit: they add up many small products. The angle is the phase's
+  top 16 bits, folded to a quarter turn while they are whole numbers, so right to 4e-4 rad. At 20 MS/s the stream
+  comes to the follower in 32-bit floats and is made 1 / 32 as large on the way in (`scale16`), as `HalfDemod` has
+  it at 40, so that the discriminator's products fit.
+- *The combiner at 40 MS/s* (fpvDROID's loop, `combine_half.h`, on kepyur's `Combiner`: `process()` of the ADC's
+  integers, `halves()`): the bank's words go to four arrays of integers (`unpack_both`, fpvDROID's), are combined
+  into 16-bit floats and reach `HalfDemod` as they are (`FrontEnd::demod_halves`). The weights are worked out as
+  before, in 32-bit. Only where nothing else wants the samples as 32-bit floats (`Radio::watch_analog`): Combine (not
+  Best), the chip tuned 5 MHz or more beside the carrier (the blind spot repair is off there and the gain's pick
+  held), no recording, and not the 12 ms in every 500 that the SNR is read from; a bank that is not a multiple of 8
+  samples goes the 32-bit way. The two kinds take turns freely.
+
+Quest 3S, `kp_replay` on cpu2 at 1.65 GHz, both antennas, ms a second of signal, b955e37 -> the follower's chain ->
+the combiner too:
+
+| 40 MS/s | combine | demod |
+|---|---|---|
+| weak (`rec/home-40` 11 to 13 s), boost on | 310 -> 300 -> 234 | 750 -> 653 -> 626 |
+| the same, boost off (b955e37 not run: no follower there) | 306 -> 224 | 262 -> 218 |
+| strong (`rec/ab-still`), boost on | 300 -> 298 -> 235 | 217 -> 227 -> 184 |
+| the ridge in (`home-40` 2 to 4.1 s with noise added), boost on | 306 -> 308 -> 240 | 835 -> 825 -> 787 |
+
+(At 20 MS/s, the weak 2.4 s with the boost on, the follower's chain alone: demod 323 -> 285 at 2.36 GHz, where the
+40 MS/s weak stretch is 368 -> 332.)
+
+The pictures, checked on the Quest (a PC does not run any of this). The follower's two chains on the same samples
+(a build that runs both, 78 to 115 M samples of each of `home-40` 8 to 14 s, `home-20` 8 to 14 s, `gone-for-good-20`
+24 to 32 s): where it reads over 5 dB they are 0.001 to 0.007 MHz rms apart (the output's own swing is 0.9 to 1 MHz);
+under 0 dB 0.04 MHz, most of it from 2 to 4 samples in a million that are a whole turn apart (which way round a
+sample of no size the phase is taken to go, which is noise in either); and the two outputs' own rms is the same to
+0.06 %. As pictures, with the boost on, the 16-bit chain's against the 32-bit one's are 0.14 to 0.32 of 255 apart
+(mean; `home-20`, the 20 MS/s stretch, `home-40`) with the same lines locked, where +-0.003 MHz of noise added to
+the 32-bit chain's output moves them by 0.23 to 0.50. How many frames a decoder draws of a stretch with no signal in
+it jumps by itself (`gone-for-good-20`: 460 with the 32-bit chain, 476 with the 16-bit one, 475 and 479 with the
+noise); on the ridge clip the 16-bit chain drew 86 for 119, in its second second at 5 % of lines locked, not traced.
+The combiner in 16-bit against 32-bit: the strong clip 54.0 dB PSNR (99.7 % of bytes within 2, the most 26), the
+weak `home-40` stretch with the boost on the same frames and lines locked, 0.50 of 255 apart. The radio's own part
+(the words unpacked, the queue's blocks) is not run by `kp_replay`: `unpack_both` gives `Radio::unpack`'s numbers on
+random words (a one-off under qemu-aarch64), the rest is built for the Quest and not run live.
+
+Test: ctest `half` (`scripts/test-half.sh`, `native/tests/half_tests.cpp`) builds the arm64 code with the NDK and runs it
+under `qemu-aarch64` (both from `shell.nix`; skipped without them), 16-bit against 32-bit on the same samples: the
+combiner 0.97 ADC steps apart at most; the front end at 20 and 40 MS/s, strong and weak with the boost, 0.0008 to
+0.0033 MHz rms, and its pictures (the comb, the noise filter) under 0.06 of 255. Not in it: `unpack_both` and the queue,
+and the ridge in.
+
 Diversity **Best** (`kp_live --antennas best`, `kp_replay --select`; debug: `--es diversity best|combine`, and
 `--ei antennas 1` for antenna A alone, which the settings no longer offer) receives on one antenna at a time,
 for about one antenna's CPU: the cleaner one (the combiner's select mode: its sums over an eighth of the
@@ -429,10 +653,14 @@ over the better antenna (348 against 315 and 413); picture noise on the still ta
 2.0 to 2.3 dB cleaner than the better antenna, best 0.1 to 0.5 dB. Not measured on a phone or a Quest.
 
 While watching with both, the app's label ends with `A x B y dB` (status `ant_snr_db`): each antenna's carrier
-over its noise as the combiner measures it, mean power over mean power for the last second. It is for telling
-the antennas apart and seeing a fade, not a CNR to quote: a clean signal on the bench reads 12-14 dB (the
-video's fast edges are not constant in amplitude after the receiver's filter and count as noise), the moving
-take 6-10 dB (A) and 8-12 dB (B), the still take with noise added to 8 dB CNR 4-6 dB.
+over its noise as the combiner measures it, mean power over mean power for the last second. Combining at 20 and
+40 MS/s it is `AntennaWeights`' reading (the carrier's band over the noise beside it, as powers over the whole
+stream): `rec/ab-still`, a clean signal, reads 25 to 31 dB, a weak one what it read before to within 1 to 5 dB. Best, and
+combining at 10 MS/s, have the reading before, which is for telling the antennas apart and seeing a fade, not a CNR
+to quote: a clean signal on the bench reads 12-14 dB (the video's fast edges are not constant in amplitude after
+the receiver's filter and count as noise), the moving take 6-10 dB (A) and 8-12 dB (B), the still take with noise
+added to 8 dB CNR 4-6 dB. (The apps' 15 dB line for a weak signal, `WEAK_DB_ANALOG`, was a first guess against the
+reading before and is not looked at again.)
 
 ```sh
 build/desktop/kp_live --watch 5769 --antennas 2 --record 5 rec/take   # rec/take.cs16 + take-b.cs16 + take.json

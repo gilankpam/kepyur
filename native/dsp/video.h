@@ -8,12 +8,14 @@
 // Single-threaded: feed() and every callback run on the caller's thread.
 #pragma once
 #include <atomic>
+#include <deque>
 #include <complex>
 #include <cstdint>
 #include <functional>
 #include <vector>
 
 #include "carrier_span.h"
+#include "history.h"
 #include "video_std.h"
 
 namespace kp {
@@ -70,10 +72,15 @@ struct DecoderStats {
   // How clean the sync is: its depth over its noise, in the sync path (sync_noise.h; 0: not known). And the sync
   // depth of better times (MHz; 0: none yet), which a weak signal does not show (its levels shrink together).
   float sync_snr = 0, depth_ref = 0;
+  bool ridge = false;                     // the ridge demodulator's output is going to the decoder (ridge.h) ...
+  float ridge_peak = 0;                   // ... and its measure of the signal: the strongest bin over the noise
+  float carrier_db = 0;                   // the carrier over the noise in 10 MHz as the hand-over to the ridge has it
   float filter_mhz = 0;                   // the front end's channel filter: how wide (0: out) ...
   float filter_centre = 0;                // ... its middle as the samples now coming went through it (MHz) ...
   float filter_levels = 0, filter_spectrum = 0;  // ... the width each rule last asked for (ChannelFilter::by_levels) ...
   uint64_t filter_changes = 0;            // ... and how often it has come in, gone out or been retuned
+  // Hold torn lines (PictureOpts::hold_torn): rows drawn torn, and rows shown as they were a frame ago
+  uint64_t rows_torn = 0, rows_held = 0;
 };
 
 struct DecoderOpts {
@@ -106,6 +113,22 @@ struct DecoderOpts {
   // For the bench (kp_replay --filter-in): the channel filter in whatever the sync's noise, to see what it does to
   // a clean picture.
   bool channel_filter_in = false;
+  // The ridge demodulator in place of the discriminator while the signal is weak (ridge.h): the room where there was
+  // snow, as a soft picture without colour. With it the stream reaches the decoder 0.17 ms later, always. (It looks
+  // only while the channel filter is in.)
+  bool ridge = false;
+  // Weak signal recovery (carrier_track.h, fpvDROID's): while the channel filter is in, the carrier is followed by
+  // what the lines before say of it, ahead of the discriminator, through a filter the narrower the weaker the signal.
+  // Keeps the colour. With it the stream reaches the decoder 23 samples later, always. With the ridge as well, the
+  // ridge is in by the follower's reading of the carrier, under where the follower has a picture and over where
+  // there is no signal at all (FrontEnd::hand_over, demod.cpp).
+  bool follow_carrier = false;
+  // On an arm64 core with ARMv8.2's 16-bit float arithmetic (half.h: a Quest, most phones since 2018), fpvDROID's
+  // filters in 16-bit floats, eight to a register where 32-bit ones are four: the channel filter and the carrier
+  // follower's, at 40 MS/s the mixer, the halfband and the discriminator (not with the ridge without the follower),
+  // and the comb filter's passes over a line with the noise filter's (line_separator.h). Off (kp_replay --no-half):
+  // 32-bit throughout, to compare. Every other machine is 32-bit anyway.
+  bool half_floats = true;
 };
 
 // The picture switches: one value, given to a FrontEnd when it is made and changed with set_picture(). A new set
@@ -134,6 +157,16 @@ struct PictureOpts {
   // pictures would have to wait for Frame::finished()).
   // From the Play RX fork's line sink (github.com/scerstt/PlayRX).
   bool strips : 1 = false;
+  // Hold torn lines (torn_lines.h, fpvDROID's): a line torn by a short burst of interference, with noise in its
+  // blanking and across a stretch of its picture, is shown as it was a frame ago, two frames in a row at most, while
+  // such lines are rare: a weak signal's noise is shown as it is. A line that is noise from end to end (a dropout) is
+  // held the same way, however many there are.
+  bool hold_torn : 1 = false;
+  // Noise filter (noise_filter.h, fpvDROID's; with the comb filter only): a signal's noise taken out of the level
+  // parts of the picture, its colour speckle and its grain, by how noisy the bursts say the colour is
+  // (BurstLock::noise). Edges and texture stay. Little is done to a clean signal, and nothing to a picture without
+  // colour (the bursts tell the noise).
+  bool noise_filter : 1 = false;
 };
 
 // Low latency: how many field lines a strip (PictureOpts::strips) holds: ~2 ms of picture, 8 strips a field NTSC,
@@ -142,6 +175,8 @@ constexpr int kStripRows = 32;
 
 class Decoder;
 class ChannelFilter;
+class Ridge;
+class CarrierTrack;
 
 // IQ (at fs_in) -> [halfband x2 when fs_in < 20e6] -> DC removal -> NCO -> [halfband /2 when fs_in >= 40e6] ->
 // [channel filter, while the sync is noisy] -> FM discriminator -> Decoder. The decoder runs at 20 MS/s either way: the
@@ -158,8 +193,15 @@ public:
   // The two halves, for running them on two threads: demod() -> discriminator output (MHz at fs_demod),
   // decode() -> frames. Each half is single-threaded.
   // t_end: when the adapter took the last sample of d (steady clock, s; 0: not known), for the frames' LineTimes.
-  void demod(const cf *x, size_t n, std::vector<float> &out);
-  void decode(const std::vector<float> &d, double t_end = 0);
+  // noisy (null: not wanted): filled with decode()'s marks of out where the carrier follower has them, else emptied.
+  void demod(const cf *x, size_t n, std::vector<float> &out, std::vector<uint8_t> *noisy = nullptr);
+  // The same of a stream in 16-bit floats (their bits: every I at r, every Q at q; in ADC steps, as
+  // Combiner::process makes it of the ADC's integers): only where takes_halves() says so (fpvDROID's IqBlock).
+  void demod_halves(const uint16_t *r, const uint16_t *q, size_t n, std::vector<float> &out,
+                    std::vector<uint8_t> *noisy = nullptr);
+  bool takes_halves() const { return _half_demod != nullptr; }
+  // noisy: of every 32 of d (TornLines::kMark), whether they are noise more than signal (null: not known).
+  void decode(const std::vector<float> &d, double t_end = 0, const uint8_t *noisy = nullptr);
   DecoderStats stats() const;
   double fs_demod() const { return _fs_out; }
   // Where the video's energy lies, MHz from the carrier, as the stream's spectrum shows it (ChannelFilter::span;
@@ -191,6 +233,30 @@ private:
   void set_shift(double shift_hz);
   void tune(double hz);
   Decoder *_dec;
+  Ridge *_ridge = nullptr;         // the ridge demodulator (ridge.h); null: none (DecoderOpts::ridge)
+  void hand_over(const float *r, const float *q, float *d, int n, float centre, bool look);
+  // The carrier followed, behind the channel filter (DecoderOpts::follow_carrier; null: not); that filter's output
+  // with the samples before it in front, which the follower reads back over and the discriminator reads as late;
+  // the decoder's line period (decode()'s, 0: it has none), and the one the demod() in hand follows by (0: it does not)
+  CarrierTrack *_track = nullptr;
+  // At 40 MS/s on a core with 16-bit floats (DecoderOpts::half_floats; not with the ridge without the follower): demod()'s mixer,
+  // halfband, channel filter and discriminator in them (half_demod.h, fpvDROID's). Null: in 32-bit floats.
+  class HalfDemod;
+  HalfDemod *_half_demod = nullptr;
+  void demod_any(const cf *x, const uint16_t *hr, const uint16_t *hq, size_t n, std::vector<float> &out,
+                 std::vector<uint8_t> *noisy);
+  static constexpr int kPast = 64;
+  WithHistory<float, kPast> _past_r, _past_q;
+  std::atomic<float> _period{0};
+  float _follow = 0;
+  std::vector<uint8_t> _noisy;  // feed()'s
+  // The hand-over from the follower to the ridge, with both (demod.cpp): the carrier over the noise in 10 MHz as the
+  // follower reads it, a ratio, lately; the ridge is in by it; and the follower's marks on their way to being as
+  // late as the ridge makes the stream
+  std::atomic<float> _over{4};
+  // the ridge looks; no signal at all; the ridge is in; and the follower rests meanwhile
+  bool _armed = false, _none = false, _weak = false, _rest = false;
+  std::deque<uint8_t> _late_marks;
   ChannelFilter *_chan = nullptr;  // the channel filter (channel_filter.h); null: none (DecoderOpts::channel_filter)
 };
 
