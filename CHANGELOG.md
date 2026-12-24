@@ -10,7 +10,8 @@
   not yet tried on a phone.
 - **No more grey bands on analog at 10 MS/s** (phone, Quest and web): with that camera part of the rows, often the middle
   third, lost their colour. The narrow band leaves little of the signal's colour reference, and the decoder took it for
-  too weak to go by. It now allows for the band. Not yet watched on a phone or a Quest.
+  too weak to go by. It now allows for the band. On a Quest 3S there is less grey, though some still shows; not yet
+  tried on a phone.
 - **No more black screens on analog when data is lost on the way from the adapter** (phone, Quest and web): a browser at
   40 MS/s loses short stretches of the signal, and after them the picture could go dark for up to a few seconds. The
   decoder is now told how much is missing and carries on where the signal is. In Chrome at 40 MS/s: 19 and 20 dark
