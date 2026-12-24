@@ -120,7 +120,7 @@ class QuestActivity : MainActivity() {
         val stats = statsOn && !panelShown
         hud.show(HudState(v, pos, PICTURE_DEG, plate,
             prefs.readout && !panelShown, if (stats) sysStats(rs) else emptyList(), if (stats) stageStats(rs) else emptyList(),
-            hot = zone == ZONE_HUD, held = sideHeld(zone) != null))
+            hot = zone == ZONE_HUD, from = if (sideHeld(zone) != null) posOf(prefs.readoutPos) else null))
     }
 
     override fun cardUp(up: Boolean) {
@@ -235,6 +235,7 @@ class QuestActivity : MainActivity() {
     fun onXrStrip(shown: Boolean, zone: Int) {
         main.post { this.zone = zone; bar.show(shown, zone); strip(); drawHud() }
     }
+    fun onXrCarry(x: Float, y: Float) { main.post { hud.carry(x, y) } }
     fun onXrHud(side: Int) {   // before the zone goes back (quest_jni.cpp): the HUD does not flash at its old side
         main.post { prefs.readoutPos = Pos.values()[side].pref; settingChanged("readout_pos") }
     }

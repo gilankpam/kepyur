@@ -4,17 +4,19 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.text.TextPaint
 import android.text.TextUtils
 import android.view.View
 
 /** What the Quest's HUD shows. [plate]: a dark ground under the texts (the room is behind them). [readout]: the
- *  setting's. [sys] and [stages]: the Stats; both empty, none. [hot]: a hand points at the readout; [held]: a hand
- *  holds it, and [pos] is where it would drop it. */
+ *  setting's. [sys] and [stages]: the Stats; both empty, none. [hot]: a hand points at the readout; [from]: a hand
+ *  holds it, taken from there, and [pos] is where it would drop it. */
 data class HudState(val v: VideoState, val pos: Pos, val deg: Int, val plate: Boolean, val readout: Boolean,
                     val sys: List<Pair<String, String>>, val stages: List<Pair<String, String>>,
-                    val hot: Boolean = false, val held: Boolean = false)
+                    val hot: Boolean = false, val from: Pos? = null)
 
+private const val SLIDE_MS = 150f
 private const val PLATE = 0xD6040608.toInt()   // Void at 84 %, as the phone's pill
 
 /** Around the Quest's picture: the edge meters (antenna bars with the dB at their end, channel, fps and latency), the
@@ -31,23 +33,73 @@ class QuestHud(ctx: Context) : View(ctx) {
     /** null: nothing (the status card is up). */
     fun show(state: HudState?) {
         if (state == s) return
+        val was = s?.from
         s = state
+        if (state?.from != null && was == null) {
+            val b = layout(state, state.from).readout
+            x = (b.l + b.r) / 2; y = (b.t + b.b) / 2
+            gripped = false
+        }
+        slideFrom = if (state?.from == null && was != null) SystemClock.uptimeMillis() else if (state == null || state.from != null) 0 else slideFrom
         invalidate()
     }
+
+    // The middle of the HUD in the hand, which has it where it took it; let go, it slides from there to its place.
+    private var x = 0f
+    private var y = 0f
+    private var gripX = 0f
+    private var gripY = 0f
+    private var gripped = false
+    private var slideFrom = 0L   // uptime ms; 0: it does not
+
+    /** The hand that holds the HUD points here. */
+    fun carry(toX: Float, toY: Float) {
+        if (s?.from == null) return
+        if (!gripped) { gripped = true; gripX = x - toX; gripY = y - toY }
+        x = toX + gripX; y = toY + gripY
+        invalidate()
+    }
+
+    private fun layout(s: HudState, pos: Pos) = hudLayout(pos, s.deg, s.v.antennas.size, s.plate)
 
     override fun onDraw(c: Canvas) {
         val s = s ?: return
         c.scale(width / SHEET_W, width / SHEET_W)
-        val beside = s.pos == Pos.LEFT || s.pos == Pos.RIGHT
-        val l = hudLayout(s.pos, s.deg, s.v.antennas.size, s.plate)
-        if (s.readout) {
-            if (!s.held) piece(c, l.readout, l.pad) { if (beside) meters(c, it, s) else lines(c, it, s) }
-            if (s.hot || s.held) outline(c, l.readout, if (s.held) K.ACCENT else 0xB0EEF3F6.toInt())
+        val l = layout(s, s.pos)
+        if (s.from != null) {
+            for (p in Pos.values()) if (p != s.pos) outline(c, layout(s, p).readout, 0x50EEF3F6)
+        } else if (s.readout) {
+            val left = if (slideFrom == 0L) 0f else 1 - (SystemClock.uptimeMillis() - slideFrom) / SLIDE_MS
+            if (left > 0) {
+                readoutAt(c, s, s.pos, left * left)
+                postInvalidateOnAnimation()
+            } else {
+                slideFrom = 0
+                readoutAt(c, s, s.pos, 0f)
+                if (s.hot) outline(c, l.readout, 0xB0EEF3F6.toInt())
+            }
         }
         if (s.sys.isNotEmpty()) {
             piece(c, l.stats, l.pad) { stats(c, it, s) }
         }
         s.v.pill?.let { pill(c, l, it) }
+        if (s.from != null) {
+            outline(c, l.readout, K.ACCENT)
+            val b = layout(s, s.from).readout
+            c.saveLayerAlpha(x - b.w / 2 - 8, y - b.h / 2 - 8, x + b.w / 2 + 8, y + b.h / 2 + 8, 200)   // see-through
+            readoutAt(c, s, s.from, 1f)
+            c.restore()
+        }
+    }
+
+    /** The readout as it is at [pos], [k] of the way from there to the hand. */
+    private fun readoutAt(c: Canvas, s: HudState, pos: Pos, k: Float) {
+        val l = layout(s, pos)
+        val b = l.readout
+        c.save()
+        c.translate(k * (x - (b.l + b.r) / 2), k * (y - (b.t + b.b) / 2))
+        piece(c, b, l.pad) { if (pos == Pos.LEFT || pos == Pos.RIGHT) meters(c, it, s.v, pos) else lines(c, it, s.v, pos) }
+        c.restore()
     }
 
     private fun outline(c: Canvas, b: Box, color: Int) {
@@ -112,10 +164,9 @@ class QuestHud(ctx: Context) : View(ctx) {
     }
 
     /** Left and right: the bars standing beside the picture, the texts outside them, down at their foot. */
-    private fun meters(c: Canvas, b: Box, s: HudState) {
-        val v = s.v
+    private fun meters(c: Canvas, b: Box, v: VideoState, pos: Pos) {
         val textW = 102f
-        val right = s.pos == Pos.LEFT   // the texts end at the bars
+        val right = pos == Pos.LEFT   // the texts end at the bars
         val x = if (right) b.l + textW else b.r - textW
         val mid = 28f
         val small = 20f
@@ -152,11 +203,10 @@ class QuestHud(ctx: Context) : View(ctx) {
     }
 
     /** Above and under: a line of text, and the bars lying between it and the picture. */
-    private fun lines(c: Canvas, b: Box, s: HudState) {
-        val v = s.v
+    private fun lines(c: Canvas, b: Box, v: VideoState, pos: Pos) {
         val gap = 14f
-        val textT = if (s.pos == Pos.TOP) b.t else b.b - 38
-        val barsT = if (s.pos == Pos.TOP) b.t + 38 + gap else b.t
+        val textT = if (pos == Pos.TOP) b.t else b.b - 38
+        val barsT = if (pos == Pos.TOP) b.t + 38 + gap else b.t
         val base = textT + 38 * 7 / 8f
         val (big, under) = heading(v.channel)
         pen(38f, K.TEXT, true); val x = put(c, big, b.l, base) + 10

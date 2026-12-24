@@ -74,6 +74,8 @@ void run() {
                     strip = s;
                     call(env, "onXrStrip", "(ZI)V", jboolean(s.shown), jint(s.zone));
                 }
+                if (const quest::StripOut s = screen.strip(); s.zone >= quest::kHudLeft)
+                    call(env, "onXrCarry", "(FF)V", jfloat(s.x), jfloat(s.y));
             }
             std::lock_guard<std::mutex> l(g_m);
             g_screen = nullptr;

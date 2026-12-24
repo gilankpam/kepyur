@@ -37,6 +37,7 @@ struct StripOut {
     bool moved = false;   // the picture was left somewhere, or its mode changed: to be saved
     int opacity = -1;     // the room's, %, in steps of 5, when a held pinch comes to a new one
     int hud = -1;         // the HUD was dropped at this side: Pos's number
+    float x = 0, y = 0;   // where the hand has the HUD, while it holds it: the line's end, the sheet's units
 };
 
 class StripHands {

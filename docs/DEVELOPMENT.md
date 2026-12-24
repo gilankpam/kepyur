@@ -84,8 +84,8 @@ place for each mode are saved (`screen_spots`); for the room the angles are from
 start the picture is hung there from where the head is. "Raised" is `kBelowEyes` and `kReach` in `strip_hands.cpp`:
 hands on a radio's sticks must stay under it. The hand and its line are a GL layer of our own (`hand_view.cpp`),
 drawn and submitted only while a hand is raised. Hands come only with hand tracking and with the menu window closed.
-A pinch on the HUD drags it to another side (`side_at`): while it is held only its outline shows, and the Stats, the
-pill and the strip are placed as for that side; the drop saves `readout_pos`.
+A pinch on the HUD drags it to another side (`side_at`): while it is held it goes with the hand (`QuestHud.carry`, the
+overlay redrawn each frame until the drop), and the Stats, the pill and the strip are placed as for that side; the drop saves `readout_pos`.
 Stats: Settings › About › Developer tools.
 
 Passthrough costs CPU: with it on the decoder dropped 60 to 150 blocks in most 5 s, with it off none in 35 s (Quest

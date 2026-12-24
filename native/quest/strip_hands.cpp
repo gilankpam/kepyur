@@ -161,6 +161,7 @@ StripOut StripHands::update(const HandIn hands[2], const Pose* known, Hang& hang
         pointer = held_by_;
         out.zone = took_ == kHud ? side_ : took_ == kOpacity ? kDimming : kDragging;
         if (took_ != kHud) dot_x_ = took_ == kOpacity ? 608 : 720, dot_y_ = in.y;
+        else out.x = dot_x_, out.y = dot_y_;
     }
     dotted_ = pointer >= 0;
     if (dotted_) {

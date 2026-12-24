@@ -261,6 +261,19 @@ static void hud_goes_to_a_side() {
     puts("ok hud_goes_to_a_side");
 }
 
+static void hud_is_carried() {
+    Rig r;
+    r.in.hud = kTopHud;
+    r.step(r.at(700, 280, kOpen));
+    StripOut o = r.step(r.at(700, 280, kShut));
+    assert(std::fabs(o.x - 700) < 1 && std::fabs(o.y - 280) < 1);
+    o = r.step(r.at(1000, 500, kShut));
+    assert(o.x > 710 && o.x < 990);   // smoothed
+    for (int i = 0; i < 40; ++i) o = r.step(r.at(1000, 500, kShut));
+    assert(std::fabs(o.x - 1000) < 1 && std::fabs(o.y - 500) < 1);
+    puts("ok hud_is_carried");
+}
+
 static void hud_drag_given_up() {
     for (int how = 0; how < 3; ++how) {   // the hand is lost, the HUD goes (the status card), the room moves
         Rig r;
@@ -318,6 +331,7 @@ int main() {
     no_room_no_button();
     hud_is_pointed_at();
     hud_goes_to_a_side();
+    hud_is_carried();
     hud_drag_given_up();
     line();
 }

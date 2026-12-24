@@ -49,7 +49,7 @@ class QuestBar(ctx: Context) : View(ctx) {
         }
         val hot = held || zone == 1
         bar(c, 645f, 795f, if (hot) 6f else 4f, if (held) K.ACCENT else if (hot) K.TEXT else 0xB0EEF3F6.toInt())
-        if (held) return
+        if (held || zone > ZONE_HUD) return   // (the HUD held: its places' outlines are there)
         if (room) button(c, 608f, half, on = false, hot = zone == 2)
         button(c, 832f, if (follow) goggles else pin, on = false, hot = zone == 3)
         button(c, 880f, centre, on = false, hot = zone == 6)
