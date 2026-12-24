@@ -316,6 +316,85 @@ static void the_levels_jump_with_a_flashing_light() {
     }
 }
 
+// Blocks of the stream lost, the decoder told how much (FrontEnd::lost): its lines and fields run on over the holes.
+// Nothing re-phases, no hold begins, no picture goes missing, and soon after the last hole they are the whole signal's
+// again. Every second block of 50, and single holes up to 90 ms (a decode thread that was away). Not told, the first
+// of these re-phases the grid or has the hold take over.
+static void the_lines_run_on_over_lost_blocks() {
+  struct Loss {
+    int gone, kept, times;
+    bool told = true;
+  };
+  constexpr double kBlockS = 4096 / kFs;
+  for (const Tv *tv : kBothTv) {
+    const Signal s = moving_stripes(0.8, *tv);
+    const Watched whole = watched(s, PictureOpts{});
+    for (const Loss l : {Loss{1, 1, 25}, Loss{17, 0, 1}, Loss{220, 0, 1}, Loss{440, 0, 1}, Loss{1, 1, 25, false}}) {
+      std::vector<Picture> pics;
+      FrontEnd fe(kFs, 0, [&](const Frame &f) {
+        if (f.finished()) pics.push_back(Picture{std::vector<uint8_t>(f.data, f.data + static_cast<size_t>(f.width) * f.height * 4), f.times});
+      });
+      int missing = 0;
+      const int first = static_cast<int>(0.4 / kBlockS), end = first + (l.gone + l.kept) * l.times;
+      for (int i = 0; static_cast<size_t>(i) * 4096 < s.d.size(); i++) {
+        if (i >= first && i < end && (i - first) % (l.gone + l.kept) < l.gone) {
+          missing++;
+          continue;
+        }
+        if (missing && l.told) fe.lost(missing * kBlockS);
+        missing = 0;
+        const size_t at = static_cast<size_t>(i) * 4096;
+        fe.decode({s.d.begin() + at, s.d.begin() + std::min(s.d.size(), at + 4096)});
+      }
+      const DecoderStats st = fe.stats();
+      const size_t after = static_cast<size_t>(tv->fields(0.8 - end * kBlockS)) - 2;
+      const bool ok = l.told ? st.rephases == 0 && st.holds == 0 && st.losses == 0 && pics.size() == whole.pics.size() &&
+                                 same_pictures(pics, whole.pics, after, 2)
+                           : st.rephases + st.holds > 0;
+      CHECK(ok);
+      if (shown(ok))
+        std::fprintf(stderr, "  %s, %d x %d blocks lost%s: %llu re-phases, %llu holds, %llu losses, %zu pictures of %zu, the last %zu %s\n",
+                     tv->std.name, l.times, l.gone, l.told ? "" : " (not told)", (unsigned long long)st.rephases,
+                     (unsigned long long)st.holds, (unsigned long long)st.losses, pics.size(), whole.pics.size(), after,
+                     same_pictures(pics, whole.pics, after, 2) ? "the same" : "not the same");
+    }
+  }
+}
+
+// The line a hole cuts in two is the one left out, wherever in a line the hole begins: with every line of the picture
+// alike, no row of any picture changes and no levels are read off the cut.
+static void a_hole_anywhere_in_a_line_leaves_no_mark() {
+  // (an NTSC line is no whole number of samples: its edges are drawn up to 18 of 255 apart from line to line, PAL's
+  // the same. The wrong line left out: 54 and more)
+  constexpr int kWithin = 24;
+  for (const Tv *tv : kBothTv) {
+    const double T = tv->line_us * kUs;
+    const Signal s = video(0.3, on_the_grid, edge_line, *tv);
+    const Watched whole = watched(s, PictureOpts{});
+    for (int place = 0; place < 16; place++) {
+      std::vector<Picture> pics;
+      FrontEnd fe(kFs, 0, [&](const Frame &f) {
+        if (f.finished()) pics.push_back(Picture{std::vector<uint8_t>(f.data, f.data + static_cast<size_t>(f.width) * f.height * 4), f.times});
+      });
+      // (100 lines into a field, 3.7 lines long)
+      const size_t from = std::llround((10 * tv->per_field / 2 + 100 + place / 16.0) * T), to = from + std::llround(3.7 * T);
+      const auto feed_part = [&](size_t a, size_t b) {
+        for (; a < b; a += 4096) fe.decode({s.d.begin() + a, s.d.begin() + std::min(b, a + 4096)});
+      };
+      feed_part(0, from);
+      fe.lost(static_cast<double>(to - from) / kFs);
+      feed_part(to, s.d.size());
+      const DecoderStats st = fe.stats();
+      const bool ok = same_pictures(pics, whole.pics, 0, kWithin) && st.level_jumps == whole.st.level_jumps && st.rephases == 0;
+      CHECK(ok);
+      if (shown(ok))
+        std::fprintf(stderr, "  %s, a hole from %d/16 of a line: %zu pictures of %zu, %s, %llu level jumps\n", tv->std.name, place,
+                     pics.size(), whole.pics.size(), same_pictures(pics, whole.pics, 0, kWithin) ? "the same" : "not the same",
+                     (unsigned long long)st.level_jumps);
+    }
+  }
+}
+
 // And the picture keeps its brightness: its grey is drawn against the levels as they are after the jump, the lines
 // that showed the jump against their own.
 static void the_picture_keeps_its_grey_through_a_jump() {
@@ -982,6 +1061,8 @@ int main() {
   frames_say_when_their_lines_were_taken();
   the_window_keeps_the_whole_picture();
   the_levels_jump_with_a_flashing_light();
+  the_lines_run_on_over_lost_blocks();
+  a_hole_anywhere_in_a_line_leaves_no_mark();
   the_picture_keeps_its_grey_through_a_jump();
   the_levels_slide_down_every_field();
   the_rhythm_on_line_numbers();

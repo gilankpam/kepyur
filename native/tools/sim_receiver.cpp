@@ -4,7 +4,9 @@
 // antenna), that is played as path B of each word and the adapter has two paths. Env: KP_SIM_FILE (.cs16, 40 MS/s), KP_SIM_CENTRE (Hz, the
 // recording's hardware centre; default 5770e6), KP_SIM_JAM_S (seconds after the first
 // start at which the stream jams as the chip's send path does on a Quest 3S: no more banks, restarts that fail,
-// then Error; a new open() streams again), KP_SIM_JAM_OPENS (that many opens after the jam jam at once too).
+// then Error; a new open() streams again), KP_SIM_JAM_OPENS (that many opens after the jam jam at once too),
+// KP_SIM_LOSE ("25/1": once a second 25 banks are lost, each with 1 kept after it, as BankMeta::gap says it;
+// "25/1/stale": they come, marked stale).
 #include <chrono>
 #include <cmath>
 #include <complex>
@@ -13,6 +15,7 @@
 #include <cstring>
 #include <random>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "receiver.h"
@@ -147,6 +150,11 @@ void Receiver::worker() {
   const char *jam = std::getenv("KP_SIM_JAM_S");
   const bool again = g_jammed && g_jam_opens > 0;  // this open jams before its first bank
   const auto t_jam = std::chrono::steady_clock::now() + std::chrono::duration<double>(jam && !again ? std::atof(jam) : 0);
+  int lose = 0, keep = 0;
+  const char *lose_env = std::getenv("KP_SIM_LOSE");
+  if (lose_env) std::sscanf(lose_env, "%d/%d", &lose, &keep);
+  const bool as_stale = lose_env && std::strstr(lose_env, "stale");
+  uint32_t gap = 0;
   while (_active) {
     if (jam && (!g_jammed || again) && std::chrono::steady_clock::now() >= t_jam) {
       g_jam_opens -= again;
@@ -217,7 +225,16 @@ void Receiver::worker() {
     }
     ph = std::arg(lo);
     m.seq = seq++;
-    _sink(bank.data(), bank.size(), m);
+    const uint64_t in_s = m.seq % static_cast<uint64_t>(m.fs / N);  // the bank's place in its second, from 0.5 s on
+    const uint64_t at = in_s - static_cast<uint64_t>(m.fs / N / 2);
+    const bool lost = in_s >= m.fs / N / 2 && at < static_cast<uint64_t>(lose) * (keep + 1) && at % (keep + 1) == 0;
+    m.stale = lost && as_stale;
+    if (lost && !as_stale) {
+      gap++;
+    } else {
+      m.gap = std::exchange(gap, 0);
+      _sink(bank.data(), bank.size(), m);
+    }
     {
       std::lock_guard<std::mutex> l(_m);
       _st.banks++;

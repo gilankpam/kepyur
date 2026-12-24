@@ -221,6 +221,8 @@ public:
   bool takes_halves() const { return _half_demod != nullptr; }
   // noisy: of every 32 of d (TornLines::kMark), whether they are noise more than signal (null: not known).
   void decode(const std::vector<float> &d, double t_end = 0, const uint8_t *noisy = nullptr);
+  // decode()'s side, ahead of the block after a hole in the stream: so many seconds of it are missing there.
+  void lost(double seconds);
   DecoderStats stats() const;
   double fs_demod() const { return _fs_out; }
   // Where the video's energy lies, MHz from the carrier, as the stream's spectrum shows it (ChannelFilter::span;

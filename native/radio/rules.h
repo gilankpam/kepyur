@@ -68,14 +68,14 @@ void drop_unseen(std::vector<Pilot> &list, int64_t pass_t0_ms);
 inline constexpr double kBeside40 = 6e6;
 double analog_centre(double hz, double fs);
 
-// Banks the receiver dropped (BankMeta::gap) go on as zeros where they are few, so the stream keeps its time. How many
-// in a row at most; a longer gap is left out, and what comes after it follows at once. A watch: 4 ms of them. After 6 ms
-// of zeros and more the decoder can move its line grid over and over on the signal that comes back, for seconds at
-// times (25 recorded losses on an NTSC VTX at 20 MS/s, 2026-12-19: 72 of 150 replays, with this limit none); after a
-// gap left out it moves it once or so. A scan's capture starts over at a gap that is left out (scan_analog), and might
-// never end on a slow link, so all but a watch have 250.
-inline constexpr double kGapFillS = 4e-3;
-uint32_t gap_fill(bool watch, double bank_s);
+// A full queue of blocks on their way to the decoder (Radio::MBlock, DBlock) lets go of its oldest, which is returned:
+// the one behind it says how much is missing ahead of it, unless it is for another decoder (fe).
+template <typename Block> Block drop_oldest(std::deque<Block> &q) {
+  Block gone = std::move(q.front());
+  q.pop_front();
+  if (!q.empty() && q.front().fe == gone.fe) q.front().lost += gone.span + gone.lost;
+  return gone;
+}
 
 // Stream restarts during a watch: unstable at 3 or more within the last 5 s.
 class FaultWindow {

@@ -63,6 +63,9 @@ public:
   // one. What the fold holds was folded on the old grid.
   void jumped();
 
+  // The stream left out k samples (Decoder::lost): the places kept from before are so much further back.
+  void lost(double k) { _sure_start -= k, _base_start -= k, _mid_start -= k; }
+
   // A line has ended, its own hsync found or not.
   void count(bool found) {
     _found = (_found << 1) | (found ? 1u : 0u);

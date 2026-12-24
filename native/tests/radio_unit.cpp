@@ -377,19 +377,23 @@ static void test_analog_centre() {
   }
 }
 
-// Dropped banks go on as zeros for 4 ms at most on a watch, whatever the rate; a scan has what it had.
-static void test_gap_fill() {
-  for (double fs : {40e6, 20e6, 10e6, 5e6, 2.5e6}) {
-    const double bank_s = 8192 / fs;
-    const uint32_t n = gap_fill(true, bank_s);
-    assert(n >= 1 && n * bank_s <= kGapFillS && (n + 1) * bank_s > kGapFillS);
-    assert(gap_fill(false, bank_s) == 250);
-  }
+// A full queue's oldest block goes: the next one says how much is missing, holes ahead of the dropped one included. Not
+// told to another decoder's block.
+static void test_drop_oldest_tells_the_next() {
+  struct Block {
+    int fe;
+    double span, lost;
+  };
+  std::deque<Block> q{{1, 2, 0.5}, {1, 2, 0.25}, {2, 2, 0}};
+  assert(drop_oldest(q).lost == 0.5);
+  assert(q.size() == 2 && q.front().lost == 2.75);
+  drop_oldest(q);
+  assert(q.size() == 1 && q.front().lost == 0);
 }
 
 int main() {
+  test_drop_oldest_tells_the_next();
   test_analog_centre();
-  test_gap_fill();
   test_analog_gain();
   test_scan_centres_without_low_band();
   test_scan_centres_with_low_band();

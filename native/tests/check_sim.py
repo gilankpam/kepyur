@@ -113,6 +113,18 @@ def analog(sim):
     check(st['video']['locked'] and st['video']['fps'] >= 45 and st['latency']['field'] > 5 and len(steady) > 100 * fb and differ > 0.1,
           'stabilize: locked, %.0f fps, the field stage is %.1f ms, decode %.1f ms, %.0f %% of the picture changed'
           % (st['video']['fps'], st['latency']['field'], st['latency']['decode'], 100 * differ), st)
+    # banks lost once a second, 25 of them with 1 kept after each (a browser's bursts at 40 MS/s), or marked stale: the
+    # decoder is told how much is missing, and no picture goes dark (before: up to 2.6 s at a time). The recording
+    # starts over every 3 s, and the grid moves once for that.
+    for rate, lose in (('40', '25/1'), ('10', '25/1/stale')):
+        st, out = run(sim, ['--watch', '%.1f' % p[0]['mhz'], '--antennas', '2', '--rate', rate, '--frames'], 7,
+                      KP_SIM_LOSE=lose, **env)
+        light = [sum(f) / len(f) for f in (out[i + 1:i + fb:4096 + 4] for i in range(60 * fb, len(out) - fb + 1, fb))]
+        mid = sorted(light)[len(light) // 2]
+        dark = sum(abs(v - mid) > 0.25 * mid for v in light)
+        moved = sum('re-phased' in l for l in ERR)
+        check(st['video']['locked'] and len(light) > 200 and not dark and moved <= 3,
+              'banks lost (%s at %s MS/s): %d of %d pictures dark, %d re-phases' % (lose, rate, dark, len(light), moved), st)
     # a retune to nothing (5880 MHz: noise): its first status (~0.5 s in) is not the last channel's lock
     st, _ = run(sim, ['--watch', '%.1f' % p[0]['mhz'], '--retune', '4.45', '5880'], 7, **env)
     before = [s for s in LINES if s.get('watch', {}).get('mhz') != 5880]
