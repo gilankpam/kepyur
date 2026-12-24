@@ -57,7 +57,7 @@ void FrontEnd::bring_up(const cf *x, size_t n) {
   if (_seam->look(x, n)) {
     KP_LOGI("video: 10 MS/s: the band runs %+.1f..%+.1f MHz%s", _seam->centre() - 5, _seam->centre() + 5,
             _seam->tore() ? ", and the signal is acquired by that" : "");
-    if (_seam->tore()) _recut.store(true, std::memory_order_relaxed);
+    if (_seam->tore()) _cuts++;
   }
   float h[D / 2 + 1], g[D / 2 + 1];
   for (int t = 0; t <= D / 2; t++) {

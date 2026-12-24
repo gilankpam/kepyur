@@ -342,6 +342,7 @@ int main(int argc, char **argv) {
     const auto tb = std::chrono::steady_clock::now();
     if (hole > 0 && burst_as == "told") fe.lost(hole);
     hole = 0;
+    fe.cut_at(fe.cuts());
     fe.decode(dbuf, 0, noisy.empty() ? nullptr : noisy.data());
     t_demod += std::chrono::duration<double>(tb - ta).count();
     t_decode += std::chrono::duration<double>(std::chrono::steady_clock::now() - tb).count();

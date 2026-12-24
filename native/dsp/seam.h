@@ -15,7 +15,11 @@ namespace kp {
 
 class Seam {
 public:
-  explicit Seam(double fs) : _step(fs / kN / 1e6) {}
+  // shift_hz: the carrier watched, from the chip's centre. A bright picture leaves no more room between white and the sync
+  // tip than there is between the tip and black, and a cut there would take the tip off: that one would put the band's
+  // middle 1.4 MHz and more over the carrier, the right one puts it under.
+  Seam(double fs, double shift_hz)
+      : _step(fs / kN / 1e6), _highest(static_cast<int>(std::clamp(shift_hz / 1e6 + kOverMhz, 0.0, kMostMhz) / _step)) {}
 
   // The stream as it came. True: the cut has moved (centre()).
   bool look(const cf *x, size_t n) {
@@ -48,7 +52,7 @@ public:
     };
     int best = _at;
     double least = cost(_at) / kBetter;
-    for (int at = -most; at <= most; at++)
+    for (int at = -most; at <= _highest; at++)
       if (const double c = cost(at); c < least) least = c, best = at;
     // What lay between the two cuts now comes in 10 MHz away: signal, or only the noise there is at the new one?
     const auto bin = [&](int at) { return _pow[static_cast<size_t>(kN / 2 + at) % kN]; };
@@ -57,7 +61,12 @@ public:
     for (const double p : _pow) all += p;
     for (int at = std::min(_at, best); at <= std::max(_at, best); at++) moved += bin(at) - floor;
     _tore = moved > kSignal * all;
-    _pow.fill(0);
+    // A look goes on counting in the ones after it: one that the picture or a fade left short of a part of the signal
+    // does not move the cut. Not one of noise alone, which is flat: a signal that comes on is seen for itself.
+    double top = 0;
+    for (int at = -static_cast<int>(kN) / 2; at < static_cast<int>(kN) / 2; at++) top = std::max(top, cost(at));
+    const double keep = top > kSignalOver * cost(best) ? kKeep : 0;
+    for (double &p : _pow) p *= keep;
     if (best == _at) return false;
     _at = best;
     return true;
@@ -68,15 +77,20 @@ public:
   double centre() const { return _at * _step; }
 
 private:
-  static constexpr size_t kN = 128, kEvery = 2048;
-  static constexpr int kWindows = 256;  // a look: 52 ms
-  static constexpr double kBlurMhz = 1, kMostMhz = 2;
+  // A stretch of kN every kEvery: 3.62 lines PAL, 3.64 NTSC, so that a look goes over the whole of the line. (At 2048, 3.2
+  // lines PAL, it saw five places of it, now with the sync among them and now without, and the cut went to the tip.)
+  static constexpr size_t kN = 128, kEvery = 2315;
+  static constexpr int kWindows = 256;  // a look: 59 ms
+  static constexpr double kBlurMhz = 1, kMostMhz = 2, kOverMhz = 0.7;
   static constexpr double kBetter = 2;  // the cut moves for half the power: on noise alone it stays
+  static constexpr double kKeep = 0.7;
+  static constexpr double kSignalOver = 4;  // the band's fullest place over its emptiest: noise 1.1, signals 12 and more
   // The share of the power that is signal, not noise: what NTSC recordings have between the cuts is 0.06 % and less, a PAL
   // camera's sync tip mostly 0.1 to 3 % (on the chip's slope). Set low: a needless start costs 60 ms of picture, a missed
   // one can cost seconds
   static constexpr double kSignal = 0.0008;
   const double _step;                   // MHz a bin
+  const int _highest;                   // the highest the band's middle may go, in bins
   const Fft _fft{kN};
   const std::vector<float> _win = hann(kN);
   std::array<cf, kN> _buf, _bins;

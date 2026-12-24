@@ -128,8 +128,11 @@ public:
     vert.reset();
   }
 
-  // What the stream was so far says nothing of what comes: the signal is acquired anew.
-  void start_over() { restart_acquisition(); }
+  // What the stream was so far says nothing of what comes: the signal is acquired anew. Not when it has been locked for
+  // longer than the cut takes to follow a signal that comes on (a look or two of 59 ms): that lock was right.
+  void start_over() {
+    if (acquiring || static_cast<double>(lines) * T / fs < 0.2) restart_acquisition();
+  }
 
   // A block of discriminator output, MHz.
   // Each piece of up to kPiece samples goes through in two passes. First the filters over the whole piece
@@ -924,7 +927,7 @@ FrontEnd::FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderO
 #if defined(__aarch64__)
   if (in16 && _decimate && (!_ridge || _track)) _half_demod = new HalfDemod(_h, _chan, _track);
 #endif
-  if (_interpolate) _seam = new Seam(fs_in);
+  if (_interpolate) _seam = new Seam(fs_in, shift_hz);
   if (_interpolate) _dec->chip_filter(static_cast<float>(-shift_hz / 1e6));  // (10 MS/s: the 10 MHz channel)
   set_shift(shift_hz);
 }
@@ -959,7 +962,6 @@ DecoderStats FrontEnd::stats() const {
 void FrontEnd::decode(const std::vector<float> &d, double t_end, const uint8_t *noisy) {
   // (the filter demod() has in use now: this block's, or with the two halves on two threads that of a block
   // a moment after it, which matters to a few lines' colour when the filter changes)
-  if (_recut.exchange(false, std::memory_order_relaxed)) _dec->start_over();
   if (_chan) _dec->filtered_by(_chan->in_use());
   _dec->push_block(d.data(), d.size(), t_end, noisy);
   if (_chan) _chan->steer(_dec->sync(), static_cast<double>(d.size()) / _fs_out);
@@ -969,8 +971,13 @@ void FrontEnd::decode(const std::vector<float> &d, double t_end, const uint8_t *
 
 void FrontEnd::lost(double seconds) { _dec->lost(seconds); }
 
+void FrontEnd::cut_at(unsigned cuts) {
+  if (cuts != _cuts_seen) _cuts_seen = cuts, _dec->start_over();
+}
+
 void FrontEnd::feed(const cf *xs, size_t n) {
   demod(xs, n, _dbuf, &_noisy);
+  cut_at(_cuts);
   decode(_dbuf, 0, _noisy.empty() ? nullptr : _noisy.data());
 }
 

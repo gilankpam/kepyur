@@ -224,6 +224,11 @@ public:
   void decode(const std::vector<float> &d, double t_end = 0, const uint8_t *noisy = nullptr);
   // decode()'s side, ahead of the block after a hole in the stream: so many seconds of it are missing there.
   void lost(double seconds);
+  // At 10 MS/s the front end finds where to cut the band (seam.h), and a move of the cut through the signal makes a lock
+  // from before it worthless. cuts(): demod()'s side, how many such moves lie ahead of the end of its last block. That goes
+  // with the block to decode()'s side, cut_at(), ahead of its decode(): blocks from before the move may still wait there.
+  unsigned cuts() const { return _cuts; }
+  void cut_at(unsigned cuts);
   DecoderStats stats() const;
   double fs_demod() const { return _fs_out; }
   // Where the video's energy lies, MHz from the carrier, as the stream's spectrum shows it (ChannelFilter::span;
@@ -249,7 +254,7 @@ private:
   std::vector<cf> _up;
   void bring_up(const cf *x, size_t n);
   Seam *_seam = nullptr;           // where the 10 MS/s band is cut (seam.h); null: not brought up
-  std::atomic<bool> _recut{false};  // demod() -> decode(): the cut moved through the signal: acquire it again
+  unsigned _cuts = 0, _cuts_seen = 0;  // demod()'s side: cuts(); decode()'s: the last cut_at()
   std::vector<float> _dbuf;
   std::atomic<PictureOpts> _picture;  // set_picture(): read by the decoder at each line
   // The carrier's offset from the stream centre (Hz), to bring to 0: the constructor's, for the front end's life (the
