@@ -227,6 +227,57 @@ static void no_room_no_button() {
     puts("ok no_room_no_button");
 }
 
+static void sliders() {
+    Rig r;
+    const auto pinch = [&](float x, float y, V3 palm = kRaised) {
+        r.step(r.at(x, y, kOpen, palm), {}, 200);   // past kZoneKept: what was pointed at before
+        const StripOut o = r.step(r.at(x, y, kShut, palm));
+        r.step(r.at(x, y, kOpen, palm));
+        return o.sliders;
+    };
+    assert(!pinch(720, 450, {0, -.5f, -.2f}));   // a low hand
+    assert(pinch(720, 450) && !r.hands.holding() && !pinch(500, 380));   // on the video: either way
+    assert(pinch(720, 450));
+    assert(!pinch(1150, 540) && pinch(720, 450) && !pinch(880, 775) && pinch(720, 450));   // beside it; the strip
+    assert(!pinch(560, 775) && pinch(560, 775));   // their button: either way
+    r.step(r.at(720, 590, kOpen));
+    assert(r.step(r.at(720, 590, kShut)).zone == kSliding + 1);
+    const V3 palm = pointer::rotate(turned_left(-10 / 57.29578f), kRaised);
+    int last = 0;
+    for (int i = 0; i < 60; ++i) {
+        const StripOut o = r.step(r.at(720, 590, kShut, palm));
+        assert(o.sliders && !o.moved && o.opacity < 0);
+        if (o.look >= 0) { assert(o.look == 1); last = o.look_to; }
+    }
+    assert(last == 50);
+    assert(r.step(r.at(720, 590, kOpen, palm)).hud < 0 && !r.hands.holding());
+    assert(r.step({}, {}, 800).sliders);   // they stay with no hand up
+    r.step(r.at(800, 698, kOpen), {}, 200);   // the ratio
+    StripOut o = r.step(r.at(800, 698, kShut));
+    assert(o.sliders && o.wide == 1 && o.look < 0 && !r.hands.holding());
+    assert(r.step(r.at(800, 698, kShut)).wide < 0);
+    r.in.wide = true;
+    r.step(r.at(550, 698, kOpen), {}, 200);
+    assert(r.step(r.at(550, 698, kShut)).wide < 0);   // its name does nothing
+    r.step(r.at(700, 698, kOpen), {}, 200);
+    o = r.step(r.at(700, 698, kShut));
+    assert(o.wide == 0);
+    assert(!pinch(1040, 540) && pinch(1040, 540));   // 16:9: the video there
+    r.in.wide = false;
+    assert(!pinch(1040, 540) && !pinch(1040, 540));   // 4:3: beside it
+    assert(pinch(720, 450));
+    r.step(r.at(720, 590, kOpen), {}, 200);
+    r.step(r.at(720, 590, kShut));
+    assert(r.hands.holding());
+    r.in.video = false;   // the status card comes up: no sliders, nor their button
+    const StripOut card = r.step(r.at(720, 590, kShut));
+    assert(!card.sliders && card.look < 0 && !r.hands.holding());
+    assert(!pinch(720, 450) && !pinch(560, 775));
+    r.in.video = true;
+    assert(!r.step({}).sliders && pinch(560, 775));
+    puts("ok sliders");
+}
+
 constexpr HudBox kTopHud{586, 249, 854, 312};
 
 static void hud_is_pointed_at() {
@@ -329,6 +380,7 @@ int main() {
     toggles_and_recentres();
     opacity();
     no_room_no_button();
+    sliders();
     hud_is_pointed_at();
     hud_goes_to_a_side();
     hud_is_carried();

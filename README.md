@@ -63,7 +63,9 @@ On the Quest, open the channel list and settings by pinching with your left hand
 pressing the left controller's ≡ button. To move the picture, raise a hand and point at it: a strip shows by
 the picture. Pinch its handle and drag; push or pull for the distance. Its buttons set how strongly your
 room shows, keep the picture in place or have it follow your head, and bring it back in front. Pinch
-the HUD itself to drag it to another side of the picture. The strip and this need hand tracking.
+the HUD itself to drag it to another side of the picture. Pinch the video, or the strip's sliders button, to set
+brightness, contrast, saturation and 4:3 or 16:9 over the picture; pinch again to close them. All of this needs
+hand tracking.
 
 ## Web version
 

@@ -10,8 +10,10 @@ object QuestXr {
     @JvmStatic external fun stop()
     /** [opacity]: how strongly the passthrough room shows, 0-1 */
     @JvmStatic external fun setView(passthrough: Boolean, opacity: Float)
-    /** [y]: the strip's middle (stripCentre); then the HUD's box, all 0 while it does not show */
-    @JvmStatic external fun setStrip(y: Float, l: Float, t: Float, r: Float, b: Float)
+    /** [y]: the strip's middle (stripCentre); then the HUD's box, all 0 while it does not show; [video]: not the status card;
+     *  then the sliders (LOOK), and whether the picture is 16:9 */
+    @JvmStatic external fun setStrip(y: Float, l: Float, t: Float, r: Float, b: Float, video: Boolean,
+                                   brightness: Int, contrast: Int, saturation: Int, wide: Boolean)
     /** While the menu window is open the hands are Horizon's: the scene neither draws nor follows them. */
     @JvmStatic external fun setMenuOpen(open: Boolean)
     /** The camera's rate (0: not known): the headset's refresh follows it. */

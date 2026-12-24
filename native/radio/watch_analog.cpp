@@ -196,6 +196,12 @@ void Radio::measure_snr(const std::vector<cf> &iq, double fs) {
   _snr_db = snr;
 }
 
+// (Weak signal boost: with it, Hold torn lines and the noise filter)
+PictureOpts Radio::picture_opts(bool boost) const {
+  return {.strips = _strips.load() && !_stabilize.load(), .hold_torn = boost, .noise_filter = boost,
+          .brightness = _brightness.load(), .contrast = _contrast.load(), .saturation = _saturation.load()};
+}
+
 void Radio::watch_analog(Bank &b) {
   const auto t_in = Clock::now();
   double req, req_centre;
@@ -219,8 +225,7 @@ void Radio::watch_analog(Bank &b) {
     opts.ridge = ridge;
     opts.follow_carrier = ridge && b.fs >= 20e6;
     _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, [this](const Frame &f) { on_frame(f); }, opts,
-                                     PictureOpts{.strips = _strips.load() && !_stabilize.load(), .hold_torn = ridge,
-                                                 .noise_filter = ridge});
+                                     picture_opts(ridge));
     _fe_fs = b.fs;
     _fe_shift = b.shift_hz;
     _fe_ridge = ridge;
@@ -455,8 +460,7 @@ void Radio::decode_analog_loop() {
     _lat_blk[0] = blk.usb_q_ms, _lat_blk[1] = blk.demod_ms;
     _lat_blk[2] = std::chrono::duration<float, std::milli>(ta - blk.t_done).count();
     _lat_t = ta;
-    const bool boost = _ridge.load();  // (Weak signal boost: with it, Hold torn lines and the noise filter)
-    cur->set_picture({.strips = _strips.load() && !_stabilize.load(), .hold_torn = boost, .noise_filter = boost});
+    cur->set_picture(picture_opts(_ridge.load()));
     if (blk.lost > 0) cur->lost(blk.lost);
     cur->cut_at(blk.cuts);
     cur->decode(blk.d, 0, blk.noisy.empty() ? nullptr : blk.noisy.data());

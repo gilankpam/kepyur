@@ -15,7 +15,7 @@ import android.view.View
  *  [battery]: the headset's, %. */
 data class HudState(val v: VideoState, val pos: Pos, val deg: Int, val plate: Boolean, val readout: Boolean,
                     val sys: List<Pair<String, String>>, val stages: List<Pair<String, String>>,
-                    val hot: Boolean = false, val from: Pos? = null, val battery: Int? = null)
+                    val hot: Boolean = false, val from: Pos? = null, val battery: Int? = null, val wide: Boolean = false)
 
 private const val SLIDE_MS = 150f
 private const val PLATE = 0xD6040608.toInt()   // Void at 84 %, as the phone's pill
@@ -61,7 +61,7 @@ class QuestHud(ctx: Context) : View(ctx) {
         invalidate()
     }
 
-    private fun layout(s: HudState, pos: Pos) = hudLayout(pos, s.deg, s.v.antennas.size, s.plate)
+    private fun layout(s: HudState, pos: Pos) = hudLayout(pos, s.deg, s.v.antennas.size, s.plate, s.wide)
 
     override fun onDraw(c: Canvas) {
         val s = s ?: return

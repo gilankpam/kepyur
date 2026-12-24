@@ -1,6 +1,6 @@
 // The Quest's scene for com.kepyur.app.QuestXr: one thread makes the XrScreen and runs its frames;
 // it tells QuestActivity when the layers' surfaces are there (onXrSurfaces), when the menu is asked
-// for (onXrMenu), what the hands did to the strip (onXrStrip, onXrSpots, onXrOpacity) and when the session is over (onXrEnded).
+// for (onXrMenu), what the hands did to the strip (onXrStrip, onXrSpots, onXrOpacity, onXrLook, onXrRatio) and when the session is over (onXrEnded).
 #include <android/log.h>
 #include <jni.h>
 
@@ -24,8 +24,7 @@ quest::XrScreen* g_screen = nullptr;       // while the XR thread runs it
 bool g_view_pt = false;
 float g_view_opacity = 1;
 int g_fps = 0;
-float g_strip_y = 776;
-quest::HudBox g_hud;
+quest::StripIn g_strip{776, false, 0};     // room and opacity: the screen's own
 bool g_menu_open = false;
 quest::Spots g_spots;                      // where the screen was left, for the next start
 
@@ -55,7 +54,7 @@ void run() {
                 std::lock_guard<std::mutex> l(g_m);
                 screen.set_view(g_view_pt, g_view_opacity);
                 screen.set_spots(g_spots);
-                screen.set_strip(g_strip_y, g_hud);
+                screen.set_strip(g_strip);
                 screen.set_menu_open(g_menu_open);
                 screen.follow_video(g_fps);
                 g_passthrough = screen.passthrough_available();
@@ -69,12 +68,15 @@ void run() {
                 if (screen.take_menu()) call(env, "onXrMenu", "()V");
                 if (quest::Spots s; screen.take_spots(s)) call_spots(env, s);
                 if (const int pct = screen.take_opacity(); pct >= 0) call(env, "onXrOpacity", "(I)V", jint(pct));
+                if (int i, to; screen.take_look(i, to)) call(env, "onXrLook", "(II)V", jint(i), jint(to));
+                if (const int wide = screen.take_wide(); wide >= 0) call(env, "onXrRatio", "(Z)V", jboolean(wide));
                 if (const int side = screen.take_hud(); side >= 0) call(env, "onXrHud", "(I)V", jint(side));
-                if (const quest::StripOut s = screen.strip(); s.shown != strip.shown || s.zone != strip.zone) {
+                if (const quest::StripOut s = screen.strip(); s.shown != strip.shown || s.zone != strip.zone ||
+                    s.sliders != strip.sliders) {
                     strip = s;
-                    call(env, "onXrStrip", "(ZI)V", jboolean(s.shown), jint(s.zone));
+                    call(env, "onXrStrip", "(ZIZ)V", jboolean(s.shown), jint(s.zone), jboolean(s.sliders));
                 }
-                if (const quest::StripOut s = screen.strip(); s.zone >= quest::kHudLeft)
+                if (const quest::StripOut s = screen.strip(); quest::hud_held(s.zone))
                     call(env, "onXrCarry", "(FF)V", jfloat(s.x), jfloat(s.y));
             }
             std::lock_guard<std::mutex> l(g_m);
@@ -118,11 +120,11 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_QuestXr_setView(JNIEnv*, jclass, jboo
     if (g_screen) g_screen->set_view(passthrough, opacity);
 }
 
-JNIEXPORT void JNICALL Java_com_kepyur_app_QuestXr_setStrip(JNIEnv*, jclass, jfloat y, jfloat l_, jfloat t, jfloat r, jfloat b) {
+JNIEXPORT void JNICALL Java_com_kepyur_app_QuestXr_setStrip(JNIEnv*, jclass, jfloat y, jfloat l_, jfloat t, jfloat r, jfloat b,
+                                                            jboolean video, jint brightness, jint contrast, jint saturation, jboolean wide) {
     std::lock_guard<std::mutex> l(g_m);
-    g_strip_y = y;
-    g_hud = {l_, t, r, b};
-    if (g_screen) g_screen->set_strip(y, g_hud);
+    g_strip = {y, false, 0, {l_, t, r, b}, bool(video), {brightness, contrast, saturation}, bool(wide)};
+    if (g_screen) g_screen->set_strip(g_strip);
 }
 
 JNIEXPORT void JNICALL Java_com_kepyur_app_QuestXr_setMenuOpen(JNIEnv*, jclass, jboolean open) {

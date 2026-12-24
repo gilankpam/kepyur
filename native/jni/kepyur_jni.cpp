@@ -294,6 +294,10 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setRidge(JNIEnv *, jclass, jbo
   if (g_radio) g_radio->set_ridge(on);
 }
 
+JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setLook(JNIEnv *, jclass, jint brightness, jint contrast, jint saturation) {
+  if (g_radio) g_radio->set_look(brightness, contrast, saturation);
+}
+
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setDiversity(JNIEnv *, jclass, jint mode) {  // Native.DIV_*
   if (g_radio) g_radio->set_diversity(mode == 2 ? kp::Diversity::Best : mode == 1 ? kp::Diversity::Combine : kp::Diversity::One);
 }

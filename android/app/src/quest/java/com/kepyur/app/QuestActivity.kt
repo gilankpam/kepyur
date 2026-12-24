@@ -57,6 +57,7 @@ class QuestActivity : MainActivity() {
         live = this
         super.onCreate(savedInstanceState)
         basePanel = panel
+        look()   // the native Radio lives for the whole process
         xrView()
         prefs.screenSpots.let { QuestXr.start(this, it.follow, it.at.toFloatArray()) }
     }
@@ -91,9 +92,10 @@ class QuestActivity : MainActivity() {
 
     /** What lies on the picture or around it. */
     private fun place() {
-        val l = hudLayout(posOf(prefs.readoutPos), PICTURE_DEG, 0, false)
+        val l = hudLayout(posOf(prefs.readoutPos), PICTURE_DEG, 0, false, prefs.wide)
         for (v in listOf(overlay, backing)) v.layoutParams = FrameLayout.LayoutParams(px(l.picture.w), px(l.picture.h), Gravity.CENTER)
-        card.scaleX = l.picture.w / CARD_W; card.scaleY = card.scaleX   // just the picture's place, its words with it
+        overlay.aspect = l.picture.w / l.picture.h
+        card.scaleX = l.picture.h / (CARD_W * 3 / 4); card.scaleY = card.scaleX   // the picture's place, at 16:9 its middle; its words with it
         glow.place(l.picture, l.glow)
         strip()
     }
@@ -103,8 +105,11 @@ class QuestActivity : MainActivity() {
         val room = QuestXr.passthroughAvailable()
         val y = stripCentre(pos, PICTURE_DEG, v?.pill != null)
         val hud = if (v == null || !prefs.readout || panelShown) Box(0f, 0f, 0f, 0f)
-            else hudLayout(posOf(prefs.readoutPos), PICTURE_DEG, v.antennas.size, plate).readout
-        QuestXr.setStrip(y, hud.l, hud.t, hud.r, hud.b)
+            else hudLayout(posOf(prefs.readoutPos), PICTURE_DEG, v.antennas.size, plate, prefs.wide).readout
+        val look = prefs.look
+        val (b, c, s) = look
+        QuestXr.setStrip(y, hud.l, hud.t, hud.r, hud.b, !carded, b, c, s, prefs.wide)
+        bar.picture(!carded, look, prefs.wide)
         bar.set(y, prefs.screenSpots.follow, if (prefs.passthrough) prefs.passthroughPct else 0, room)
     }
 
@@ -122,7 +127,7 @@ class QuestActivity : MainActivity() {
         hud.show(HudState(v, pos, PICTURE_DEG, plate,
             prefs.readout && !panelShown, if (stats) sysStats(rs) else emptyList(), if (stats) stageStats(rs) else emptyList(),
             hot = zone == ZONE_HUD, from = if (sideHeld(zone) != null) posOf(prefs.readoutPos) else null,
-            battery = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 }))
+            battery = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 }, wide = prefs.wide))
     }
 
     override fun cardUp(up: Boolean) {
@@ -145,6 +150,8 @@ class QuestActivity : MainActivity() {
         val f = videoFps(rs)
         if (f != fps) { fps = f; QuestXr.followVideo(f) }
     }
+
+    private fun look() { val (b, c, s) = prefs.look; Native.setLook(b, c, s) }
 
     internal fun xrView() = QuestXr.setView(prefs.passthrough, prefs.passthroughPct / 100f)
 
@@ -234,8 +241,10 @@ class QuestActivity : MainActivity() {
     fun onXrSpots(follow: Boolean, spots: FloatArray) {
         main.post { prefs.screenSpots = ScreenSpots(follow, spots.toList()); strip() }
     }
-    fun onXrStrip(shown: Boolean, zone: Int) {
-        main.post { this.zone = zone; bar.show(shown, zone); strip(); drawHud() }
+    fun onXrLook(which: Int, to: Int) { main.post { prefs.setLook(which, to); look(); strip() } }
+    fun onXrRatio(wide: Boolean) { main.post { prefs.wide = wide; place(); drawHud() } }
+    fun onXrStrip(shown: Boolean, zone: Int, sliders: Boolean) {
+        main.post { this.zone = zone; bar.show(shown, zone, sliders); strip(); drawHud() }
     }
     fun onXrCarry(x: Float, y: Float) { main.post { hud.carry(x, y) } }
     fun onXrHud(side: Int) {   // before the zone goes back (quest_jni.cpp): the HUD does not flash at its old side

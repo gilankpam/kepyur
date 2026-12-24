@@ -61,6 +61,13 @@ class Prefs(ctx: Context) {
         set(v) = p.edit().putString("readout_pos", v).apply()
 
     // the quest build only
+    /** The picture's look: each of LOOK, -100 to 100 */
+    val look: List<Int> get() = LOOK.map { p.getInt(it.lowercase(), 0) }
+    fun setLook(i: Int, v: Int) = p.edit().putInt(LOOK[i].lowercase(), v).apply()
+    /** The picture is shown 16:9 (a camera set to that squeezes it into the same lines), not 4:3 */
+    var wide: Boolean
+        get() = p.getBoolean("wide", false)
+        set(v) = p.edit().putBoolean("wide", v).apply()
     var passthrough: Boolean
         get() = p.getBoolean("passthrough", false)
         set(v) = p.edit().putBoolean("passthrough", v).apply()

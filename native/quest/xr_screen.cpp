@@ -82,11 +82,10 @@ struct XrScreen::Impl {
     bool aim_ext = false;   // XR_FB_hand_tracking_aim: the ray a hand points with; without it no strip
     StripHands strip_hands;
     StripOut strip;
-    std::mutex strip_m;     // the two after it
-    float strip_y = 776;
-    HudBox hud_box;
+    std::mutex strip_m;     // the one after it
+    StripIn strip_in{776, false, 0};   // as set_strip was last given it
     std::atomic<bool> menu_open{false};
-    int opacity = -1, hud = -1;   // set by a hand, not taken yet
+    int look = -1, look_to = 0, new_wide = -1, opacity = -1, hud = -1;   // set by a hand, not taken yet
     HandView hand_view;
     bool hand_view_ok = false;
     HandDraw drawn[2];      // left, right, in the room
@@ -119,6 +118,7 @@ struct XrScreen::Impl {
     bool head_in_room(XrTime t, Pose& head);
     void place_frame(XrTime t);
     pt::GestureHand locate(XrHandTrackerEXT hand, XrSpace base, XrTime t, Joints& joints, XrHandTrackingAimStateFB* aim = nullptr);
+    StripIn strip_as_set() { std::lock_guard<std::mutex> l(strip_m); return strip_in; }
     void strip_frame(XrTime t, const Pose* head);
     void hand_frame(XrTime t);
     void menu_frame();
@@ -368,14 +368,19 @@ void XrScreen::set_view(bool passthrough, float opacity) {
 
 void XrScreen::set_spots(Spots s) { d_->hang = Hang(s); }
 
-void XrScreen::set_strip(float y, HudBox hud) {
+void XrScreen::set_strip(const StripIn& in) {
     std::lock_guard<std::mutex> l(d_->strip_m);
-    d_->strip_y = y;
-    d_->hud_box = hud;
+    d_->strip_in = in;
 }
 void XrScreen::set_menu_open(bool open) { d_->menu_open = open; }
 StripOut XrScreen::strip() const { return d_->strip; }
 int XrScreen::take_opacity() { return std::exchange(d_->opacity, -1); }
+bool XrScreen::take_look(int& which, int& to) {
+    which = std::exchange(d_->look, -1);
+    to = d_->look_to;
+    return which >= 0;
+}
+int XrScreen::take_wide() { return std::exchange(d_->new_wide, -1); }
 int XrScreen::take_hud() { return std::exchange(d_->hud, -1); }
 
 bool XrScreen::take_spots(Spots& out) {
@@ -466,9 +471,10 @@ void XrScreen::Impl::strip_frame(XrTime t, const Pose* head) {
         in[i].dir = pt::rotate(q4(aim.aimPose.orientation), {0, 0, -1});
     }
     const bool held = strip_hands.holding(), followed = hang.spots().follow;
-    const bool hud_held = strip.zone >= kHudLeft;
-    StripIn now{0, passthrough_available, view_passthrough ? float(view_opacity) : 0.f};
-    { std::lock_guard<std::mutex> l(strip_m); now.y = strip_y; now.hud = hud_box; }
+    const bool had_hud = hud_held(strip.zone), had_slider = sliding(strip.zone);
+    StripIn now = strip_as_set();
+    now.room = passthrough_available;
+    now.opacity = view_passthrough ? float(view_opacity) : 0.f;
     strip = strip_hands.update(in, head, hang, now, t);
     const float fade = std::min(float(t - strip_t) * 1e-9f / 0.12f, 1.f);   // 120 ms in and out
     strip_t = t;
@@ -481,13 +487,19 @@ void XrScreen::Impl::strip_frame(XrTime t, const Pose* head) {
         std::copy(std::begin(joints[i]), std::end(joints[i]), h.joints);
     }
     if (strip.opacity >= 0) opacity = strip.opacity;
+    if (strip.look >= 0) look = strip.look, look_to = strip.look_to;
+    if (strip.wide >= 0) {
+        new_wide = strip.wide;
+        LOG("strip: the picture %s", strip.wide ? "16:9" : "4:3");
+    }
     if (strip.hud >= 0) hud = strip.hud;
     if (strip.moved) moved = true;
     const Spots s = hang.spots();
     if (s.follow != followed) LOG("strip: the picture %s", s.follow ? "follows the head" : "stays in the room");
     else if (strip.moved && !held) LOG("strip: recentred");
     if (strip_hands.holding() && !held) LOG("strip: grabbed");
-    if (hud_held && !strip_hands.holding()) LOG("strip: the HUD let go, side %d", strip.hud);   // -1: given up
+    if (had_hud && !strip_hands.holding()) LOG("strip: the HUD let go, side %d", strip.hud);   // -1: given up
+    else if (had_slider && !strip_hands.holding()) LOG("strip: brightness %d, contrast %d, saturation %d", now.look[0], now.look[1], now.look[2]);
     else if (held && !strip_hands.holding()) {
         const Spot& at = s.follow ? s.head : s.room;
         LOG("strip: let go, the picture %.0f° left, %.0f° up, %.2f m", double(at.yaw * 57.3f), double(at.pitch * 57.3f), double(at.dist));
@@ -564,7 +576,7 @@ bool XrScreen::frame() {
 
     d.place_frame(fs.predictedDisplayTime);
     const Placement& place = d.hang.place();
-    const Quads q = quads(kScreenDeg, kScreenM);
+    const Quads q = quads(kScreenDeg, kScreenM, d.strip_as_set().wide);
     const Q turn = place.facing();
     const V3 at = place.pos();
     const XrPosef pose{{turn.x, turn.y, turn.z, turn.w}, {at.x, at.y, at.z}};

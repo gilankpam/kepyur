@@ -24,6 +24,17 @@ fun posOf(pref: String): Pos = when (pref) { "right" -> Pos.RIGHT; "top" -> Pos.
 /** The side a hand holds the HUD over: strip_hands.hpp's Zone, from kHudLeft on. */
 fun sideHeld(zone: Int): Pos? = Pos.values().getOrNull(zone - 8)
 const val ZONE_HUD = 7   // a hand points at it
+const val ZONE_PICTURE = 12   // the button that opens the sliders
+const val ZONE_SLIDER = 13    // LOOK's first, pointed at
+const val ZONE_RATIO = 19     // 4:3, pointed at; the next is 16:9
+
+/** The slider a hand holds, LOOK's; null: none. */
+fun sliderHeld(zone: Int): Int? = (zone - 16).takeIf { it in LOOK.indices }
+
+/** The middle of a slider's row on the picture, by the side the strip ([strip]: its middle) is on; after LOOK's comes the
+ *  ratio's. strip_hands.cpp (slider_y) finds what is pointed at by the same numbers. */
+fun sliderY(strip: Float, i: Int): Float = (if (strip > SHEET_H / 2) 536f else 382f) + 54 * i
+const val SLIDER_L = 500f; const val SLIDER_R = 940f; const val SLIDER_H = 48f
 
 /** The HUD against the user's canvas, whose sizes it is laid out and drawn in: at full size it was too big in the headset. */
 const val HUD_SCALE = 0.5f
@@ -33,9 +44,10 @@ const val HUD_SCALE = 0.5f
 data class HudLayout(val picture: Box, val pad: Float, val readout: Box, val stats: Box, val pillTop: Float, val pillH: Float,
                      val glow: Float)
 
-fun pictureBox(deg: Int): Box {
-    val w = 2 * FOCAL * tan(deg * PI.toFloat() / 360)
-    val h = w * 3 / 4
+/** [deg]: how wide it is at 4:3. [wide]: 16:9, as high as that. */
+fun pictureBox(deg: Int, wide: Boolean = false): Box {
+    val h = 2 * FOCAL * tan(deg * PI.toFloat() / 360) * 3 / 4
+    val w = if (wide) h * 16 / 9 else h * 4 / 3
     return Box((SHEET_W - w) / 2, (SHEET_H - h) / 2, (SHEET_W + w) / 2, (SHEET_H + h) / 2)
 }
 
@@ -51,8 +63,8 @@ fun stripCentre(pos: Pos, deg: Int, pill: Boolean): Float {
 fun roomLabel(pct: Int): String = if (pct > 0) "Room opacity $pct % · lowers performance" else "Room opacity: off"
 
 /** [bars]: antennas in the readout. [plate]: a dark ground under the texts. */
-fun hudLayout(pos: Pos, deg: Int, bars: Int, plate: Boolean): HudLayout {
-    val p = pictureBox(deg)
+fun hudLayout(pos: Pos, deg: Int, bars: Int, plate: Boolean, wide: Boolean = false): HudLayout {
+    val p = pictureBox(deg, wide)
     val gap = 26f
     val beside = pos == Pos.LEFT || pos == Pos.RIGHT
     val pad = if (!plate) 0f else if (beside) 8f else 10f

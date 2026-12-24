@@ -10,7 +10,7 @@ class QuestHudLayoutTest {
             val at = "$pos $deg plate $plate pill $pill"
             val l = hudLayout(pos, deg, 2, plate)
             val y = stripCentre(pos, deg, pill)
-            val strip = Box(588f, y - 20, 900f, y + 20)
+            val strip = Box(540f, y - 20, 900f, y + 20)
             assertFalse(at, over(strip, l.readout) || over(strip, l.picture))
             assertFalse(at, pill && over(strip, pillBox(l)) || over(strip, l.stats))
             assertTrue(at, strip.t > 0 && strip.b < SHEET_H)
@@ -29,10 +29,21 @@ class QuestHudLayoutTest {
     @Test fun picture_sizes() {
         val p = pictureBox(40); assertEquals(640f, p.w, 1f); assertEquals(480f, p.h, 1f); assertEquals(400f, p.l, 1f); assertEquals(300f, p.t, 1f)
         assertEquals(1015f, pictureBox(60).w, 1f)
+        val wide = pictureBox(40, true); assertEquals(853f, wide.w, 1f); assertEquals(480f, wide.h, 1f)
+    }
+    @Test fun sliders_are_on_the_picture() {   // even on the narrow one, clear of each other
+        val p = pictureBox(PICTURE_DEG)
+        for (pos in Pos.values()) for (pill in listOf(false, true)) {
+            val rows = (0..LOOK.size).map { sliderY(stripCentre(pos, PICTURE_DEG, pill), it) }
+            assertTrue("$pos", rows.first() - SLIDER_H / 2 >= p.t && rows.last() + SLIDER_H / 2 <= p.b && SLIDER_L >= p.l && SLIDER_R <= p.r)
+            assertTrue("$pos", rows.zipWithNext().all { (a, b) -> b - a >= SLIDER_H })
+        }
+        assertEquals(listOf(null, 0, 1, 2, null), listOf(15, 16, 17, 18, 19).map(::sliderHeld))   // strip_hands.hpp's Zone
     }
     @Test fun everything_fits_and_nothing_overlaps() {
-        for (deg in 30..60) for (pos in Pos.values()) for (bars in 0..2) for (plate in listOf(false, true)) for (pill in listOf(false, true)) {
-            val l = hudLayout(pos, deg, bars, plate); val at = "$pos $deg bars $bars plate $plate pill $pill"
+        for (deg in 30..60) for (pos in Pos.values()) for (bars in 0..2) for (plate in listOf(false, true)) for (pill in listOf(false, true)) for (wide in listOf(false, true)) {
+            if (wide && deg > PICTURE_DEG) continue
+            val l = hudLayout(pos, deg, bars, plate, wide); val at = "$pos $deg bars $bars plate $plate pill $pill wide $wide"
             val pieces = listOf(l.readout, l.stats) + if (pill) listOf(pillBox(l)) else emptyList()
             for (b in pieces) {
                 assertTrue(at, b.l >= 0 && b.t >= 0 && b.r <= SHEET_W && b.b <= SHEET_H)

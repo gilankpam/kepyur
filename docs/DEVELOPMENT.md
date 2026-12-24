@@ -88,6 +88,12 @@ A pinch on the HUD drags it to another side (`side_at`): while it is held it goe
 overlay redrawn each frame until the drop), and the Stats, the pill and the strip are placed as for that side; the drop saves `readout_pos`.
 Stats: Settings › About › Developer tools.
 
+A pinch on the video, or on the strip's first button, opens sliders over it for the picture's brightness, contrast and
+saturation (`Native.setLook`, `PictureOpts`), and its ratio; the same pinch or one anywhere else closes them (`sliders_` in
+`strip_hands.cpp`). There are none while the status card is up. A slider held goes with the palm, 20° of its way for 0
+to 100, in steps of 5. The ratio is the picture quad's size alone (`quads`; 16:9 is as high as 4:3, so 44° wide): an
+analog signal does not say its shape, and the decoder's frame is the same for both.
+
 Passthrough costs CPU: with it on the decoder dropped 60 to 150 blocks in most 5 s, with it off none in 35 s (Quest
 3S, PAL, two antennas, separate sessions, 2026-12-24). A later session that day, at 40 MS/s with it off, dropped 260 to
 720 in most 5 s, and none once at 20 MS/s: the cause is not found, the strip's own code not ruled out. Horizon holds the CPU at 1.65 GHz (level 3) while it is on,
@@ -167,7 +173,7 @@ queue, no re-phase (that day before: 853 dropped and 96 re-phases, 3864 and 502)
 **Brightness, contrast, saturation** (`PictureOpts`, -100 to 100 each, 0: the picture as sent): `Y' = Y (1 + c/100) +
 b/200` and `U', V' = U, V (1 + c/100) (1 + s/100)`, in black-to-white units, where a line becomes pixels and ahead of the
 cut to white, so less contrast shows what was brighter than white. `FrontEnd::set_picture` changes them within a line,
-with the lock as it was. `kp_replay --brightness N --contrast N --saturation N`; no app sets them yet.
+with the lock as it was. `kp_replay --brightness N --contrast N --saturation N`; in the apps, the Quest's sliders alone set them.
 
 **The chip's blind spot, and Settings' Analog at 40 MS/s.** The chip takes out what lies at its own centre (its
 DC, `dc_restore.h`), and it tunes on a 5 MHz grid: with the centre nearest the channel that hole is in the video's

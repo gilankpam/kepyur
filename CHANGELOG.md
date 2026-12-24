@@ -17,6 +17,11 @@
   controllers do not work on the strip. Settings → Quest view is gone: the picture now starts 34° wide, following
   your head (it was 40°, and an older size or distance setting is not kept), and Stats moved to Settings → About →
   Developer tools. Tried on a Quest 3S, not flown.
+- **Brightness, contrast, saturation and 16:9 on the Quest**: pinch the video, or the new button on its strip, and
+  sliders open over the picture. Pinch one and move your hand sideways: only that one shows while you do, and the video
+  changes with it. Under them, pick 4:3 or 16:9 (for a camera set to 16:9: the picture gets wider, not lower).
+  Pinch the video again, or anywhere else, to close them. All of it is kept for the next start. It needs hand
+  tracking. Tried on a Quest 3S, not flown.
 - **Analog at 10 MS/s holds a transmitter that swings wide** (phone, Quest and web): with a PAL camera on R4 the picture
   tore, jumped and lost its colour at 10 MS/s, though it was fine at 20. Its sync lay just past the edge of what the
   adapter sends at that rate and came in at the wrong end, as white. It is now put back where it belongs. On the
