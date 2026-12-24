@@ -259,9 +259,10 @@ static void sliders() {
     r.in.wide = true;
     r.step(r.at(550, 698, kOpen), {}, 200);
     assert(r.step(r.at(550, 698, kShut)).wide < 0);   // its name does nothing
-    r.step(r.at(700, 698, kOpen), {}, 200);
-    o = r.step(r.at(700, 698, kShut));
-    assert(o.wide == 0);
+    for (float x : {700.f, 770.f}) {   // 4:3, to its right end (778)
+        r.step(r.at(x, 698, kOpen), {}, 200);
+        assert(r.step(r.at(x, 698, kShut)).wide == 0);
+    }
     assert(!pinch(1040, 540) && pinch(1040, 540));   // 16:9: the video there
     r.in.wide = false;
     assert(!pinch(1040, 540) && !pinch(1040, 540));   // 4:3: beside it
@@ -276,6 +277,21 @@ static void sliders() {
     r.in.video = true;
     assert(!r.step({}).sliders && pinch(560, 775));
     puts("ok sliders");
+}
+
+static void slider_near_0_stays() {   // taken by a hand that trembles 1 mm
+    for (int was : {-5, 5}) for (float mm : {-1.f, 0.f, 1.f}) {
+        Rig r;
+        r.in.look[1] = was;
+        r.step(r.at(560, 775, kOpen));
+        r.step(r.at(560, 775, kShut));   // opens them
+        r.step(r.at(720, 590, kOpen), {}, 200);
+        V3 palm = kRaised;
+        assert(r.step(r.at(720, 590, kShut, palm)).look < 0 && r.hands.holding());
+        palm.x += mm * 1e-3f;
+        for (int i = 0; i < 40; ++i) assert(r.step(r.at(720, 590, kShut, palm)).look < 0);
+    }
+    puts("ok slider_near_0_stays");
 }
 
 constexpr HudBox kTopHud{586, 249, 854, 312};
@@ -381,6 +397,7 @@ int main() {
     opacity();
     no_room_no_button();
     sliders();
+    slider_near_0_stays();
     hud_is_pointed_at();
     hud_goes_to_a_side();
     hud_is_carried();

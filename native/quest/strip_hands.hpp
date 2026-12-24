@@ -12,9 +12,9 @@ namespace quest {
 // or holding it over the side of the picture it would be dropped at (QuestHudLayout.kt's Pos, in this order).
 enum Zone { kNowhere = 0, kHandle = 1, kOpacity = 2, kFollow = 3, kDragging = 4, kDimming = 5, kRecentre = 6,
             kHud = 7, kHudLeft = 8, kHudRight = 9, kHudTop = 10, kHudBottom = 11,
-            // the button that opens the sliders; the three of them (kSlider + 0..2) pointed at, or one held (kSliding +
+            // the button that opens the sliders; the three of them (kSlider to kSlider3) pointed at, or one held (kSliding +
             // 0..2); the ratio under them, 4:3 or 16:9
-            kPicture = 12, kSlider = 13, kSliding = 16, kNarrow = 19, kWide = 20 };
+            kPicture = 12, kSlider = 13, kSlider2 = 14, kSlider3 = 15, kSliding = 16, kNarrow = 19, kWide = 20 };
 inline bool on_slider(Zone z) { return z >= kSlider && z < kSlider + 3; }
 inline bool sliding(Zone z) { return z >= kSliding && z < kSliding + 3; }
 inline bool hud_held(Zone z) { return z >= kHudLeft && z <= kHudBottom; }

@@ -23,8 +23,8 @@ float step(int64_t dt, float s) { return 1 - std::exp(-float(dt) * 1e-9f / s); }
 // Raised and held out: hands on a radio's sticks point and pinch too, but low.
 constexpr float kBelowEyes = 0.45f, kReach = 0.20f;   // m; hands that pointed were up to 0.39 under
 constexpr int64_t kShownAfter = 700'000'000, kZoneKept = 150'000'000;   // ns
-// A slider's value where the hand has it: in steps of 5, and it catches at 0.
-int slider_at(float v) { return std::fabs(v) < 7 ? 0 : int(std::lround(std::clamp(v, -100.f, 100.f) / 5)) * 5; }
+// A slider's value where the hand has it: in steps of 5, and it catches at 0 (short of 5, or one at 5 falls to 0 when taken).
+int slider_at(float v) { return std::fabs(v) < 4 ? 0 : int(std::lround(std::clamp(v, -100.f, 100.f) / 5)) * 5; }
 constexpr float kDimTurn = 0.35f;   // the hand's way to the side, seen from the head, for the whole opacity, or a slider from 0 to its end: 20 degrees
 
 struct Raised { bool up, points; };   // points: up, and its palm not toward the eyes (that is the menu's, or Horizon's own)
@@ -55,7 +55,7 @@ Zone zone_at(Aim a, const StripIn& in, bool sliders) {
     if (sliders && a.x > 490 && a.x < 950) for (int i = 0; i < 4; ++i)
         if (std::fabs(a.y - slider_y(in.y, i)) < 27) {
             if (i < 3) return Zone(kSlider + i);
-            return (a.x < 630 ? in.wide : a.x > 750) ? kWide : kNarrow;   // (its name: as it is)
+            return (a.x < 630 ? in.wide : a.x > 782) ? kWide : kNarrow;   // (its name: as it is)
         }
     if (in.hud.r > in.hud.l && a.x > in.hud.l - 8 && a.x < in.hud.r + 8 && a.y > in.hud.t - 8 && a.y < in.hud.b + 8) return kHud;
     if (std::fabs(a.y - in.y) > 38) return kNowhere;   // it is 32 high; some to spare
@@ -153,7 +153,7 @@ StripOut StripHands::update(const HandIn hands[2], const Pose* known, Hang& hang
                     dim_from_ = in.opacity;
                     dim_at_ = int(std::lround(dim_from_ * 20)) * 5;
                     break;
-                case kSlider: case Zone(kSlider + 1): case Zone(kSlider + 2):
+                case kSlider: case kSlider2: case kSlider3:
                     held_by_ = i;
                     took_ = zone;
                     palm_ = palm;

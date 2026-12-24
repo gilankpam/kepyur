@@ -92,7 +92,7 @@ class QuestActivity : MainActivity() {
 
     /** What lies on the picture or around it. */
     private fun place() {
-        val l = hudLayout(posOf(prefs.readoutPos), PICTURE_DEG, 0, false, prefs.wide)
+        val l = hudLayout(posOf(prefs.readoutPos), 0, false, prefs.wide)
         for (v in listOf(overlay, backing)) v.layoutParams = FrameLayout.LayoutParams(px(l.picture.w), px(l.picture.h), Gravity.CENTER)
         overlay.aspect = l.picture.w / l.picture.h
         card.scaleX = l.picture.h / (CARD_W * 3 / 4); card.scaleY = card.scaleX   // the picture's place, at 16:9 its middle; its words with it
@@ -103,9 +103,9 @@ class QuestActivity : MainActivity() {
     private fun strip() {
         val v = lastHud?.first?.takeUnless { carded }
         val room = QuestXr.passthroughAvailable()
-        val y = stripCentre(pos, PICTURE_DEG, v?.pill != null)
+        val y = stripCentre(pos, v?.pill != null)
         val hud = if (v == null || !prefs.readout || panelShown) Box(0f, 0f, 0f, 0f)
-            else hudLayout(posOf(prefs.readoutPos), PICTURE_DEG, v.antennas.size, plate, prefs.wide).readout
+            else hudLayout(posOf(prefs.readoutPos), v.antennas.size, plate, prefs.wide).readout
         val look = prefs.look
         val (b, c, s) = look
         QuestXr.setStrip(y, hud.l, hud.t, hud.r, hud.b, !carded, b, c, s, prefs.wide)
@@ -124,7 +124,7 @@ class QuestActivity : MainActivity() {
         val (v, rs) = lastHud ?: return
         if (carded) return
         val stats = statsOn && !panelShown
-        hud.show(HudState(v, pos, PICTURE_DEG, plate,
+        hud.show(HudState(v, pos, plate,
             prefs.readout && !panelShown, if (stats) sysStats(rs) else emptyList(), if (stats) stageStats(rs) else emptyList(),
             hot = zone == ZONE_HUD, from = if (sideHeld(zone) != null) posOf(prefs.readoutPos) else null,
             battery = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 }, wide = prefs.wide))
@@ -252,7 +252,7 @@ class QuestActivity : MainActivity() {
     }
     fun onXrOpacity(pct: Int) {   // under the least there is: no room at all
         main.post {
-            val on = pct >= passthroughAt(0)
+            val on = pct >= PASSTHROUGH_MIN
             if (on) { prefs.passthroughPct = pct; settingChanged("passthrough_opacity") }
             if (on != prefs.passthrough) { prefs.passthrough = on; settingChanged("passthrough") }
         }

@@ -9,7 +9,7 @@ import kotlin.math.tan
 const val SHEET_W = 1440f
 const val SHEET_H = 1080f
 const val FOCAL = 879f
-const val PICTURE_DEG = 34   // the picture's width on the sheet: the screen has one size, seen nearer or farther
+private const val PICTURE_DEG = 34   // the picture's width on the sheet at 4:3: the screen has one size, seen nearer or farther
 
 data class Box(val l: Float, val t: Float, val r: Float, val b: Float) {
     val w get() = r - l
@@ -44,17 +44,17 @@ const val HUD_SCALE = 0.5f
 data class HudLayout(val picture: Box, val pad: Float, val readout: Box, val stats: Box, val pillTop: Float, val pillH: Float,
                      val glow: Float)
 
-/** [deg]: how wide it is at 4:3. [wide]: 16:9, as high as that. */
-fun pictureBox(deg: Int, wide: Boolean = false): Box {
-    val h = 2 * FOCAL * tan(deg * PI.toFloat() / 360) * 3 / 4
+/** [wide]: 16:9, as high as at 4:3. */
+fun pictureBox(wide: Boolean = false): Box {
+    val h = 2 * FOCAL * tan(PICTURE_DEG * PI.toFloat() / 360) * 3 / 4
     val w = if (wide) h * 16 / 9 else h * 4 / 3
     return Box((SHEET_W - w) / 2, (SHEET_H - h) / 2, (SHEET_W + w) / 2, (SHEET_H + h) / 2)
 }
 
 /** The middle of the strip (QuestBar): close under the picture, or over it when the readout is under; beyond the status
  *  pill while it shows on that side. */
-fun stripCentre(pos: Pos, deg: Int, pill: Boolean): Float {
-    val l = hudLayout(pos, deg, 0, false)
+fun stripCentre(pos: Pos, pill: Boolean): Float {
+    val l = hudLayout(pos, 0, false)
     return if (pos == Pos.BOTTOM) if (pill) l.pillTop - 26 else l.picture.t - 34
         else if (pos == Pos.TOP && pill) l.pillTop + l.pillH + 26 else l.picture.b + 34
 }
@@ -63,8 +63,8 @@ fun stripCentre(pos: Pos, deg: Int, pill: Boolean): Float {
 fun roomLabel(pct: Int): String = if (pct > 0) "Room opacity $pct % · lowers performance" else "Room opacity: off"
 
 /** [bars]: antennas in the readout. [plate]: a dark ground under the texts. */
-fun hudLayout(pos: Pos, deg: Int, bars: Int, plate: Boolean, wide: Boolean = false): HudLayout {
-    val p = pictureBox(deg, wide)
+fun hudLayout(pos: Pos, bars: Int, plate: Boolean, wide: Boolean = false): HudLayout {
+    val p = pictureBox(wide)
     val gap = 26f
     val beside = pos == Pos.LEFT || pos == Pos.RIGHT
     val pad = if (!plate) 0f else if (beside) 8f else 10f

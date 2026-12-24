@@ -2,10 +2,8 @@ package com.kepyur.app
 
 import kotlin.math.roundToInt
 
-/** The Passthrough opacity: 10-100 % in 5 % steps (at 0 the room is black and still costs passthrough's CPU). */
-const val PASSTHROUGH_STEPS = 18
-fun passthroughAt(step: Int): Int = 10 + 5 * step.coerceIn(0, PASSTHROUGH_STEPS)
-fun passthroughStep(pct: Int): Int = ((pct - 10) / 5).coerceIn(0, PASSTHROUGH_STEPS)
+/** The least the room shows, %: at 0 it is black and still costs passthrough's CPU. */
+const val PASSTHROUGH_MIN = 10
 
 /** The camera's rate for the headset's refresh: while a picture is coming, else 0 (nothing to follow). */
 fun videoFps(rs: RadioStatus): Int = rs.watch?.takeIf { it.locked && it.fps > 0 }?.fps?.roundToInt() ?: 0

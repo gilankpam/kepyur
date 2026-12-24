@@ -13,7 +13,7 @@ import android.view.View
  *  setting's. [sys] and [stages]: the Stats; both empty, none. [hot]: a hand points at the readout; [from]: a hand
  *  holds it, taken from there, and [pos] is where it would drop it.
  *  [battery]: the headset's, %. */
-data class HudState(val v: VideoState, val pos: Pos, val deg: Int, val plate: Boolean, val readout: Boolean,
+data class HudState(val v: VideoState, val pos: Pos, val plate: Boolean, val readout: Boolean,
                     val sys: List<Pair<String, String>>, val stages: List<Pair<String, String>>,
                     val hot: Boolean = false, val from: Pos? = null, val battery: Int? = null, val wide: Boolean = false)
 
@@ -61,7 +61,7 @@ class QuestHud(ctx: Context) : View(ctx) {
         invalidate()
     }
 
-    private fun layout(s: HudState, pos: Pos) = hudLayout(pos, s.deg, s.v.antennas.size, s.plate, s.wide)
+    private fun layout(s: HudState, pos: Pos) = hudLayout(pos, s.v.antennas.size, s.plate, s.wide)
 
     override fun onDraw(c: Canvas) {
         val s = s ?: return

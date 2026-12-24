@@ -68,12 +68,13 @@ class Prefs(ctx: Context) {
     var wide: Boolean
         get() = p.getBoolean("wide", false)
         set(v) = p.edit().putBoolean("wide", v).apply()
+    /** The room shows around the picture (an older "passthrough" is left unread: only a hand can turn it off now) */
     var passthrough: Boolean
-        get() = p.getBoolean("passthrough", false)
-        set(v) = p.edit().putBoolean("passthrough", v).apply()
-    /** How strongly the room shows, % (passthroughAt) */
+        get() = p.getBoolean("room", false)
+        set(v) = p.edit().putBoolean("room", v).apply()
+    /** How strongly the room shows, % */
     var passthroughPct: Int
-        get() = passthroughAt(passthroughStep(p.getInt("passthrough_pct", 100)))
+        get() = p.getInt("passthrough_pct", 100).coerceIn(PASSTHROUGH_MIN, 100)
         set(v) = p.edit().putInt("passthrough_pct", v).apply()
     /** Where the Quest's screen was left (older "picture_deg" and "distance_cm" are left unread) */
     var screenSpots: ScreenSpots
