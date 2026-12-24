@@ -11,8 +11,8 @@ eye on your own quad, with no goggles and no receiver module.
 ## What it does
 
 - **Analog video.** One scan looks across the 5.8 GHz bands; NTSC and PAL, in colour.
-- **Meta Quest 3 / 3S.** An immersive mode with the picture fixed in front of you like goggles, over black or
-  your room (passthrough, as strong or faint as you like). Adjust the picture size and distance to taste.
+- **Meta Quest 3 / 3S.** An immersive mode with the picture in front of you like goggles, or fixed in place in your room,
+  over black or your room (passthrough, as strong or faint as you like). Move it, and bring it nearer, by hand.
 - **Two antennas.** The adapter's two antennas are combined for a cleaner picture that holds through fades
   (Settings → Video → Diversity → Combine). Best is there if you want less CPU: it receives on the better
   antenna alone.
@@ -60,7 +60,10 @@ Download the latest APK from the [Releases page](https://github.com/gilankpam/ke
 Newer releases install over older ones. See what changed in the [changelog](CHANGELOG.md).
 
 On the Quest, open the channel list and settings by pinching with your left hand, palm toward you, or by
-pressing the left controller's ≡ button.
+pressing the left controller's ≡ button. To move the picture, raise a hand and point at it: a strip shows by
+the picture. Pinch its handle and drag; push or pull for the distance. Its buttons set how strongly your
+room shows, keep the picture in place or have it follow your head, and bring it back in front. The strip
+needs hand tracking.
 
 ## Web version
 
