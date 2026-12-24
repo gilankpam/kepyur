@@ -25,6 +25,7 @@ import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -208,6 +209,7 @@ open class MainActivity : Activity() {
     override fun onStop() {
         started = false   // the poll keeps running while stopped; `started` stops it setting flying again
         flying = false
+        dropDrag()
         super.onStop()
     }
 
@@ -480,9 +482,9 @@ open class MainActivity : Activity() {
     }
 
     /** The side of the picture the HUD is on, or would be dropped at. */
-    internal open val hudPos: Pos get() = posOf(prefs.readoutPos)
+    internal open val hudPos: Pos get() = drag.to ?: posOf(prefs.readoutPos)
     /** Held, it was taken from there. */
-    internal open val hudFrom: Pos? get() = null
+    internal open val hudFrom: Pos? get() = drag.from
     internal open val hudHot get() = false
     internal open val plate get() = false
 
@@ -497,6 +499,23 @@ open class MainActivity : Activity() {
             wide = prefs.wide, aside = if (controls.up) (dpi(CONTROLS_W) + controlsMargin) / fit.px else 0f))
     }
 
+    private val drag = HudDrag()
+    private var finger = -1   // the first one down, which alone counts; -1: the rest of its touch does nothing
+
+    /** Where a finger takes the HUD; null: it is not shown. */
+    private fun hudBox(): Box? {
+        val v = lastHud?.first ?: return null
+        if (carded || panelShown || !prefs.readout) return null
+        return hudLayout(posOf(prefs.readoutPos), v.antennas.size, plate, prefs.wide, fit).readout
+    }
+
+    /** The HUD goes back where it was taken from. */
+    private fun dropDrag() {
+        if (drag.from != null) finger = -1
+        drag.cancel()
+        drawHud()
+    }
+
     /** The status card comes or goes: nothing around it, and no 2 s hold of the glow. */
     internal open fun cardUp(up: Boolean) {
         carded = up
@@ -509,6 +528,7 @@ open class MainActivity : Activity() {
     // ---------------------------------------------------------------------------------------- UI
     private fun setState(s: AppState) {
         state = s
+        dropDrag()
         if (s != AppState.RUNNING) { closeTune(); closeSettings() }
         if (s != AppState.RUNNING) { controls.hide(); if (panelShown) showPanel(false) }   // no stale panel after a replug
         if (s == AppState.RUNNING || unplugged) { card.hide(); cardUp(false) } else {   // unplugged mid-flight: the video view's own warning, no card
@@ -591,18 +611,37 @@ open class MainActivity : Activity() {
         panel = newPanel(this)
         root.addView(panel, FrameLayout.LayoutParams(0, -1, Gravity.END))
 
-        // tap: hide the list; swipe in from the right edge: show the list
+        // a drag that starts on the HUD moves it; else a tap: hide the list; swipe in from the right edge: show the list
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
         var downX = 0f; var downY = 0f
         root.setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y }
-                MotionEvent.ACTION_UP -> {
-                    val dx = e.x - downX; val dy = e.y - downY
-                    if (downX > v.width - dp(48f) && dx < -dp(60f) && abs(dy) < abs(dx)) openScan()
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) finger = e.getPointerId(0)
+            val i = e.findPointerIndex(finger)
+            if (i < 0) return@setOnTouchListener true
+            val x = e.getX(i); val y = e.getY(i)
+            val ux = fit.visible.l + x / fit.px; val uy = fit.visible.t + y / fit.px
+            when (touchOf(e.actionMasked, e.getPointerId(e.actionIndex), finger)) {
+                Touch.DOWN -> { downX = x; downY = y; drag.down(ux, uy, hudBox(), posOf(prefs.readoutPos)) }
+                Touch.MOVE -> {
+                    val was = drag.to
+                    if (drag.move(ux, uy, slop / fit.px, prefs.wide)) {
+                        if (was == null) controls.hide()
+                        if (was != drag.to) drawHud()
+                        if (was == null) hud.carry(fit.visible.l + downX / fit.px, fit.visible.t + downY / fit.px)
+                        hud.carry(ux, uy)
+                    }
+                }
+                Touch.UP -> {
+                    val to = drag.up()
+                    val dx = x - downX; val dy = y - downY
+                    if (to != null) { prefs.readoutPos = to.pref; placeControls(); drawHud() }
+                    else if (downX > v.width - dp(48f) && dx < -dp(60f) && abs(dy) < abs(dx)) openScan()
                     else if (abs(dx) < dp(10f) && abs(dy) < dp(10f)) {
                         if (state == AppState.RUNNING) { if (!panelShown) controls.toggle() else if (!panelHeld) leaveScan() }
                     }
                 }
+                Touch.CANCEL -> dropDrag()
+                Touch.NONE -> {}
             }
             true
         }
@@ -710,6 +749,7 @@ open class MainActivity : Activity() {
 
     internal open fun openSettings() {
         if (state != AppState.RUNNING || settings != null) return
+        dropDrag()
         val s = newSettings(this)
         settings = s
         s.refresh(true, testLine)
@@ -757,8 +797,7 @@ open class MainActivity : Activity() {
 
     internal open fun showPanel(show: Boolean) {
         panelShown = show
-        if (show) controls.hide()
-        drawHud()
+        if (show) { controls.hide(); dropDrag() } else drawHud()
         val ms = dur(if (show) 240 else 200)
         val ip = if (show) decel else accel
         panel.animate().translationX(if (show) 0f else panelWidth().toFloat()).setDuration(ms).setInterpolator(ip).start()
