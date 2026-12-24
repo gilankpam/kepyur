@@ -109,11 +109,12 @@ public:
   // The stream left out `seconds` ahead of the next sample. The camera's lines ran on meanwhile, so the grid and the
   // count of lines go on by as much, and the hsyncs come where they are due. (Not told, each hole moves the hsyncs
   // off the grid, and a few in a row leave most lines without one: the fold then takes a strong signal for a weak
-  // one, and holds it to a dark edge of the picture for up to a second.) The line cut in two says nothing.
+  // one, and holds it to a dark edge of the picture for up to a second.) The line the stream comes back in is cut: it
+  // says nothing. (Whole lines from the start of the line in hand, not of the hole: that may begin late in a line.)
   // shortcut: a hole over 0.1 s is left to the re-phase, as before; fields are counted through it one a line.
   void lost(double seconds) {
     if (acquiring || line_start < 0 || seconds > 0.1) return;
-    const double k = seconds * fs, whole = std::floor(k / T);
+    const double k = seconds * fs, whole = std::floor((static_cast<double>(n) - line_start + k) / T);
     line_start -= k - whole * T;
     line_idx += static_cast<int64_t>(whole);
     hold.lost(k);

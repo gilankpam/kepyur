@@ -377,7 +377,22 @@ static void test_analog_centre() {
   }
 }
 
+// A full queue's oldest block goes: the next one says how much is missing, holes ahead of the dropped one included. Not
+// told to another decoder's block.
+static void test_drop_oldest_tells_the_next() {
+  struct Block {
+    int fe;
+    double span, lost;
+  };
+  std::deque<Block> q{{1, 2, 0.5}, {1, 2, 0.25}, {2, 2, 0}};
+  assert(drop_oldest(q).lost == 0.5);
+  assert(q.size() == 2 && q.front().lost == 2.75);
+  drop_oldest(q);
+  assert(q.size() == 1 && q.front().lost == 0);
+}
+
 int main() {
+  test_drop_oldest_tells_the_next();
   test_analog_centre();
   test_analog_gain();
   test_scan_centres_without_low_band();

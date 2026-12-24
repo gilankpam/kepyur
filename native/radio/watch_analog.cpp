@@ -5,7 +5,6 @@
 #include <cmath>
 #include <cstring>
 #include <tuple>
-#include <utility>
 
 #include "dc_restore.h"
 #include "half.h"
@@ -305,22 +304,19 @@ void Radio::watch_analog(Bank &b) {
   if (!half) measure_snr(_iq, b.fs);
   {
     std::lock_guard<std::mutex> l(_mqm);
-    double skipped = 0;
     if (_mq.size() >= 128) {  // ~26 ms behind: drop the oldest (the decoder is told)
-      if (_mq.front().n) _hpool.push_back(std::move(_mq.front().half));
-      else _mpool.push_back(std::move(_mq.front().iq));
-      if (_mq.front().fe == _fe) skipped = _mq.front().span + _mq.front().lost;
-      _mq.pop_front();
+      MBlock gone = drop_oldest(_mq);
+      if (gone.n) _hpool.push_back(std::move(gone.half));
+      else _mpool.push_back(std::move(gone.iq));
       _mdropped++;
-      if (!_mq.empty() && _mq.front().fe == _fe) _mq.front().lost += std::exchange(skipped, 0);
     }
     const float waited = std::chrono::duration<float, std::milli>(t_in - b.t).count();
     if (half) {
-      _mq.push_back(MBlock{_fe, {}, std::move(_half), b.data.size() / 8, waited, t_in, span, lost + skipped});
+      _mq.push_back(MBlock{_fe, {}, std::move(_half), b.data.size() / 8, waited, t_in, span, lost});
       _half.clear();  // (moved from) ... and an earlier bank's room for the next
       if (!_hpool.empty()) _half = std::move(_hpool.back()), _hpool.pop_back();
     } else {
-      _mq.push_back(MBlock{_fe, std::move(_iq), {}, 0, waited, t_in, span, lost + skipped});
+      _mq.push_back(MBlock{_fe, std::move(_iq), {}, 0, waited, t_in, span, lost});
       _iq.clear();
       if (!_mpool.empty()) _iq = std::move(_mpool.back()), _mpool.pop_back();
     }
@@ -363,12 +359,8 @@ void Radio::demod_analog_loop() {
     {
       std::lock_guard<std::mutex> l(_dqm);
       if (_dq.size() >= 128) {  // ~26 ms behind: drop the oldest (the decoder is told)
-        const auto fe = _dq.front().fe;
-        const double skipped = _dq.front().span + _dq.front().lost;
-        _dpool.push_back(std::move(_dq.front().d));
-        _dq.pop_front();
+        _dpool.push_back(drop_oldest(_dq).d);
         _ddropped++;
-        if (_dq.front().fe == fe) _dq.front().lost += skipped;
       }
       _dq.push_back(DBlock{std::move(blk.fe), std::move(d), blk.usb_q_ms,
                            std::chrono::duration<float, std::milli>(t_done - blk.t_in).count(), t_done,
