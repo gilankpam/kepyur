@@ -772,7 +772,7 @@ open class MainActivity : Activity() {
         videoFrame.aspect = aspect; overlay.aspect = aspect
         fit = phoneFit(root.width.toFloat(), root.height.toFloat(), prefs.wide)
         hud.place(fit, shadow = true)
-        glow.place(fit, prefs.wide)
+        glow.place(fit, fit.visible, GLOW_PHONE)
         sliders.place(fit)
         drawHud()
     }

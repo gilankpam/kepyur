@@ -92,11 +92,16 @@ class HudLayoutTest {
         assertTrue(hudLayout(Pos.LEFT, 2, false, fit = f, aside = 165f).stats.r <= f.visible.r - 165f)
         assertTrue(hudLayout(Pos.RIGHT, 2, false, fit = f, aside = 165f).stats.l >= f.visible.l + 165f)
     }
-    @Test fun glow_goes_out_where_there_is_room() {
-        fun at(w: Float, h: Float, wide: Boolean) = glowReach(pictureBox(wide), phoneFit(w, h, wide).visible)
-        assertEquals(Reach(36f, 36f, 36f, 36f), glowReach(pictureBox(), SHEET))       // the Quest
-        assertEquals(Reach(36f, -20f, 36f, -20f), at(880f, 400f, false))
-        assertEquals(Reach(-20f, -20f, -20f, -20f), at(640f, 360f, true))
-        assertEquals(Reach(-20f, 36f, -20f, 36f), at(640f, 480f, true))
+    @Test fun the_phones_glow_is_at_the_screens_edges() {
+        for ((w, h) in screens) for (wide in listOf(false, true)) {
+            val v = phoneFit(w, h, wide).visible; val (l, r, t, b) = glowSides(v, GLOW_PHONE)
+            assertEquals(Box(v.l, v.t, v.l + 110, v.b), l); assertEquals(Box(v.r - 110, v.t, v.r, v.b), r)
+            assertEquals(Box(v.l, v.t, v.r, v.t + 56), t); assertEquals(Box(v.l, v.b - 56, v.r, v.b), b)
+        }
+    }
+    @Test fun the_quests_glow_is_around_the_picture() {
+        val p = pictureBox(); val sides = glowSides(p, GLOW_QUEST)
+        assertEquals(Box(p.l - 36, p.t, p.l, p.b), sides[0]); assertEquals(Box(p.l, p.b, p.r, p.b + 36), sides[3])
+        for (b in sides) assertFalse(over(b, p))
     }
 }

@@ -6,8 +6,8 @@
   latency, and the phone's battery. Drag it to any of the picture's four sides: outlines show where it can go. At the
   top and bottom, and beside a 16:9 picture, it lies over the video. The Stats are opposite it. Settings → Link status →
   Position is gone; the HUD starts where that was set. Not yet tried on a phone.
-- **A soft warning glow on the phone** in place of the stripes at the screen's edges: around the picture, and a little way
-  into it at the top and bottom, where there is no room beside it. Not yet tried on a phone.
+- **A soft warning glow on the phone** in place of the stripes: it comes in from the screen's edges on all four sides, and
+  so lies over the top and bottom of the video.
 - **Brightness, contrast, saturation and 16:9 on the phone**: tap the video, then Picture, and sliders open over it. Drag
   one sideways: only that one shows while you do, and the video changes with it. Tap beside them to close them. All of
   it is kept for the next start. Not yet tried on a phone.

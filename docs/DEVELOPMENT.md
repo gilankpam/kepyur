@@ -67,8 +67,8 @@ scripts/phone.sh record2    # while watching: record 5 s of both antennas into r
 `Hud`, `Glow`, `HudLayout` and the sliders' rows (`SliderRows`) are the phone's and the Quest's. They are laid out on one
 sheet of 1440 x 1080 units with the picture in its middle; `Fit` says how the sheet lies on a view. The Quest shows all
 of it. On the phone (`phoneFit`) the sheet's picture is the video's size, so a screen shows only the part round it: a
-piece that would leave the screen is pushed back in, over the video if need be, and the glow goes into the picture where
-there is no room beside it (top and bottom). The phone's fingers are `HudDrag` (a drag to another side; `sideAt` is
+piece that would leave the screen is pushed back in, over the video if need be. The glow (`GLOW_PHONE`,
+`GLOW_QUEST`) comes in from the screen's edges on the phone and goes out from the picture on the Quest. The phone's fingers are `HudDrag` (a drag to another side; `sideAt` is
 `side_at` of `strip_hands.cpp`) and `PictureSliders`; both count the first finger alone. Changing the ratio changes the
 video's surface size, so the front buffer is set up again. Not yet tried on a phone.
 

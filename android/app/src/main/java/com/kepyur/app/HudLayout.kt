@@ -50,11 +50,16 @@ fun Box.within(v: Box, margin: Float = 9f): Box {
     return Box(x, y, x + w, y + h)
 }
 
-/** How far the glow goes at each side: out of the picture, or into it (< 0) where there is no room beside it. */
-data class Reach(val l: Float, val t: Float, val r: Float, val b: Float)
-fun glowReach(picture: Box, visible: Box): Reach {
-    fun side(room: Float) = if (room >= 36) 36f else -20f
-    return Reach(side(picture.l - visible.l), side(picture.t - visible.t), side(visible.r - picture.r), side(visible.b - picture.b))
+/** How far the glow goes from its frame, at the sides and at the top and bottom: out of it, or into it (< 0). */
+data class Reach(val sideways: Float, val upright: Float)
+val GLOW_QUEST = Reach(36f, 36f)       // out of the picture
+val GLOW_PHONE = Reach(-110f, -56f)    // in from the screen's edges. shortcut: first guess, tune on the phone
+
+/** The glow's left, right, top and bottom parts. */
+fun glowSides(f: Box, reach: Reach): List<Box> {
+    val (x, y) = reach
+    return if (x > 0) listOf(Box(f.l - x, f.t, f.l, f.b), Box(f.r, f.t, f.r + x, f.b), Box(f.l, f.t - y, f.r, f.t), Box(f.l, f.b, f.r, f.b + y))
+        else listOf(Box(f.l, f.t, f.l - x, f.b), Box(f.r + x, f.t, f.r, f.b), Box(f.l, f.t, f.r, f.t - y), Box(f.l, f.b + y, f.r, f.b))
 }
 
 /** [pad]: the plate's, 0 without one, in the canvas's size; the boxes include it. [scale]: the canvas's (Fit.hud). */

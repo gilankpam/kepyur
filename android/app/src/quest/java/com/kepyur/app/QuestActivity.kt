@@ -89,7 +89,7 @@ class QuestActivity : MainActivity() {
         for (v in listOf(overlay, backing)) v.layoutParams = FrameLayout.LayoutParams(px(l.picture.w), px(l.picture.h), Gravity.CENTER)
         overlay.aspect = l.picture.w / l.picture.h
         card.scaleX = l.picture.h / (CARD_W * 3 / 4); card.scaleY = card.scaleX   // the picture's place, at 16:9 its middle; its words with it
-        glow.place(SHEET_ON_OVERLAY, prefs.wide)
+        glow.place(SHEET_ON_OVERLAY, l.picture, GLOW_QUEST)
         strip()
     }
 
