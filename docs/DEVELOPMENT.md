@@ -145,7 +145,8 @@ the line grid and the count of lines on by as much, up to 0.1 s; over that the g
 fills gaps with zeros: 4 ms of them are lines without an hsync too, and one such gap was enough. A recording made on a
 watch has no zeros for them either. To try it: `kp_replay --burst 25 1 1 cut|zero|told`, `KP_SIM_LOSE=25/1 kp_sim`.
 Live, Chrome on a PAL camera at 40 MS/s, a minute each: 19 and 20 dark spells before (783 and 984 banks lost), none in
-three runs after (819 to 1248 lost).
+three runs after (819 to 1248 lost). Quest 3S, the same camera at 40 MS/s, 3 minutes: 250 blocks dropped by the decode
+queue, no re-phase (that day before: 853 dropped and 96 re-phases, 3864 and 502).
 
 **Brightness, contrast, saturation** (`PictureOpts`, -100 to 100 each, 0: the picture as sent): `Y' = Y (1 + c/100) +
 b/200` and `U', V' = U, V (1 + c/100) (1 + s/100)`, in black-to-white units, where a line becomes pixels and ahead of the
