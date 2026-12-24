@@ -6,7 +6,7 @@
   is weak, with the channel, fps and latency, and the Stats to its left or right.
   The warning is a soft glow around the picture (yellow: a poor picture; red, pulsing: signal lost; blue: it is back)
   in place of the stripes, and nothing of it covers the video. The phone looks as it did; its
-  red pulse now redraws 25 times a second, as it was meant to, and no more. Not yet tried on a headset.
+  red pulse now redraws 25 times a second, as it was meant to, and no more.
 - **Move the picture on the Quest**: point at the picture with a raised hand and a strip shows by it. Pinch its
   handle and drag to move the picture, push or pull to have it farther or nearer; one button keeps the picture in
   place in your room or has it follow your head, one brings it back in front, and one sets how strongly your room
@@ -14,7 +14,7 @@
   and the line it points with. The picture is where you left it at the next start. It needs hand tracking;
   controllers do not work on the strip. Settings → Quest view is gone: the picture now starts 34° wide, following
   your head (it was 40°, and an older size or distance setting is not kept), and Stats moved to Settings → About →
-  Developer tools. An early version was tried on a Quest 3S, this one not yet.
+  Developer tools. Tried on a Quest 3S, not flown.
 - **Analog at 10 MS/s holds a transmitter that swings wide** (phone, Quest and web): with a PAL camera on R4 the picture
   tore, jumped and lost its colour at 10 MS/s, though it was fine at 20. Its sync lay just past the edge of what the
   adapter sends at that rate and came in at the wrong end, as white. It is now put back where it belongs. On the

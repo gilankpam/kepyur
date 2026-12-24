@@ -87,12 +87,13 @@ drawn and submitted only while a hand is raised. Hands come only with hand track
 Stats: Settings › About › Developer tools.
 
 Passthrough costs CPU: with it on the decoder dropped 60 to 150 blocks in most 5 s, with it off none in 35 s (Quest
-3S, PAL, two antennas, separate sessions, 2026-12-24). Horizon holds the CPU at 1.65 GHz (level 3) while it is on,
+3S, PAL, two antennas, separate sessions, 2026-12-24). A later session that day, at 40 MS/s with it off, dropped 260 to
+720 in most 5 s, and none once at 20 MS/s: the cause is not found, the strip's own code not ruled out. Horizon holds the CPU at 1.65 GHz (level 3) while it is on,
 the speed of a flat app; with it off, levels 4-5 (1.92-2.05 GHz) are allowed (`trade_cpu_for_gpu_amount` -1). The
 headset's refresh follows the video (60 fps: 120 Hz). The picture and the overlay are Android-surface layers the
 compositor reads itself (`native/quest/`). The overlay is a sheet of 1440 x 1080 units, 879 of them from the eye
 (`view_size.hpp`), drawn at 1920 x 1440 px; `QuestHudLayout.kt` places the HUD and the strip on it, in the same
-units. The HUD's look and its cost are not yet checked on a headset.
+units. The HUD's cost against the old one is not yet measured on a headset.
 
 The app runs on cpu3-5 alone (the `immersive` cpuset). Unasked, Horizon picks the CPU level by
 utilization (`crcs` in logcat: "Clock levels changed"), with dips to 1.65 GHz several times a minute and
