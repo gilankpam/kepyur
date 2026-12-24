@@ -86,7 +86,7 @@ class QuestActivity : MainActivity() {
 
     /** What lies on the picture or around it. */
     private fun place() {
-        val l = hudLayout(posOf(prefs.readoutPos), PICTURE_DEG, 0, false, false)
+        val l = hudLayout(posOf(prefs.readoutPos), PICTURE_DEG, 0, false)
         for (v in listOf(overlay, backing)) v.layoutParams = FrameLayout.LayoutParams(px(l.picture.w), px(l.picture.h), Gravity.CENTER)
         card.scaleX = l.picture.w / CARD_W; card.scaleY = card.scaleX   // just the picture's place, its words with it
         glow.place(l.picture, l.glow)
@@ -96,8 +96,7 @@ class QuestActivity : MainActivity() {
     private fun strip() {
         val v = lastHud?.first?.takeUnless { carded }
         val room = QuestXr.passthroughAvailable()
-        val y = stripCentre(posOf(prefs.readoutPos), PICTURE_DEG, prefs.passthrough && room, v?.pill != null,
-            v != null && statsOn && !panelShown)
+        val y = stripCentre(posOf(prefs.readoutPos), PICTURE_DEG, v?.pill != null)
         QuestXr.setStripY(y)
         bar.set(y, prefs.screenSpots.follow, if (prefs.passthrough) prefs.passthroughPct else 0, room)
     }

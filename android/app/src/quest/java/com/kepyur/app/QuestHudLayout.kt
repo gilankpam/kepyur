@@ -16,7 +16,8 @@ data class Box(val l: Float, val t: Float, val r: Float, val b: Float) {
     val h get() = b - t
 }
 
-/** Settings' Position: the side of the picture the readout is on; the Stats take the opposite one. */
+/** Settings' Position: the side of the picture the readout is on. The Stats are to its left or right, opposite a readout there:
+ *  over and under it is the strip's place. */
 enum class Pos { LEFT, RIGHT, TOP, BOTTOM }
 fun posOf(pref: String): Pos = when (pref) { "right" -> Pos.RIGHT; "top" -> Pos.TOP; "bottom" -> Pos.BOTTOM; else -> Pos.LEFT }
 
@@ -35,36 +36,32 @@ fun pictureBox(deg: Int): Box {
 }
 
 /** The middle of the strip (QuestBar): close under the picture, or over it when the readout is under; beyond the status
- *  pill and the Stats while they show on that side. */
-fun stripCentre(pos: Pos, deg: Int, plate: Boolean, pill: Boolean, stats: Boolean): Float {
-    val l = hudLayout(pos, deg, 0, plate, pill)
-    val over = pos == Pos.BOTTOM
-    fun out(t: Float, b: Float) = if (over) l.picture.t - t else b - l.picture.b   // how far from the picture it reaches
-    val taken = if (pos != Pos.TOP && pos != Pos.BOTTOM) 0f   // the pill is over the picture, the Stats beside it
-        else maxOf(if (pill) out(l.pillTop, l.pillTop + l.pillH) else 0f, if (stats) out(l.stats.t, l.stats.b) else 0f)
-    val y = if (taken > 0) taken + 26 else 34f
-    return if (over) l.picture.t - y else l.picture.b + y
+ *  pill while it shows on that side. */
+fun stripCentre(pos: Pos, deg: Int, pill: Boolean): Float {
+    val l = hudLayout(pos, deg, 0, false)
+    return if (pos == Pos.BOTTOM) if (pill) l.pillTop - 26 else l.picture.t - 34
+        else if (pos == Pos.TOP && pill) l.pillTop + l.pillH + 26 else l.picture.b + 34
 }
 
 /** What the strip's opacity button says. */
 fun roomLabel(pct: Int): String = if (pct > 0) "Room opacity $pct % · may drop frames" else "Room opacity: off"
 
-/** [bars]: antennas in the readout. [plate]: a dark ground under the texts. [pill]: it shows, so Stats on its side move out. */
-fun hudLayout(pos: Pos, deg: Int, bars: Int, plate: Boolean, pill: Boolean): HudLayout {
+/** [bars]: antennas in the readout. [plate]: a dark ground under the texts. */
+fun hudLayout(pos: Pos, deg: Int, bars: Int, plate: Boolean): HudLayout {
     val p = pictureBox(deg)
     val gap = 26f
     val beside = pos == Pos.LEFT || pos == Pos.RIGHT
     val pad = if (!plate) 0f else if (beside) 8f else 10f
     val cx = SHEET_W / 2; val cy = SHEET_H / 2
 
-    // a box at the middle of a side of the picture, [deep] outward from it and [long] beside it, [out] further away
-    fun dock(side: Pos, deep: Float, long: Float, out: Float = 0f): Box {
-        val d = gap + out; val half = long / 2
+    // a box at the middle of a side of the picture, [deep] outward from it and [long] beside it
+    fun dock(side: Pos, deep: Float, long: Float): Box {
+        val half = long / 2
         return when (side) {
-            Pos.LEFT -> Box(p.l - d - deep, cy - half, p.l - d, cy + half)
-            Pos.RIGHT -> Box(p.r + d, cy - half, p.r + d + deep, cy + half)
-            Pos.TOP -> Box(cx - half, p.t - d - deep, cx + half, p.t - d)
-            Pos.BOTTOM -> Box(cx - half, p.b + d, cx + half, p.b + d + deep)
+            Pos.LEFT -> Box(p.l - gap - deep, cy - half, p.l - gap, cy + half)
+            Pos.RIGHT -> Box(p.r + gap, cy - half, p.r + gap + deep, cy + half)
+            Pos.TOP -> Box(cx - half, p.t - gap - deep, cx + half, p.t - gap)
+            Pos.BOTTOM -> Box(cx - half, p.b + gap, cx + half, p.b + gap + deep)
         }
     }
     val long = HUD_SCALE * if (beside) p.h else p.w
@@ -75,9 +72,7 @@ fun hudLayout(pos: Pos, deg: Int, bars: Int, plate: Boolean, pill: Boolean): Hud
     })
     val pillSide = if (pos == Pos.TOP) Pos.BOTTOM else Pos.TOP
     val pillH = HUD_SCALE * 48
-    val opposite = when (pos) { Pos.LEFT -> Pos.RIGHT; Pos.RIGHT -> Pos.LEFT; Pos.TOP -> Pos.BOTTOM; Pos.BOTTOM -> Pos.TOP }
-    val stats = if (beside) dock(opposite, HUD_SCALE * (176 + 2 * pad), HUD_SCALE * (304 + 2 * pad))
-                else dock(opposite, HUD_SCALE * (77 + 2 * pad), long, if (pill) pillH + HUD_SCALE * 14 else 0f)
+    val stats = dock(if (pos == Pos.RIGHT) Pos.LEFT else Pos.RIGHT, HUD_SCALE * (176 + 2 * pad), HUD_SCALE * (304 + 2 * pad))
     return HudLayout(p, pad, dock(pos, readoutDeep, long), stats, dock(pillSide, pillH, long).t, pillH, 36f)
 }
 

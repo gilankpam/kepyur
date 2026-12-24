@@ -187,7 +187,7 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
             setPadding(d(14f), 0, d(14f), 0)
             addView(row("USB test", tag("Stops video", R.drawable.ic_warning), "Measures adapter throughput for bug reports. For developers.",
                 runTest.apply { minHeight = d(48f); minimumHeight = d(48f); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f) }, testText), LayoutParams(-1, -2))
-            if (quest != null) addView(row("Stats", null, "Radio and decoder figures on the side opposite the link status. Not saved.",
+            if (quest != null) addView(row("Stats", null, "Radio and decoder figures beside the picture. Not saved.",
                 Toggle(context, "Stats") { quest.onStats(it) }.also { it.checked = quest.statsOn }), LayoutParams(-1, -2))
         }
         val chevron = ImageView(context).apply { setImageDrawable(context.getDrawable(R.drawable.ic_back)!!.mutate().apply { setTint(K.TEXT2) }); rotation = 180f }

@@ -16,7 +16,7 @@ data class HudState(val v: VideoState, val pos: Pos, val deg: Int, val plate: Bo
 private const val PLATE = 0xD6040608.toInt()   // Void at 84 %, as the phone's pill
 
 /** Around the Quest's picture: the edge meters (antenna bars with the dB at their end, channel, fps and latency), the
- *  Stats on the opposite side, and the status pill. The user's canvas "Kepyur Quest stats HUD", A.1. Each piece
+ *  Stats beside it, and the status pill. The user's canvas "Kepyur Quest stats HUD", A.1. Each piece
  *  is drawn in the canvas's sizes, scaled into its box (HUD_SCALE). */
 class QuestHud(ctx: Context) : View(ctx) {
     private var s: HudState? = null
@@ -37,12 +37,12 @@ class QuestHud(ctx: Context) : View(ctx) {
         val s = s ?: return
         c.scale(width / SHEET_W, width / SHEET_W)
         val beside = s.pos == Pos.LEFT || s.pos == Pos.RIGHT
-        val l = hudLayout(s.pos, s.deg, s.v.antennas.size, s.plate, s.v.pill != null)
+        val l = hudLayout(s.pos, s.deg, s.v.antennas.size, s.plate)
         if (s.readout) {
             piece(c, l.readout, l.pad) { if (beside) meters(c, it, s) else lines(c, it, s) }
         }
         if (s.sys.isNotEmpty()) {
-            piece(c, l.stats, l.pad) { if (beside) statsColumn(c, it, s) else statsRows(c, it, s, narrow = l.picture.w < 520) }
+            piece(c, l.stats, l.pad) { stats(c, it, s) }
         }
         s.v.pill?.let { pill(c, l, it) }
     }
@@ -173,7 +173,7 @@ class QuestHud(ctx: Context) : View(ctx) {
 
     // ---- the Stats
 
-    private fun statsColumn(c: Canvas, b: Box, s: HudState) {
+    private fun stats(c: Canvas, b: Box, s: HudState) {
         var y = b.t
         fun row(kv: Pair<String, String>) {
             pen(18f, K.TEXT3); put(c, kv.first, b.l, y + 15.75f)
@@ -185,25 +185,6 @@ class QuestHud(ctx: Context) : View(ctx) {
         box(c, b.l, y + 6, b.r, y + 8, K.LINE)
         y += 25
         s.stages.forEach(::row)
-    }
-
-    private fun statsRows(c: Canvas, b: Box, s: HudState, narrow: Boolean) {
-        var x = b.l
-        for ((k, v) in s.sys) {
-            pen(18f, K.TEXT3); x = put(c, k, x, b.t + 15.75f) + 10
-            pen(18f, K.TEXT); x = put(c, v, x, b.t + 15.75f) + 36
-        }
-        if (s.stages.isEmpty()) return
-        val nameSize = if (narrow) 14f else 16f
-        val valueSize = if (narrow) 16f else 18f
-        val widths = s.stages.map { (k, v) -> maxOf(pen(nameSize, K.TEXT3).measureText(k), pen(valueSize, K.TEXT).measureText(v)) }
-        val gap = if (widths.size > 1) (b.w - widths.sum()) / (widths.size - 1) else 0f
-        x = b.l
-        s.stages.forEachIndexed { i, (k, v) ->
-            pen(nameSize, K.TEXT3); put(c, k, x, b.t + 36 + nameSize * 7 / 8)
-            pen(valueSize, K.TEXT); put(c, v, x, b.t + 43 + nameSize + valueSize * 7 / 8)
-            x += widths[i] + gap
-        }
     }
 
     // ---- the pill: filled when it warns
