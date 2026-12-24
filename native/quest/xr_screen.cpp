@@ -12,13 +12,18 @@
 
 #include <algorithm>
 #include <atomic>
+#include <mutex>
 #include <cstdio>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 #include "log.h"
+#include "quest/hand_view.hpp"
 #include "quest/menu_gesture.hpp"
+#include "quest/placement.hpp"
 #include "quest/refresh_rate.hpp"
+#include "quest/strip_hands.hpp"
 #include "quest/view_size.hpp"
 
 // (kepyur.log too: the Quest's logcat keeps about a minute, and the session's states are wanted beside a stream fault)
@@ -35,7 +40,7 @@ bool ok(XrResult r, const char* what) {
 namespace pt = quest::pointer;
 pt::V3 v3(const XrVector3f& v) { return {v.x, v.y, v.z}; }
 pt::Q q4(const XrQuaternionf& q) { return {q.x, q.y, q.z, q.w}; }
-constexpr int32_t kW = 1920, kH = 1080;   // both swapchains; a producer's own size is spread over them
+constexpr int32_t kW = 1920, kH = 1080, kOverlayH = 1440;   // the swapchains, both kW wide; a producer's own size is spread over them
 }  // namespace
 
 struct XrScreen::Impl {
@@ -43,7 +48,7 @@ struct XrScreen::Impl {
     XrInstance instance = XR_NULL_HANDLE;
     XrSystemId system = XR_NULL_SYSTEM_ID;
     XrSession session = XR_NULL_HANDLE;
-    XrSpace view = XR_NULL_HANDLE;
+    XrSpace view = XR_NULL_HANDLE, local = XR_NULL_HANDLE;   // the head; the room, its front set by the headset's recentre
     XrSessionState state = XR_SESSION_STATE_UNKNOWN;
     bool running = false, exiting = false;
     EGLDisplay egl_display = EGL_NO_DISPLAY;
@@ -61,14 +66,30 @@ struct XrScreen::Impl {
     uint64_t frames = 0, rendered = 0;
     // From other threads.
     std::atomic<bool> view_passthrough{false}, menu_request{false};
-    std::atomic<float> view_size{40}, view_distance{1};
+    std::atomic<float> view_opacity{1};
     std::atomic<int> video_fps{0};
     std::atomic<float> screen_ms{0};
-    // The left hand (XR_EXT_hand_tracking), for the gesture that opens the menu window.
+    // Where the screen hangs, and whether that is news for the settings.
+    Hang hang;
+    bool moved = false;
+    XrTime recentre_at = 0;   // the room's origin moves then; 0: it does not
+    // The hands (XR_EXT_hand_tracking): the strip, and the left one's gesture that opens the menu window.
     PFN_xrCreateHandTrackerEXT create_hand = nullptr;
     PFN_xrLocateHandJointsEXT locate_hand = nullptr;
     PFN_xrDestroyHandTrackerEXT destroy_hand = nullptr;
-    XrHandTrackerEXT left_hand = XR_NULL_HANDLE;
+    XrHandTrackerEXT left_hand = XR_NULL_HANDLE, right_hand = XR_NULL_HANDLE;
+    using Joints = XrHandJointLocationEXT[XR_HAND_JOINT_COUNT_EXT];
+    bool aim_ext = false;   // XR_FB_hand_tracking_aim: the ray a hand points with; without it no strip
+    StripHands strip_hands;
+    StripOut strip;
+    std::mutex strip_m;     // the one after it
+    StripIn strip_in{776, false, 0};   // as set_strip was last given it
+    std::atomic<bool> menu_open{false};
+    int look = -1, look_to = 0, new_wide = -1, opacity = -1, hud = -1;   // set by a hand, not taken yet
+    HandView hand_view;
+    bool hand_view_ok = false;
+    HandDraw drawn[2];      // left, right, in the room
+    XrTime strip_t = 0;     // the last strip_frame's
     pt::MenuGesture gesture;
     // The left controller's menu button.
     XrActionSet actions = XR_NULL_HANDLE;
@@ -82,6 +103,8 @@ struct XrScreen::Impl {
     PFN_xrPassthroughPauseFB pt_pause = nullptr;
     PFN_xrPassthroughLayerResumeFB pt_layer_resume = nullptr;
     PFN_xrPassthroughLayerPauseFB pt_layer_pause = nullptr;
+    PFN_xrPassthroughLayerSetStyleFB pt_style = nullptr;   // null: the opacity does nothing
+    float opacity_set = 1;   // what the layer was last told
     PFN_xrDestroyPassthroughFB pt_destroy = nullptr;
     PFN_xrDestroyPassthroughLayerFB pt_layer_destroy = nullptr;
 
@@ -92,6 +115,11 @@ struct XrScreen::Impl {
     void make_actions();
     void make_passthrough();
     void handle_events();
+    bool head_in_room(XrTime t, Pose& head);
+    void place_frame(XrTime t);
+    pt::GestureHand locate(XrHandTrackerEXT hand, XrSpace base, XrTime t, Joints& joints, XrHandTrackingAimStateFB* aim = nullptr);
+    StripIn strip_as_set() { std::lock_guard<std::mutex> l(strip_m); return strip_in; }
+    void strip_frame(XrTime t, const Pose* head);
     void hand_frame(XrTime t);
     void menu_frame();
 };
@@ -105,13 +133,16 @@ XrScreen::~XrScreen() {
         if (d.picture_surface) env->DeleteGlobalRef(d.picture_surface);
         if (d.overlay_surface) env->DeleteGlobalRef(d.overlay_surface);
     }
+    d.hand_view.destroy();
     if (d.left_hand && d.destroy_hand) d.destroy_hand(d.left_hand);
+    if (d.right_hand && d.destroy_hand) d.destroy_hand(d.right_hand);
     if (d.passthrough_layer && d.pt_layer_destroy) d.pt_layer_destroy(d.passthrough_layer);
     if (d.passthrough && d.pt_destroy) d.pt_destroy(d.passthrough);
     if (d.picture) xrDestroySwapchain(d.picture);
     if (d.overlay) xrDestroySwapchain(d.overlay);
     if (d.actions) xrDestroyActionSet(d.actions);
     if (d.view) xrDestroySpace(d.view);
+    if (d.local) xrDestroySpace(d.local);
     if (d.session) xrDestroySession(d.session);
     if (d.instance) xrDestroyInstance(d.instance);
     if (d.egl_display != EGL_NO_DISPLAY) {
@@ -168,6 +199,11 @@ bool XrScreen::init(JavaVM* vm, jobject activity) {
                                      XR_FB_COMPOSITION_LAYER_IMAGE_LAYOUT_EXTENSION_NAME};
     const bool hand_ext = has(XR_EXT_HAND_TRACKING_EXTENSION_NAME);
     if (hand_ext) exts.push_back(XR_EXT_HAND_TRACKING_EXTENSION_NAME);
+    d.aim_ext = hand_ext && has(XR_FB_HAND_TRACKING_AIM_EXTENSION_NAME);
+    if (d.aim_ext) exts.push_back(XR_FB_HAND_TRACKING_AIM_EXTENSION_NAME);
+    else LOG("xr: no ray from the hands here: no strip");
+    const bool mesh_ext = d.aim_ext && has(XR_FB_HAND_TRACKING_MESH_EXTENSION_NAME);
+    if (mesh_ext) exts.push_back(XR_FB_HAND_TRACKING_MESH_EXTENSION_NAME);
     d.passthrough_available = has(XR_FB_PASSTHROUGH_EXTENSION_NAME);
     if (d.passthrough_available) exts.push_back(XR_FB_PASSTHROUGH_EXTENSION_NAME);
     const bool rate_ext = has(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
@@ -197,6 +233,7 @@ bool XrScreen::init(JavaVM* vm, jobject activity) {
     if (!d.make_session()) return false;
     if (!d.make_surfaces(env)) return false;
     if (hand_ext) d.make_hands();
+    if (d.aim_ext) d.hand_view_ok = d.hand_view.init(d.instance, d.system, d.session, mesh_ext);
     d.make_actions();
     if (d.passthrough_available) d.make_passthrough();
     if (rate_ext) {
@@ -232,7 +269,9 @@ bool XrScreen::Impl::make_session() {
     XrReferenceSpaceCreateInfo rs{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
     rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
     rs.poseInReferenceSpace.orientation.w = 1;
-    return ok(xrCreateReferenceSpace(session, &rs, &view), "VIEW space");
+    if (!ok(xrCreateReferenceSpace(session, &rs, &view), "VIEW space")) return false;
+    rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
+    return ok(xrCreateReferenceSpace(session, &rs, &local), "LOCAL space");
 }
 
 bool XrScreen::Impl::make_surfaces(JNIEnv* env) {
@@ -242,8 +281,8 @@ bool XrScreen::Impl::make_surfaces(JNIEnv* env) {
     // with no word why (palianytsia's spike, 2026-10-31).
     XrSwapchainCreateInfo ci{XR_TYPE_SWAPCHAIN_CREATE_INFO};
     ci.width = kW;
-    ci.height = kH;
-    const auto make = [&](XrSwapchain& chain, jobject& global) {
+    const auto make = [&](XrSwapchain& chain, jobject& global, int32_t height) {
+        ci.height = height;
         jobject surface = nullptr;
         if (!create || !ok(create(session, &ci, &chain, &surface), "surface swapchain") || !surface) return false;
         // Meta's runtime returns a global reference it owns (deleting it as local aborts ART, 2026-11-30):
@@ -251,7 +290,7 @@ bool XrScreen::Impl::make_surfaces(JNIEnv* env) {
         global = env->NewGlobalRef(surface);
         return true;
     };
-    return make(picture, picture_surface) && make(overlay, overlay_surface);
+    return make(picture, picture_surface, kH) && make(overlay, overlay_surface, kOverlayH);
 }
 
 void XrScreen::Impl::make_hands() {
@@ -262,6 +301,8 @@ void XrScreen::Impl::make_hands() {
     hc.hand = XR_HAND_LEFT_EXT;
     hc.handJointSet = XR_HAND_JOINT_SET_DEFAULT_EXT;
     if (!create_hand || !ok(create_hand(session, &hc, &left_hand), "hand tracker")) left_hand = XR_NULL_HANDLE;
+    hc.hand = XR_HAND_RIGHT_EXT;
+    if (!create_hand || !ok(create_hand(session, &hc, &right_hand), "right hand tracker")) right_hand = XR_NULL_HANDLE;
 }
 
 // The left controller's menu button (≡), for when controllers are in hand.
@@ -299,6 +340,7 @@ void XrScreen::Impl::make_passthrough() {
     xrGetInstanceProcAddr(instance, "xrPassthroughPauseFB", (PFN_xrVoidFunction*)&pt_pause);
     xrGetInstanceProcAddr(instance, "xrPassthroughLayerResumeFB", (PFN_xrVoidFunction*)&pt_layer_resume);
     xrGetInstanceProcAddr(instance, "xrPassthroughLayerPauseFB", (PFN_xrVoidFunction*)&pt_layer_pause);
+    xrGetInstanceProcAddr(instance, "xrPassthroughLayerSetStyleFB", (PFN_xrVoidFunction*)&pt_style);
     xrGetInstanceProcAddr(instance, "xrDestroyPassthroughFB", (PFN_xrVoidFunction*)&pt_destroy);
     xrGetInstanceProcAddr(instance, "xrDestroyPassthroughLayerFB", (PFN_xrVoidFunction*)&pt_layer_destroy);
     XrPassthroughCreateInfoFB pc{XR_TYPE_PASSTHROUGH_CREATE_INFO_FB};   // made paused
@@ -319,10 +361,33 @@ jobject XrScreen::overlay_surface() const { return d_->overlay_surface; }
 void XrScreen::follow_video(int fps) { d_->video_fps = fps; }
 float XrScreen::screen_ms() const { return d_->screen_ms; }
 
-void XrScreen::set_view(bool passthrough, float size_deg, float distance_m) {
+void XrScreen::set_view(bool passthrough, float opacity) {
     d_->view_passthrough = passthrough;
-    d_->view_size = size_deg;
-    d_->view_distance = distance_m;
+    d_->view_opacity = opacity;
+}
+
+void XrScreen::set_spots(Spots s) { d_->hang = Hang(s); }
+
+void XrScreen::set_strip(const StripIn& in) {
+    std::lock_guard<std::mutex> l(d_->strip_m);
+    d_->strip_in = in;
+}
+void XrScreen::set_menu_open(bool open) { d_->menu_open = open; }
+StripOut XrScreen::strip() const { return d_->strip; }
+int XrScreen::take_opacity() { return std::exchange(d_->opacity, -1); }
+bool XrScreen::take_look(int& which, int& to) {
+    which = std::exchange(d_->look, -1);
+    to = d_->look_to;
+    return which >= 0;
+}
+int XrScreen::take_wide() { return std::exchange(d_->new_wide, -1); }
+int XrScreen::take_hud() { return std::exchange(d_->hud, -1); }
+
+bool XrScreen::take_spots(Spots& out) {
+    if (!d_->moved) return false;
+    d_->moved = false;
+    out = d_->hang.spots();
+    return true;
 }
 
 bool XrScreen::take_menu() { return d_->menu_request.exchange(false); }
@@ -351,6 +416,9 @@ void XrScreen::Impl::handle_events() {
             } else if (state == XR_SESSION_STATE_EXITING || state == XR_SESSION_STATE_LOSS_PENDING) {
                 exiting = true;
             }
+        } else if (e.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) {
+            const auto& c = reinterpret_cast<XrEventDataReferenceSpaceChangePending&>(e);
+            if (c.referenceSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL) recentre_at = std::max<XrTime>(c.changeTime, 1);
         } else if (e.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) {
             exiting = true;
         } else if (e.type == XR_TYPE_EVENT_DATA_DISPLAY_REFRESH_RATE_CHANGED_FB) {
@@ -361,35 +429,103 @@ void XrScreen::Impl::handle_events() {
     }
 }
 
-// The left hand's open gesture, seen from the eyes (VIEW space). The runtime gives hands only while
-// the session has input focus: none while Horizon's pointer is on the menu window, so the gesture
-// opens it and cannot close it.
-void XrScreen::Impl::hand_frame(XrTime t) {
-    pt::GestureHand in;
-    XrHandJointLocationEXT joints[XR_HAND_JOINT_COUNT_EXT];
-    XrHandJointLocationsEXT jl{XR_TYPE_HAND_JOINT_LOCATIONS_EXT};
+// A hand's pinch and palm in `base`; not valid while it is not seen or the session has no input focus (Horizon's
+// pointer is on the menu window).
+pt::GestureHand XrScreen::Impl::locate(XrHandTrackerEXT hand, XrSpace base, XrTime t, Joints& joints, XrHandTrackingAimStateFB* aim) {
+    XrHandJointLocationsEXT jl{XR_TYPE_HAND_JOINT_LOCATIONS_EXT, aim};
     jl.jointCount = XR_HAND_JOINT_COUNT_EXT;
     jl.jointLocations = joints;
     XrHandJointsLocateInfoEXT li{XR_TYPE_HAND_JOINTS_LOCATE_INFO_EXT};
-    li.baseSpace = view;
+    li.baseSpace = base;
     li.time = t;
-    if (left_hand && locate_hand && state == XR_SESSION_STATE_FOCUSED && XR_SUCCEEDED(locate_hand(left_hand, &li, &jl)) &&
-        jl.isActive) {
-        auto valid = [&](int j) {
-            return (joints[j].locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) &&
-                   (joints[j].locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT);
-        };
-        if (valid(XR_HAND_JOINT_THUMB_TIP_EXT) && valid(XR_HAND_JOINT_INDEX_TIP_EXT) && valid(XR_HAND_JOINT_PALM_EXT)) {
-            in.valid = true;
-            in.thumb_tip = v3(joints[XR_HAND_JOINT_THUMB_TIP_EXT].pose.position);
-            in.index_tip = v3(joints[XR_HAND_JOINT_INDEX_TIP_EXT].pose.position);
-            in.palm = {q4(joints[XR_HAND_JOINT_PALM_EXT].pose.orientation), v3(joints[XR_HAND_JOINT_PALM_EXT].pose.position)};
-        }
+    if (!hand || !locate_hand || state != XR_SESSION_STATE_FOCUSED || XR_FAILED(locate_hand(hand, &li, &jl)) || !jl.isActive) return {};
+    for (int j : {XR_HAND_JOINT_THUMB_TIP_EXT, XR_HAND_JOINT_INDEX_TIP_EXT, XR_HAND_JOINT_PALM_EXT}) {
+        constexpr XrSpaceLocationFlags both = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+        if ((joints[j].locationFlags & both) != both) return {};
     }
-    if (gesture.update(in, {})) {
+    const XrPosef& palm = joints[XR_HAND_JOINT_PALM_EXT].pose;
+    return {true, v3(joints[XR_HAND_JOINT_THUMB_TIP_EXT].pose.position), v3(joints[XR_HAND_JOINT_INDEX_TIP_EXT].pose.position),
+            {q4(palm.orientation), v3(palm.position)}};
+}
+
+// The left hand's open gesture, seen from the eyes (VIEW space). No hands come while Horizon's pointer is on the menu
+// window, so the gesture opens it and cannot close it.
+void XrScreen::Impl::hand_frame(XrTime t) {
+    Joints seen;
+    if (gesture.update(locate(left_hand, view, t, seen), {}) && !strip_hands.holding()) {
         menu_request = true;
         LOG("xr: open gesture");
     }
+}
+
+// What the hands do to the strip. Nothing while the menu window is open: the session gets its focus back then (seen on
+// a Quest 3S), with hands that stand still beside the ones Horizon draws.
+void XrScreen::Impl::strip_frame(XrTime t, const Pose* head) {
+    HandIn in[2];
+    Joints joints[2];
+    for (int i = 0; i < 2; ++i) {
+        XrHandTrackingAimStateFB aim{XR_TYPE_HAND_TRACKING_AIM_STATE_FB};
+        if (!menu_open) in[i].hand = locate(i ? right_hand : left_hand, local, t, joints[i], &aim);
+        in[i].ray = in[i].hand.valid && (aim.status & XR_HAND_TRACKING_AIM_VALID_BIT_FB);
+        in[i].from = v3(aim.aimPose.position);
+        in[i].dir = pt::rotate(q4(aim.aimPose.orientation), {0, 0, -1});
+    }
+    const bool held = strip_hands.holding(), followed = hang.spots().follow;
+    const bool had_hud = hud_held(strip.zone), had_slider = sliding(strip.zone);
+    StripIn now = strip_as_set();
+    now.room = passthrough_available;
+    now.opacity = view_passthrough ? float(view_opacity) : 0.f;
+    strip = strip_hands.update(in, head, hang, now, t);
+    const float fade = std::min(float(t - strip_t) * 1e-9f / 0.12f, 1.f);   // 120 ms in and out
+    strip_t = t;
+    for (int i = 0; i < 2; ++i) {
+        HandDraw& h = drawn[i];
+        const bool up = strip_hands.pointing(i).up;
+        h.level = std::clamp(h.level + (up ? fade : -fade), 0.f, 1.f);
+        if (!up) continue;   // it goes as it was last
+        h.pointing = strip_hands.pointing(i);
+        std::copy(std::begin(joints[i]), std::end(joints[i]), h.joints);
+    }
+    if (strip.opacity >= 0) opacity = strip.opacity;
+    if (strip.look >= 0) look = strip.look, look_to = strip.look_to;
+    if (strip.wide >= 0) {
+        new_wide = strip.wide;
+        LOG("strip: the picture %s", strip.wide ? "16:9" : "4:3");
+    }
+    if (strip.hud >= 0) hud = strip.hud;
+    if (strip.moved) moved = true;
+    const Spots s = hang.spots();
+    if (s.follow != followed) LOG("strip: the picture %s", s.follow ? "follows the head" : "stays in the room");
+    else if (strip.moved && !held) LOG("strip: recentred");
+    if (strip_hands.holding() && !held) LOG("strip: grabbed");
+    if (had_hud && !strip_hands.holding()) LOG("strip: the HUD let go, side %d", strip.hud);   // -1: given up
+    else if (had_slider && !strip_hands.holding()) LOG("strip: brightness %d, contrast %d, saturation %d", now.look[0], now.look[1], now.look[2]);
+    else if (held && !strip_hands.holding()) {
+        const Spot& at = s.follow ? s.head : s.room;
+        LOG("strip: let go, the picture %.0f° left, %.0f° up, %.2f m", double(at.yaw * 57.3f), double(at.pitch * 57.3f), double(at.dist));
+    }
+}
+
+bool XrScreen::Impl::head_in_room(XrTime t, Pose& head) {
+    XrSpaceLocation l{XR_TYPE_SPACE_LOCATION};
+    constexpr XrSpaceLocationFlags both = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+    if (XR_FAILED(xrLocateSpace(view, local, t, &l)) || (l.locationFlags & both) != both) return false;
+    head = {q4(l.pose.orientation), v3(l.pose.position)};
+    return true;
+}
+
+// Where the screen hangs this frame.
+void XrScreen::Impl::place_frame(XrTime t) {
+    if (recentre_at && t >= recentre_at) {
+        recentre_at = 0;
+        hang.room_moved();
+        strip_hands.drop();
+        LOG("xr: the headset recentred the room");
+    }
+    Pose head;
+    const bool seen = head_in_room(t, head);
+    if (seen) hang.see(head);
+    if (aim_ext) strip_frame(t, seen ? &head : nullptr);
 }
 
 void XrScreen::Impl::menu_frame() {
@@ -438,17 +574,18 @@ bool XrScreen::frame() {
         ok(d.request_rate(d.session, want), "refresh rate request");
     }
 
-    const float distance = d.view_distance;
-    const Quads q = quads(d.view_size, distance);
-    XrPosef pose{};
-    pose.orientation.w = 1;
-    pose.position.z = -distance;
+    d.place_frame(fs.predictedDisplayTime);
+    const Placement& place = d.hang.place();
+    const Quads q = quads(kScreenDeg, kScreenM, d.strip_as_set().wide);
+    const Q turn = place.facing();
+    const V3 at = place.pos();
+    const XrPosef pose{{turn.x, turn.y, turn.z, turn.w}, {at.x, at.y, at.z}};
     // A producer's surface holds its rows top down; the compositor reads them bottom up.
     XrCompositionLayerImageLayoutFB flip{XR_TYPE_COMPOSITION_LAYER_IMAGE_LAYOUT_FB};
     flip.flags = XR_COMPOSITION_LAYER_IMAGE_LAYOUT_VERTICAL_FLIP_BIT_FB;
     XrCompositionLayerQuad picture{XR_TYPE_COMPOSITION_LAYER_QUAD};
     picture.next = &flip;
-    picture.space = d.view;
+    picture.space = d.hang.with_head() ? d.view : d.local;
     picture.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
     picture.subImage.swapchain = d.picture;
     picture.subImage.imageRect = {{0, 0}, {kW, kH}};
@@ -458,6 +595,7 @@ bool XrScreen::frame() {
     // Android's composition is premultiplied: no UNPREMULTIPLIED bit.
     overlay.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
     overlay.subImage.swapchain = d.overlay;
+    overlay.subImage.imageRect = {{0, 0}, {kW, kOverlayH}};
     overlay.size = {q.ov_w, q.ov_h};
 
     // Passthrough behind it all, running only while wanted.
@@ -473,6 +611,12 @@ bool XrScreen::frame() {
         }
         LOG("xr: passthrough %s", d.passthrough_running ? "on" : "off");
     }
+    if (const float opacity = d.view_opacity; d.passthrough_running && d.pt_style && opacity != d.opacity_set) {
+        XrPassthroughStyleFB style{XR_TYPE_PASSTHROUGH_STYLE_FB};
+        style.textureOpacityFactor = opacity;
+        ok(d.pt_style(d.passthrough_layer, &style), "passthrough opacity");
+        d.opacity_set = opacity;   // also when it failed: said once, not every frame
+    }
     XrCompositionLayerPassthroughFB room{XR_TYPE_COMPOSITION_LAYER_PASSTHROUGH_FB};
     room.flags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
     room.layerHandle = d.passthrough_layer;
@@ -480,12 +624,16 @@ bool XrScreen::frame() {
     d.hand_frame(fs.predictedDisplayTime);
     d.menu_frame();
 
-    const XrCompositionLayerBaseHeader* layers[3];
+    const XrCompositionLayerBaseHeader* layers[4];
+    XrCompositionLayerProjection hands;
     uint32_t count = 0;
     if (fs.shouldRender) {
         if (d.passthrough_running) layers[count++] = (XrCompositionLayerBaseHeader*)&room;
         layers[count++] = (XrCompositionLayerBaseHeader*)&picture;
         layers[count++] = (XrCompositionLayerBaseHeader*)&overlay;
+        const XrHandTrackerEXT trackers[2] = {d.left_hand, d.right_hand};
+        if (d.hand_view_ok && d.hand_view.draw(fs.predictedDisplayTime, d.local, trackers, d.drawn, hands))
+            layers[count++] = (XrCompositionLayerBaseHeader*)&hands;
         ++d.rendered;
     }
     XrFrameEndInfo ei{XR_TYPE_FRAME_END_INFO};
@@ -495,7 +643,7 @@ bool XrScreen::frame() {
     ei.layers = layers;
     if (++d.frames % 360 == 1)
         LOG("xr: frame %llu, rendered %llu, layers %u, picture %.0f° at %.1f m, %.2f Hz, screen stage %.1f ms",
-            (unsigned long long)d.frames, (unsigned long long)d.rendered, count, double(d.view_size), double(distance),
+            (unsigned long long)d.frames, (unsigned long long)d.rendered, count, double(std::atan(q.pic_w / 2 / place.dist) * 114.6f), double(place.dist),
             period_ms > 0 ? double(1000 / period_ms) : 0.0, double(screen_ms));
     return ok(xrEndFrame(d.session, &ei), "end frame");
 }

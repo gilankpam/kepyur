@@ -60,17 +60,26 @@ class Prefs(ctx: Context) {
         get() = p.getString("readout_pos", "left") ?: "left"
         set(v) = p.edit().putString("readout_pos", v).apply()
 
-    // Quest view (the quest build only)
+    // the quest build only
+    /** The picture's look: each of LOOK, -100 to 100 */
+    val look: List<Int> get() = LOOK.map { p.getInt(it.lowercase(), 0) }
+    fun setLook(i: Int, v: Int) = p.edit().putInt(LOOK[i].lowercase(), v).apply()
+    /** The picture is shown 16:9 (a camera set to that squeezes it into the same lines), not 4:3 */
+    var wide: Boolean
+        get() = p.getBoolean("wide", false)
+        set(v) = p.edit().putBoolean("wide", v).apply()
+    /** The room shows around the picture (an older "passthrough" is left unread: only a hand can turn it off now) */
     var passthrough: Boolean
-        get() = p.getBoolean("passthrough", false)
-        set(v) = p.edit().putBoolean("passthrough", v).apply()
-    /** The picture's width in the view, degrees (sizeAt) */
-    var pictureDeg: Int
-        get() = p.getInt("picture_deg", 40)
-        set(v) = p.edit().putInt("picture_deg", v).apply()
-    var distanceCm: Int
-        get() = p.getInt("distance_cm", 100)
-        set(v) = p.edit().putInt("distance_cm", v).apply()
+        get() = p.getBoolean("room", false)
+        set(v) = p.edit().putBoolean("room", v).apply()
+    /** How strongly the room shows, % */
+    var passthroughPct: Int
+        get() = p.getInt("passthrough_pct", 100).coerceIn(PASSTHROUGH_MIN, 100)
+        set(v) = p.edit().putInt("passthrough_pct", v).apply()
+    /** Where the Quest's screen was left (older "picture_deg" and "distance_cm" are left unread) */
+    var screenSpots: ScreenSpots
+        get() = decodeSpots(p.getString("screen_spots", null))
+        set(v) = p.edit().putString("screen_spots", encodeSpots(v)).apply()
 
     val last: Tuned?
         get() = if (p.contains("last_hz")) Tuned(p.getLong("last_hz", 0).toDouble()) else null   // (an older "last_kind" is left unread)

@@ -42,6 +42,8 @@ object Native {
      *  under where that has a picture, and at 10 MS/s, a picture without colour or fine detail where there was snow
      *  (Radio::set_ridge). The decoder starts again when it changes. */
     @JvmStatic external fun setRidge(on: Boolean)
+    /** The analog picture's look, -100 to 100 each (0: as it is sent), on the running decoder. */
+    @JvmStatic external fun setLook(brightness: Int, contrast: Int, saturation: Int)
     /** The adapter's two antennas, from the next watch on. DIV_COMBINE: both combined (through fades, more CPU).
      *  DIV_BEST: the better one at a time (about one antenna's CPU; the status says which: "ant_active").
      *  DIV_ONE: antenna A (debug). */

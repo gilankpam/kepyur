@@ -64,8 +64,8 @@ scripts/phone.sh record2    # while watching: record 5 s of both antennas into r
 
 ## On the Quest 3 / 3S
 
-The `quest` build is an immersive app: the picture is fixed to the head like goggles, the readout
-and edge warnings beside it, black around it or your room (Settings › Quest view › Passthrough).
+The `quest` build is an immersive app: the picture goes with the head like goggles or hangs in the room, the readout,
+the Stats and a warning glow around it, black behind them or your room (passthrough).
 The channel list, manual tune and settings open in a Horizon window over the scene: pinch with the
 left hand, palm toward you, or press the left controller's ≡. Picking a channel closes it.
 
@@ -75,11 +75,33 @@ scripts/phone.sh install
 scripts/phone.sh run        # and scan / tune / logs as on the phone
 ```
 
-Settings › Quest view: Passthrough (off by default), Picture size 30-60° (default 40°), Distance
-0.5-5 m, Stats. Passthrough costs CPU: Horizon holds the CPU at 1.65 GHz (level 3) while it is on,
-the speed of a flat app; with it off, levels 4-5 (1.92-2.05 GHz) are allowed (`trade_cpu_for_gpu_amount`
--1). The headset's refresh follows the video (60 fps: 120 Hz). The picture and the overlay are
-Android-surface layers the compositor reads itself (`native/quest/`).
+The strip by the picture, shown while a raised hand points at the picture, moves it (a pinch on the handle, then the
+palm's way seen from the head; pushing or pulling changes the distance), pins it in the room or lets it follow the
+head, recentres it and sets the room's opacity (10-100 %, or off, as it is at first). `placement.hpp` has where the
+picture hangs, `strip_hands.cpp` what the hands do; both know nothing of OpenXR and are tested on the PC (`ctest -R
+quest`). The picture is 34° wide at 5 m and looks 25-60° wide as it comes nearer or goes farther. The mode and a
+place for each mode are saved (`screen_spots`); for the room the angles are from where the head faced, and at the
+start the picture is hung there from where the head is. "Raised" is `kBelowEyes` and `kReach` in `strip_hands.cpp`:
+hands on a radio's sticks must stay under it. The hand and its line are a GL layer of our own (`hand_view.cpp`),
+drawn and submitted only while a hand is raised. Hands come only with hand tracking and with the menu window closed.
+A pinch on the HUD drags it to another side (`side_at`): while it is held it goes with the hand (`QuestHud.carry`, the
+overlay redrawn each frame until the drop), and the Stats, the pill and the strip are placed as for that side; the drop saves `readout_pos`.
+Stats: Settings › About › Developer tools.
+
+A pinch on the video, or on the strip's first button, opens sliders over it for the picture's brightness, contrast and
+saturation (`Native.setLook`, `PictureOpts`), and its ratio; the same pinch or one anywhere else closes them (`sliders_` in
+`strip_hands.cpp`). There are none while the status card is up. A slider held goes with the palm, 20° of its way for 0
+to 100, in steps of 5. The ratio is the picture quad's size alone (`quads`; 16:9 is as high as 4:3, so 44° wide): an
+analog signal does not say its shape, and the decoder's frame is the same for both.
+
+Passthrough costs CPU: with it on the decoder dropped 60 to 150 blocks in most 5 s, with it off none in 35 s (Quest
+3S, PAL, two antennas, separate sessions, 2026-12-24). A later session that day, at 40 MS/s with it off, dropped 260 to
+720 in most 5 s, and none once at 20 MS/s: the cause is not found, the strip's own code not ruled out. Horizon holds the CPU at 1.65 GHz (level 3) while it is on,
+the speed of a flat app; with it off, levels 4-5 (1.92-2.05 GHz) are allowed (`trade_cpu_for_gpu_amount` -1). The
+headset's refresh follows the video (60 fps: 120 Hz). The picture and the overlay are Android-surface layers the
+compositor reads itself (`native/quest/`). The overlay is a sheet of 1440 x 1080 units, 879 of them from the eye
+(`view_size.hpp`), drawn at 1920 x 1440 px; `QuestHudLayout.kt` places the HUD and the strip on it, in the same
+units. The HUD's cost against the old one is not yet measured on a headset.
 
 The app runs on cpu3-5 alone (the `immersive` cpuset). Unasked, Horizon picks the CPU level by
 utilization (`crcs` in logcat: "Clock levels changed"), with dips to 1.65 GHz several times a minute and
@@ -151,7 +173,7 @@ queue, no re-phase (that day before: 853 dropped and 96 re-phases, 3864 and 502)
 **Brightness, contrast, saturation** (`PictureOpts`, -100 to 100 each, 0: the picture as sent): `Y' = Y (1 + c/100) +
 b/200` and `U', V' = U, V (1 + c/100) (1 + s/100)`, in black-to-white units, where a line becomes pixels and ahead of the
 cut to white, so less contrast shows what was brighter than white. `FrontEnd::set_picture` changes them within a line,
-with the lock as it was. `kp_replay --brightness N --contrast N --saturation N`; no app sets them yet.
+with the lock as it was. `kp_replay --brightness N --contrast N --saturation N`; in the apps, the Quest's sliders alone set them.
 
 **The chip's blind spot, and Settings' Analog at 40 MS/s.** The chip takes out what lies at its own centre (its
 DC, `dc_restore.h`), and it tunes on a 5 MHz grid: with the centre nearest the channel that hole is in the video's

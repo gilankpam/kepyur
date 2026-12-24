@@ -65,6 +65,12 @@ class QuestMenuActivity : Activity() {
         show(p)
     }
 
+    override fun onStart() { super.onStart(); QuestXr.setMenuOpen(true) }
+    override fun onStop() {
+        if (shown === this) QuestXr.setMenuOpen(false)   // not when a newer window has taken over
+        super.onStop()
+    }
+
     override fun onDestroy() {
         if (shown === this) {
             shown = null
@@ -84,10 +90,10 @@ class QuestMenuActivity : Activity() {
                 l.addView(q.newPanel(this).also { q.panel = it }, LinearLayout.LayoutParams(dpi(326f), -1))
             }
             Page.TUNE -> q.newTune(this).also { q.tune = it }
-            Page.SETTINGS -> q.newSettings(this, QuestOptions(QuestXr.passthroughAvailable(), q.statsOn) { q.statsOn = it })
+            Page.SETTINGS -> q.newSettings(this, QuestOptions(q.statsOn) { q.statsOn = it })
                 .also { q.settings = it; it.refresh(q.state == AppState.RUNNING, null) }
             Page.CARD -> StatusCard(this).also { c ->
-                // and Settings, which the Quest needs with no radio (the view's distance and size)
+                // and Settings, which the Quest needs with no radio (the link status, Copy log)
                 val settings = secondaryButton(this, "Settings", R.drawable.ic_gear) { wanted = Page.SETTINGS; show(Page.SETTINGS) }
                 q.lastCard?.let { c.show(it.icon, it.tone, it.ring, it.title, it.body, it.detail, it.buttons.map { b -> b(this) } + settings) }
             }

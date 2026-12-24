@@ -9,7 +9,12 @@ static bool near(float a, float b) { return std::fabs(a - b) < 1e-4f; }
 int main() {
     const quest::Quads m = quest::quads(60, 1.0f);
     assert(near(m.pic_w, 1.1547f) && near(m.pic_h, 0.8660f));   // 4:3, 60 degrees wide at 1 m
-    assert(near(m.ov_w, 1.5396f) && near(m.ov_h, 0.8660f));     // the overlay: 16:9, as tall as the picture
+    // the overlay: a sheet of 1440 x 1080 units, 879 of them from the eye, whatever the picture's size
+    assert(near(m.ov_w, 1.6382f) && near(m.ov_h, 1.2287f));
+    assert(near(quest::quads(30, 1.0f).ov_w, 1.6382f) && near(quest::quads(40, 2.0f).ov_w, 3.2765f));
     assert(near(quest::quads(75, 2.0f).pic_w, 3.0693f));
+    // the screen: one size, nearer or farther
+    assert(near(quest::distance_for(quest::kScreenDeg), quest::kScreenM));
+    assert(near(quest::distance_for(60), 2.6477f) && near(quest::distance_for(25), 6.8953f));
     puts("quest_view_test: ok");
 }

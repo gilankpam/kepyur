@@ -101,6 +101,11 @@ public:
   // 10 MS/s the ridge in place of the discriminator while the signal is too weak for one, with the last two. The
   // decoder starts again when this changes.
   void set_ridge(bool on) { _ridge = on; }
+  // The picture's brightness, contrast and saturation, -100 to 100 each (PictureOpts), from the next block on.
+  void set_look(int brightness, int contrast, int saturation) {
+    const auto held = [](int v) { return static_cast<int8_t>(v < -100 ? -100 : v > 100 ? 100 : v); };
+    _brightness = held(brightness), _contrast = held(contrast), _saturation = held(saturation);
+  }
   // Analog: the adapter's DC filter undone on the watched stream (Blind spot repair: blind_spot_repair.h), on by
   // default. Debug: off to see the picture without it. Takes effect with the next samples.
   void set_blind_spot_repair(bool on) { _repair.set_wanted(on); }
@@ -242,6 +247,8 @@ private:
   std::atomic<bool> _strips{false};   // set_strips
   std::atomic<bool> _stabilize{false};  // set_stabilize
   std::atomic<bool> _ridge{false};      // set_ridge
+  std::atomic<int8_t> _brightness{0}, _contrast{0}, _saturation{0};  // set_look
+  PictureOpts picture_opts(bool boost) const;  // the switches as they are set now; boost: Weak signal boost
   std::atomic<bool> _narrow{false};     // set_narrow
   Stabilizer _steady;                 // decode thread
   bool _steady_on = false;            // ... its last field was steadied
