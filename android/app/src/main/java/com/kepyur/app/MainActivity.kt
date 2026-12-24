@@ -4,13 +4,17 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.PendingIntent
+import android.app.PictureInPictureParams
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Rect
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbManager
@@ -20,6 +24,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Rational
 import android.view.Gravity
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -45,6 +50,7 @@ import kotlin.math.abs
  * sliders over the video); a drag on the HUD moves it; a swipe in from the right edge opens the scan screen.
  * With no adapter it is the same view: the last frame, or static when there was none, the red glow and "Adapter unplugged",
  * and all of the menu but Channels. Plugged in, the radio starts and goes to the last channel.
+ * Home while watching: the video goes on in a small window (picture in picture; not on the Quest).
  *
  * Test mode (for the first hardware check):  adb shell am start -n com.kepyur.app/.MainActivity --es mode usbtest
  */
@@ -147,7 +153,7 @@ open class MainActivity : Activity() {
     private fun debugExtras(i: Intent) {
         if (i.hasExtra("front")) {
             front = i.getBooleanExtra("front", true)
-            videoView?.holder?.surface?.takeIf { it.isValid }?.let { Native.setSurface(it, front) }
+            videoView?.holder?.let { giveSurface(it) }
             Native.log("debug: front buffer $front")
         }
         if (i.hasExtra("strips")) {
@@ -204,6 +210,41 @@ open class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         if (frozen) tracker.tuned(SystemClock.elapsedRealtime())   // the last picture went with the screen: static
+    }
+
+    // ---------------------------------------------------------------------------------------- picture in picture
+    private val hasPip by lazy { videoView != null && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
+    private val pipReady get() = hasPip && state == AppState.RUNNING && watched != null
+    private var pipSet: PictureInPictureParams? = null
+
+    private fun pipParams() = PictureInPictureParams.Builder()
+        .setAspectRatio(if (prefs.wide) Rational(16, 9) else Rational(4, 3))
+        .setSourceRectHint(Rect().also { videoFrame.getGlobalVisibleRect(it) })
+        .apply { if (Build.VERSION.SDK_INT >= 31) setAutoEnterEnabled(pipReady) }.build()
+
+    /** What Home does, for Android 12 on, which has to know it ahead. */
+    private fun updatePip() {
+        if (!hasPip || isInPictureInPictureMode) return
+        val p = pipParams()
+        if (p != pipSet) { pipSet = p; setPictureInPictureParams(p) }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < 31 && pipReady) enterPictureInPictureMode(pipParams())
+    }
+
+    override fun onPictureInPictureModeChanged(on: Boolean, c: Configuration) {
+        super.onPictureInPictureModeChanged(on, c)
+        Native.log("picture in picture ${if (on) "on" else "off"}")
+        if (on) { closeTune(); closeSettings(); controls.hide(); sliders.hide(); dropDrag(); if (panelShown) showPanel(false) }
+        videoView?.holder?.let { giveSurface(it) }
+        placePicture()
+    }
+
+    // the small window through the compositor's queue: it is not at the display's own size, and its latency does not matter
+    private fun giveSurface(h: SurfaceHolder) {
+        if (h.surface.isValid) Native.setSurface(h.surface, front && !isInPictureInPictureMode)
     }
 
     override fun onStop() {
@@ -473,6 +514,7 @@ open class MainActivity : Activity() {
             spectrum.show(parseSpectrum(Native.spectrum(axis.start, axis.endInclusive)), rs.pilots, prefs.lowBand,
                 (resumeHz ?: prefs.last?.hz)?.div(1e6), channels)
         }
+        updatePip()
         rendered(rs)
     }
 
@@ -494,9 +536,10 @@ open class MainActivity : Activity() {
     internal fun drawHud() {
         val (v, rs) = lastHud ?: return
         if (carded) return
-        val stats = statsOn && !panelShown
-        hud.show(HudState(v, hudPos, plate,
-            prefs.readout && !panelShown, if (stats) sysStats(rs) else emptyList(), if (stats) stageStats(rs) else emptyList(),
+        val small = isInPictureInPictureMode   // no room but for the pill's title
+        val stats = statsOn && !panelShown && !small
+        hud.show(HudState(if (small) v.copy(pill = v.pill?.copy(detail = "")) else v, hudPos, plate,
+            prefs.readout && !panelShown && !small, if (stats) sysStats(rs) else emptyList(), if (stats) stageStats(rs) else emptyList(),
             hot = hudHot, from = hudFrom,
             battery = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 },
             wide = prefs.wide, aside = if (controls.up) (dpi(CONTROLS_W) + controlsMargin) / fit.px else 0f))
@@ -549,6 +592,7 @@ open class MainActivity : Activity() {
             else -> {}
         }
         if (frozen) renderFrozen()   // the pill at once
+        updatePip()
     }
 
     /** The status card; its buttons are made for the context they show in. */
@@ -656,8 +700,8 @@ open class MainActivity : Activity() {
     internal open fun makeVideo(): View {
         return SurfaceView(this).also { videoView = it }.apply {
             holder.addCallback(object : SurfaceHolder.Callback {
-                override fun surfaceCreated(h: SurfaceHolder) = Native.setSurface(h.surface, front)
-                override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, ht: Int) = Native.setSurface(h.surface, front)
+                override fun surfaceCreated(h: SurfaceHolder) = giveSurface(h)
+                override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, ht: Int) = giveSurface(h)
                 override fun surfaceDestroyed(h: SurfaceHolder) = Native.setSurface(null, front)
             })
         }
@@ -768,7 +812,8 @@ open class MainActivity : Activity() {
     internal open fun placePicture() {
         if (root.width == 0 || root.height == 0) return
         videoFrame.aspect = aspect; overlay.aspect = aspect
-        fit = phoneFit(root.width.toFloat(), root.height.toFloat(), prefs.wide)
+        val w = root.width.toFloat(); val h = root.height.toFloat()
+        fit = if (isInPictureInPictureMode) phoneFit(w, h, prefs.wide, PIP_HUD) else phoneFit(w, h, prefs.wide)
         hud.place(fit, phone = true)
         glow.place(fit, fit.visible, GLOW_PHONE)
         sliders.place(fit)
@@ -797,7 +842,7 @@ open class MainActivity : Activity() {
         val w = panelWidth()
         panel.layoutParams = (panel.layoutParams as FrameLayout.LayoutParams).apply { width = w }
         panel.translationX = if (panelShown) 0f else w.toFloat()
-        baseSpectrum.layoutParams = (baseSpectrum.layoutParams as FrameLayout.LayoutParams).apply { width = root.width - w }
+        baseSpectrum.layoutParams = (baseSpectrum.layoutParams as FrameLayout.LayoutParams).apply { width = (root.width - w).coerceAtLeast(0) }
         pictureLayer.translationX = if (panelShown) pictureShift() else 0f
         placePicture()
     }

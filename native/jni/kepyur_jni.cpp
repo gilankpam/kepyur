@@ -102,7 +102,7 @@ private:
     FrontBuffer fb;
     for (;;) {
       std::chrono::steady_clock::time_point t_post;
-      bool got;
+      bool got, again = false;
       {
         std::unique_lock<std::mutex> l(_m);
         _cv.wait(l, [&] { return _pending.have() || _stop || _win_new; });
@@ -113,6 +113,7 @@ private:
           if (win) ANativeWindow_release(win);
           win = _win;
           geom_w = geom_h = 0;
+          again = !px.empty();  // a new or resized window is black: the last picture, as after a loss no other may come
           if (win) {
             ANativeWindow_acquire(win);
             if (_front) fb.up(win);
@@ -125,7 +126,8 @@ private:
           _pending.take(px, w, h, y0, y1);
         }
       }
-      if (!got || !win) continue;
+      if (!(got || again) || !win) continue;
+      if (again) y0 = 0, y1 = h;
       bool shown = false;
       if (fb.on()) {
         shown = fb.draw(px.data(), w, h, y0, y1);
@@ -149,7 +151,7 @@ private:
       }
       const float hz = _hz;
       _screen_ms = fb.on() && hz > 0 ? 500.f / hz : _layer_ms.load();
-      if (shown) {
+      if (shown && got) {
         const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t_post).count();
         _display_ms = _display_ms + 0.1f * (ms - _display_ms);
       }

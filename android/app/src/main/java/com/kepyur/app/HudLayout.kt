@@ -27,6 +27,7 @@ const val SLIDER_L = 500f; const val SLIDER_R = 940f; const val SLIDER_H = 48f
 /** The HUD against the user's canvas, whose sizes it is laid out and drawn in: at full size it was too big in the headset. */
 const val HUD_SCALE = 0.5f
 private const val PHONE_HUD = 0.6f   // shortcut: first guess, tune on the phone
+const val PIP_HUD = 1.4f             // the pill alone, in the small window. shortcut: as above
 
 val SHEET = Box(0f, 0f, SHEET_W, SHEET_H)
 
@@ -35,11 +36,11 @@ val SHEET = Box(0f, 0f, SHEET_W, SHEET_H)
 data class Fit(val px: Float, val visible: Box = SHEET, val hud: Float = HUD_SCALE)
 
 /** On a phone's screen of [w] x [h] px the sheet's picture is the video's, as large as fits. */
-fun phoneFit(w: Float, h: Float, wide: Boolean): Fit {
+fun phoneFit(w: Float, h: Float, wide: Boolean, hud: Float = PHONE_HUD): Fit {
     val p = pictureBox(wide)
     val px = minOf(w / p.w, h / p.h)
     val halfW = w / px / 2; val halfH = h / px / 2
-    return Fit(px, Box(SHEET_W / 2 - halfW, SHEET_H / 2 - halfH, SHEET_W / 2 + halfW, SHEET_H / 2 + halfH), PHONE_HUD)
+    return Fit(px, Box(SHEET_W / 2 - halfW, SHEET_H / 2 - halfH, SHEET_W / 2 + halfW, SHEET_H / 2 + halfH), hud)
 }
 
 /** Moved, never resized, to lie in [v] with a [margin] (its outline is drawn up to 8 outside it); one larger than that
