@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -120,7 +121,8 @@ class QuestActivity : MainActivity() {
         val stats = statsOn && !panelShown
         hud.show(HudState(v, pos, PICTURE_DEG, plate,
             prefs.readout && !panelShown, if (stats) sysStats(rs) else emptyList(), if (stats) stageStats(rs) else emptyList(),
-            hot = zone == ZONE_HUD, from = if (sideHeld(zone) != null) posOf(prefs.readoutPos) else null))
+            hot = zone == ZONE_HUD, from = if (sideHeld(zone) != null) posOf(prefs.readoutPos) else null,
+            battery = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 }))
     }
 
     override fun cardUp(up: Boolean) {

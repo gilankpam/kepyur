@@ -11,15 +11,16 @@ import android.view.View
 
 /** What the Quest's HUD shows. [plate]: a dark ground under the texts (the room is behind them). [readout]: the
  *  setting's. [sys] and [stages]: the Stats; both empty, none. [hot]: a hand points at the readout; [from]: a hand
- *  holds it, taken from there, and [pos] is where it would drop it. */
+ *  holds it, taken from there, and [pos] is where it would drop it.
+ *  [battery]: the headset's, %. */
 data class HudState(val v: VideoState, val pos: Pos, val deg: Int, val plate: Boolean, val readout: Boolean,
                     val sys: List<Pair<String, String>>, val stages: List<Pair<String, String>>,
-                    val hot: Boolean = false, val from: Pos? = null)
+                    val hot: Boolean = false, val from: Pos? = null, val battery: Int? = null)
 
 private const val SLIDE_MS = 150f
 private const val PLATE = 0xD6040608.toInt()   // Void at 84 %, as the phone's pill
 
-/** Around the Quest's picture: the edge meters (antenna bars with the dB at their end, channel, fps and latency), the
+/** Around the Quest's picture: the edge meters (antenna bars with the dB at their end, channel, fps, latency and the headset's battery), the
  *  Stats beside it, and the status pill. The user's canvas "Kepyur Quest stats HUD", A.1. Each piece
  *  is drawn in the canvas's sizes, scaled into its box (HUD_SCALE). */
 class QuestHud(ctx: Context) : View(ctx) {
@@ -98,7 +99,7 @@ class QuestHud(ctx: Context) : View(ctx) {
         val b = l.readout
         c.save()
         c.translate(k * (x - (b.l + b.r) / 2), k * (y - (b.t + b.b) / 2))
-        piece(c, b, l.pad) { if (pos == Pos.LEFT || pos == Pos.RIGHT) meters(c, it, s.v, pos) else lines(c, it, s.v, pos) }
+        piece(c, b, l.pad) { if (pos == Pos.LEFT || pos == Pos.RIGHT) meters(c, it, s.v, pos, s.battery) else lines(c, it, s.v, pos, s.battery) }
         c.restore()
     }
 
@@ -156,6 +157,20 @@ class QuestHud(ctx: Context) : View(ctx) {
 
     // ---- the readout
 
+    /** An icon as full as the battery, and the figure: from [x], or up to it with [right]. */
+    private fun battery(c: Canvas, pct: Int, x: Float, base: Float, right: Boolean) {
+        val color = toneColor(batteryTone(pct))
+        val text = "$pct%"
+        val l = if (right) x - pen(24f, color).measureText(text) - 34 else x
+        pen(24f, color); put(c, text, l + 34, base)
+        val t = base - 16; val r = l + 24
+        fill.style = Paint.Style.STROKE; fill.strokeWidth = 2f
+        box(c, l + 1, t, r, t + 14, color, 3f)
+        fill.style = Paint.Style.FILL
+        box(c, r + 1.5f, t + 4, r + 4, t + 10, color, 1f)
+        box(c, l + 3.5f, t + 2.5f, l + 3.5f + (r - l - 6) * pct / 100, t + 11.5f, color, 1f)
+    }
+
     private fun chip(c: Canvas, a: AntennaRow, x: Float, y: Float) {
         val on = a.active && a.tone != Tone.CRITICAL   // (lost: neither receives)
         if (on) box(c, x, y, x + 24, y + 24, K.ACCENT, 4f)
@@ -164,12 +179,13 @@ class QuestHud(ctx: Context) : View(ctx) {
     }
 
     /** Left and right: the bars standing beside the picture, the texts outside them, down at their foot. */
-    private fun meters(c: Canvas, b: Box, v: VideoState, pos: Pos) {
+    private fun meters(c: Canvas, b: Box, v: VideoState, pos: Pos, battery: Int?) {
         val textW = 102f
         val right = pos == Pos.LEFT   // the texts end at the bars
         val x = if (right) b.l + textW else b.r - textW
         val mid = 28f
         val small = 20f
+        battery?.let { battery(c, it, x, b.t + 21, right) }
         var y = b.b - 2                 // each line's foot, going up
         figure(c, v.lat, mid, 16f, 6f, toneColor(v.latTone), x, y - mid / 8, right)
         y -= mid + 14
@@ -203,7 +219,7 @@ class QuestHud(ctx: Context) : View(ctx) {
     }
 
     /** Above and under: a line of text, and the bars lying between it and the picture. */
-    private fun lines(c: Canvas, b: Box, v: VideoState, pos: Pos) {
+    private fun lines(c: Canvas, b: Box, v: VideoState, pos: Pos, battery: Int?) {
         val gap = 14f
         val textT = if (pos == Pos.TOP) b.t else b.b - 38
         val barsT = if (pos == Pos.TOP) b.t + 38 + gap else b.t
@@ -211,9 +227,12 @@ class QuestHud(ctx: Context) : View(ctx) {
         val (big, under) = heading(v.channel)
         pen(38f, K.TEXT, true); val x = put(c, big, b.l, base) + 10
         pen(20f, K.TEXT2); put(c, under, x, base)
-        figure(c, v.lat, 28f, 18f, 6f, toneColor(v.latTone), b.r, base, true)
+        // the battery at the far end, on its own; "100%" and the gap
+        battery?.let { battery(c, it, b.r, base, true); box(c, b.r - 108, textT + 7, b.r - 106, textT + 35, K.LINE) }
+        val r = if (battery != null) b.r - 122 else b.r
+        figure(c, v.lat, 28f, 18f, 6f, toneColor(v.latTone), r, base, true)
         // the fps keep their place while the latency changes: "100 ms" and the gap
-        figure(c, fps(v), 28f, 18f, 6f, toneColor(v.fpsTone), b.r - 102, base, true)
+        figure(c, fps(v), 28f, 18f, 6f, toneColor(v.fpsTone), r - 102, base, true)
 
         v.antennas.forEachIndexed { i, a ->
             val y = barsT + i * 38; val cy = y + 18

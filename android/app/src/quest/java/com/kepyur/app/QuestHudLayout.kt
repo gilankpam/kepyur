@@ -93,3 +93,6 @@ fun sysStats(s: RadioStatus): List<Pair<String, String>> = listOf(
 /** The latency's stages; not their total, which the readout shows. */
 fun stageStats(s: RadioStatus): List<Pair<String, String>> =
     s.latency.filterKeys { it != "total" }.map { it.key to "${Math.round(it.value)} ms" }
+
+/** The headset's battery, %. */
+fun batteryTone(pct: Int): Tone = if (pct <= 10) Tone.CRITICAL else if (pct <= 20) Tone.CAUTION else Tone.TEXT

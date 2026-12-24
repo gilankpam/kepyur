@@ -68,6 +68,10 @@ class QuestHudLayoutTest {
     @Test fun headings() {
         assertEquals("R7" to "5880 MHz", heading("R7 · 5880 MHz")); assertEquals("5880" to "MHz", heading("5880 MHz")); assertEquals("" to "", heading(""))
     }
+    @Test fun battery_warns_when_low() {
+        assertEquals(listOf(Tone.TEXT, Tone.TEXT, Tone.CAUTION, Tone.CAUTION, Tone.CRITICAL, Tone.CRITICAL),
+            listOf(100, 21, 20, 11, 10, 0).map(::batteryTone))
+    }
     @Test fun values() {
         assertEquals("31" to "dB", valueUnit("31 dB")); assertEquals("lost" to "", valueUnit("lost")); assertEquals("—" to "", valueUnit("—"))
     }
