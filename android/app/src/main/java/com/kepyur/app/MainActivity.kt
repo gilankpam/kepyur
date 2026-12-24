@@ -14,6 +14,7 @@ import android.graphics.Color
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -23,7 +24,6 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
-import android.util.TypedValue
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -31,14 +31,13 @@ import android.view.WindowManager
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
-import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONObject
 import java.util.concurrent.Executors
 import kotlin.math.abs
 
 /**
- * kepyur: one screen. The 4:3 video fills it; over it, signal edges, static, a status pill and the readout.
+ * kepyur: one screen. The video fills it; around and over it static, a warning glow and the HUD (Hud).
  * Start-up and errors show a status card, then the last channel watched comes back by itself (none: the scan screen).
  * The scan screen is the channel panel docked on the right with the band's spectrum on the left: opening it starts the
  * looping scan; a pick watches, leaving without one goes back to the channel watched before (none: idle, the panel
@@ -69,18 +68,18 @@ open class MainActivity : Activity() {
     // views
     internal lateinit var root: FrameLayout
     private lateinit var videoFrame: AspectFrame
-    internal lateinit var overlay: AspectFrame  // static and the pill, over the picture: the same shape
+    internal lateinit var overlay: AspectFrame  // static, over the picture: the same shape
     private lateinit var pictureLayer: FrameLayout   // one layer so the channel panel can slide the picture and its overlays together
-    private lateinit var readout: Readout
-    private lateinit var stats: TextView
+    internal lateinit var glow: Glow
+    internal lateinit var hud: Hud
+    internal var lastHud: Pair<VideoState, RadioStatus>? = null
+    internal var carded = false   // the status card is up
+    private var fit = Fit(1f)     // the HUD's on this screen
     private lateinit var controls: Controls
     internal var statsOn = false   // not saved
-    private lateinit var stripes: EdgeStripes
     private lateinit var staticView: StaticView
-    private lateinit var chrome: VideoChrome
     private val tracker = SignalTracker()
     private var lastWatchKey = ""
-    private var placement = Placement.LEFT_STACK
     internal lateinit var card: StatusCard
     internal lateinit var panel: ChannelPanel   // the Quest swaps in its window's
     internal var panelHeld = false   // the panel is the start screen (nothing to go back to): it can't be closed
@@ -472,21 +471,37 @@ open class MainActivity : Activity() {
         rendered(rs)
     }
 
-    /** The readout, the stats and the warnings over the picture (the Quest has its own). */
     internal open fun showHud(v: VideoState, rs: RadioStatus) {
-        val letterboxDp = (root.width - videoFrame.width) / 2f / resources.displayMetrics.density
-        placeReadout(prefs.readoutPos, letterboxDp).let { if (it != placement) { placement = it; placeReadoutView(); chrome.lineAbove(it == Placement.TOP_LINE) } }
-        readout.visibility = if (prefs.readout && !panelShown) View.VISIBLE else View.GONE
-        readout.show(v, placement)
-        placeStats(rs)
+        lastHud = v to rs
+        glow.show(v.edge, v.pulse)
         controls.setChannel(v.channel.substringBefore(" ·"))
-        placeControls(letterboxDp)
-        stripes.show(v.edge, v.pulse)
-        chrome.show(v.pill)
+        placeControls()
+        drawHud()
     }
 
-    /** The status card comes or goes: nothing animates under it. */
-    internal open fun cardUp(up: Boolean) { if (up) stripes.show(Tone.NONE, false) }
+    /** The side of the picture the HUD is on, or would be dropped at. */
+    internal open val hudPos: Pos get() = posOf(prefs.readoutPos)
+    /** Held, it was taken from there. */
+    internal open val hudFrom: Pos? get() = null
+    internal open val hudHot get() = false
+    internal open val plate get() = false
+
+    internal fun drawHud() {
+        val (v, rs) = lastHud ?: return
+        if (carded) return
+        val stats = statsOn && !panelShown
+        hud.show(HudState(v, hudPos, plate,
+            prefs.readout && !panelShown, if (stats) sysStats(rs) else emptyList(), if (stats) stageStats(rs) else emptyList(),
+            hot = hudHot, from = hudFrom,
+            battery = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 },
+            wide = prefs.wide, aside = if (controls.up) (dpi(CONTROLS_W) + controlsMargin) / fit.px else 0f))
+    }
+
+    /** The status card comes or goes: nothing around it, and no 2 s hold of the glow. */
+    internal open fun cardUp(up: Boolean) {
+        carded = up
+        if (up) { hud.show(null); glow.clear() }
+    }
 
     /** The end of each status render. */
     internal open fun rendered(rs: RadioStatus) {}
@@ -553,30 +568,20 @@ open class MainActivity : Activity() {
     @SuppressLint("ClickableViewAccessibility")
     private fun buildUi() {
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        videoFrame = AspectFrame(this, 4f / 3f)
+        videoFrame = AspectFrame(this, aspect)
         videoFrame.addView(makeVideo(), FrameLayout.LayoutParams(-1, -1))
         pictureLayer = FrameLayout(this)
         pictureLayer.addView(videoFrame, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-        // static and the pill live over the picture only
-        overlay = AspectFrame(this, 4f / 3f)
+        overlay = AspectFrame(this, aspect)
         staticView = StaticView(this)
-        chrome = VideoChrome(this)
         overlay.addView(staticView, FrameLayout.LayoutParams(-1, -1))
-        overlay.addView(chrome, FrameLayout.LayoutParams(-1, -1))
         pictureLayer.addView(overlay, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        glow = Glow(this)
+        hud = Hud(this)
+        for (v in listOf(glow, hud)) pictureLayer.addView(v, FrameLayout.LayoutParams(-1, -1))
         root.addView(pictureLayer, FrameLayout.LayoutParams(-1, -1))
-        stripes = EdgeStripes(this)
-        root.addView(stripes, FrameLayout.LayoutParams(-1, -1))
-        readout = Readout(this)
-        root.addView(readout, FrameLayout.LayoutParams(-2, -2))
-        placeReadoutView()
-        stats = TextView(this).apply {
-            typeface = Fonts.mono(context, 600); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f); setTextColor(K.TEXT2)
-            setShadowLayer(dp(2f), 0f, dp(1f), K.VOID); lineHeight = dpi(20f); visibility = View.GONE
-        }
-        root.addView(stats, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dpi(14f), dpi(14f), 0, 0) })
-        // under the controls, so Channels, Stats and Settings stay reachable while it is up
-        controls = Controls(this, { openScan() }, { statsOn = !statsOn; controls.setStats(statsOn) }, { openSettings() })
+        controls = Controls(this, { openScan() }, { statsOn = !statsOn; controls.setStats(statsOn); drawHud() },
+            { openSettings() }, { drawHud() })
         root.addView(controls, FrameLayout.LayoutParams(-2, -2))
 
         // width 0 until the first layout sizes it, so it never flashes in; the spectrum fills what the panel leaves
@@ -603,7 +608,7 @@ open class MainActivity : Activity() {
         }
         card = StatusCard(this)
         root.addView(card, FrameLayout.LayoutParams(-1, -1))   // above everything, hidden while running
-        root.addOnLayoutChangeListener { _, _, _, r, _, _, _, oldR, _ -> if (r != oldR) layoutPanel() }
+        root.addOnLayoutChangeListener { _, _, _, r, b, _, _, oldR, oldB -> if (r != oldR || b != oldB) layoutPanel() }
         showRoot(root)
         setState(AppState.NO_ADAPTER)
     }
@@ -711,39 +716,30 @@ open class MainActivity : Activity() {
         root.addView(s, root.indexOfChild(card), FrameLayout.LayoutParams(-1, -1))   // above the sheets, under the status card
     }
 
-    /** Stats in the screen's top-left corner, under the readout when that is stacked there too. */
-    private fun placeStats(rs: RadioStatus) {
-        stats.visibility = if (statsOn && !panelShown) View.VISIBLE else View.GONE
-        if (!statsOn) return
-        stats.text = statsLines(rs).joinToString("\n")
-        val under = placement == Placement.LEFT_STACK && readout.visibility == View.VISIBLE
-        val top = if (under) dpi(14f) + readout.measuredHeight + dpi(8f) else dpi(14f)
-        val lp = stats.layoutParams as FrameLayout.LayoutParams
-        if (lp.topMargin != top) { lp.topMargin = top; stats.layoutParams = lp }
+    private val aspect get() = if (prefs.wide) 16f / 9f else 4f / 3f
+
+    /** The picture's shape, and around it the HUD's and the glow's place. */
+    internal open fun placePicture() {
+        if (root.width == 0 || root.height == 0) return
+        videoFrame.aspect = aspect; overlay.aspect = aspect
+        fit = phoneFit(root.width.toFloat(), root.height.toFloat(), prefs.wide)
+        hud.place(fit, shadow = true)
+        glow.place(fit, prefs.wide)
+        drawHud()
     }
 
-    private fun placeReadoutView() {
-        val lp = readout.layoutParams as FrameLayout.LayoutParams
-        lp.gravity = when (placement) {
-            Placement.LEFT_STACK -> Gravity.TOP or Gravity.START
-            Placement.RIGHT_STACK -> Gravity.TOP or Gravity.END
-            Placement.TOP_LINE -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            Placement.BOTTOM_LINE -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        }
-        val side = dpi(14f)
-        lp.setMargins(if (placement == Placement.LEFT_STACK) side else 0, if (placement == Placement.BOTTOM_LINE) 0 else if (placement == Placement.TOP_LINE) dpi(6f) else side,
-            if (placement == Placement.RIGHT_STACK) side else 0, if (placement == Placement.BOTTOM_LINE) dpi(6f) else 0)
-        readout.layoutParams = lp
-    }
+    private var controlsMargin = 0
 
-    // Opposite the readout, centred in the letterbox; over the picture's edge when the letterbox is too narrow.
-    private fun placeControls(letterboxDp: Float) {
+    // Opposite the HUD, centred in the letterbox; over the picture's edge when the letterbox is too narrow.
+    private fun placeControls() {
+        val letterbox = (root.width - videoFrame.width) / 2
+        val g = Gravity.CENTER_VERTICAL or if (posOf(prefs.readoutPos) == Pos.RIGHT) Gravity.START else Gravity.END
+        val m = if (letterbox < dpi(CONTROLS_W + 8)) dpi(8f) else (letterbox - dpi(CONTROLS_W)) / 2
         val lp = controls.layoutParams as FrameLayout.LayoutParams
-        val g = Gravity.CENTER_VERTICAL or if (controlsSide(placement) == Side.LEFT) Gravity.START else Gravity.END
-        val m = if (controlsOverPicture(letterboxDp)) dpi(8f) else dpi(((letterboxDp - 150f) / 2f).coerceAtLeast(4f))
         if (lp.gravity == g && lp.marginStart == m && lp.marginEnd == m) return
         lp.gravity = g; lp.marginStart = m; lp.marginEnd = m
         controls.layoutParams = lp
+        controlsMargin = m
     }
 
     private fun panelWidth() = maxOf(dpi(260f), root.width * 340 / 880)
@@ -756,11 +752,13 @@ open class MainActivity : Activity() {
         panel.translationX = if (panelShown) 0f else w.toFloat()
         baseSpectrum.layoutParams = (baseSpectrum.layoutParams as FrameLayout.LayoutParams).apply { width = root.width - w }
         pictureLayer.translationX = if (panelShown) pictureShift() else 0f
+        placePicture()
     }
 
     internal open fun showPanel(show: Boolean) {
         panelShown = show
-        if (show) { controls.hide(); readout.visibility = View.GONE; stats.visibility = View.GONE }   // render brings them back
+        if (show) controls.hide()
+        drawHud()
         val ms = dur(if (show) 240 else 200)
         val ip = if (show) decel else accel
         panel.animate().translationX(if (show) 0f else panelWidth().toFloat()).setDuration(ms).setInterpolator(ip).start()

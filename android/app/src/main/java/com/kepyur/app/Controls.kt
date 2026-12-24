@@ -8,14 +8,17 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
+const val CONTROLS_W = 150f   // dp
+
 /** Channels / Stats / Settings, shown by a tap on the picture: fade in, stay 4 s (restarted by reveal), fade out;
  *  a second tap fades them out at once. */
 class Controls(ctx: Context, private val onChannels: () -> Unit, private val onStats: () -> Unit,
-               private val onSettings: () -> Unit) : LinearLayout(ctx) {
+               private val onSettings: () -> Unit, private val onShown: () -> Unit) : LinearLayout(ctx) {
     private val channel = TextView(ctx).apply {
         typeface = Fonts.mono(ctx, 600); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f); setTextColor(K.TEXT); maxLines = 1
     }
-    private var up = false   // shown and not fading out
+    var up = false   // shown and not fading out; onShown: it changed
+        private set(v) { if (v != field) { field = v; onShown() } }
     private val away = Runnable { up = false; animate().alpha(0f).setDuration(dur(300)).withEndAction { visibility = GONE }.start() }
 
     private lateinit var statsIcon: ImageView
@@ -32,7 +35,7 @@ class Controls(ctx: Context, private val onChannels: () -> Unit, private val onS
         addView(ImageView(context).apply { setImageDrawable(tinted(icon)) },
             LayoutParams(context.dpi(20f), context.dpi(20f)).apply { marginEnd = context.dpi(8f) })
         addView(label())
-    }.also { addView(it, LayoutParams(context.dpi(150f), context.dpi(heightDp)).apply { if (childCount > 0) topMargin = context.dpi(8f) }) }
+    }.also { addView(it, LayoutParams(context.dpi(CONTROLS_W), context.dpi(heightDp)).apply { if (childCount > 0) topMargin = context.dpi(8f) }) }
 
     private fun word(t: String) = TextView(context).apply {
         text = t; typeface = Fonts.sans(context, 600); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f); setTextColor(K.TEXT)
