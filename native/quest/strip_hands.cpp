@@ -48,7 +48,7 @@ bool near_screen(Aim a, const StripIn& in) {
     return a.on && std::fabs(a.x - 720) < half_w + 60 && a.y > std::min(540 - half_h - 60, strip_y - 90) &&
            a.y < std::max(540 + half_h + 60, strip_y + 90);
 }
-// The sliders' rows and the ratio's, from the top: on the picture, by the strip's side of it (QuestHudLayout.kt's sliderY).
+// The sliders' rows and the ratio's, from the top: on the picture, by the strip's side of it (QuestStrip.kt's sliderY).
 float slider_y(float strip_y, int i) { return (strip_y > 540 ? 536 : 382) + 54.f * float(i); }
 Zone zone_at(Aim a, const StripIn& in, bool sliders) {
     if (!a.on) return kNowhere;

@@ -9,7 +9,7 @@
 namespace quest {
 
 // Where on the strip: opacity, the handle, Fixed / Follow, recentre (QuestBar.kt has the same numbers). Or on the HUD,
-// or holding it over the side of the picture it would be dropped at (QuestHudLayout.kt's Pos, in this order).
+// or holding it over the side of the picture it would be dropped at (HudLayout.kt's Pos, in this order).
 enum Zone { kNowhere = 0, kHandle = 1, kOpacity = 2, kFollow = 3, kDragging = 4, kDimming = 5, kRecentre = 6,
             kHud = 7, kHudLeft = 8, kHudRight = 9, kHudTop = 10, kHudBottom = 11,
             // the button that opens the sliders; the three of them (kSlider to kSlider3) pointed at, or one held (kSliding +

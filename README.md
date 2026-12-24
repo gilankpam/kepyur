@@ -17,8 +17,9 @@ eye on your own quad, with no goggles and no receiver module.
   (Settings → Video → Diversity → Combine). Best is there if you want less CPU: it receives on the better
   antenna alone.
 - **Built for spectating.** Your last-used channels on the start screen, a manual tune grid, signal and
-  latency at a glance, warning stripes at the screen's edges when the signal fades, and the last frame kept on screen after a
+  latency at a glance, a warning glow around the picture when the signal fades, and the last frame kept on screen after a
   signal loss, so you can see where the drone went down.
+- **Your picture.** Brightness, contrast, saturation and 4:3 or 16:9, set over the live video (phone and Quest).
 - **Low latency.** Measured and shown on screen.
 - **Stabilize.** For a camera fixed to a wing or a ground vehicle: bumps and wobble are taken out of the picture
   on the receiving side, turns are followed (Settings → Video → Stabilize, off by default). The picture is zoomed

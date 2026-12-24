@@ -1,7 +1,7 @@
 #pragma once
 // The Quest's screen has one size, kScreenDeg wide at kScreenM (at 4:3; a 16:9 picture is as high); the strip moves it nearer or farther, and so it looks
 // between kWidest and kNarrowest. The overlay is a sheet of 1440 x 1080 units around it, 879 of them from the eye at
-// kScreenM: the HUD keeps its place by the picture (QuestHudLayout.kt has the same numbers).
+// kScreenM: the HUD keeps its place by the picture (HudLayout.kt has the same numbers).
 #include <cmath>
 
 namespace quest {
