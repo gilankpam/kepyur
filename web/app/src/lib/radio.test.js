@@ -453,3 +453,61 @@ test('multi_an_adapter_at_usb2_is_never_opened', async () => {
     expect(s.app.state).toBe(good >= 0 ? AppState.RUNNING : AppState.USB2);
   }
 });
+
+// an adapter starts at USB 2, and the system's own Wi-Fi driver on it keeps the switch out (#54): the driver, not the port
+test('usb2_with_the_systems_driver_on_it_asks_for_the_driver', async () => {
+  for (const usb3 of ['NotFound', 'failed: adapter not found', 'failed: open: LIBUSB_ERROR_ACCESS', 'failed: claim: LIBUSB_ERROR_BUSY'])
+    for (const make of [setup, setupMulti]) {
+      const s = make({ replies: { usb3 } });
+      (await s.usb.getDevices())[0].usbVersionMajor = 2;
+      expect(await s.app.connect(true)).toBe(false);
+      expect(s.app.state).toBe(AppState.ERROR);
+      expect(s.app.driverHint).toBe(true);
+      expect(s.app.errorDetail).toBe(usb3);
+      expect(s.worker.sent).not.toContain('open');
+    }
+  // the switch had the adapter: the port, the cable or the chip
+  for (const usb3 of ['already_tried', 'unsupported', 'failed: read 0x000000c4 failed: LIBUSB_ERROR_IO']) {
+    const s = setup({ replies: { usb3 } });
+    (await s.usb.getDevices())[0].usbVersionMajor = 2;
+    await s.app.connect(true);
+    expect(s.app.state).toBe(AppState.USB2);
+  }
+});
+
+test('one_without_the_driver_does_not_block_the_next', async () => {
+  const s = setupMulti({ devices: 2, replies: { usb3: ['NotFound', 'not_needed'] } });
+  (await s.usb.getDevices())[0].usbVersionMajor = 2;
+  expect(await s.app.connect(false)).toBe(true);
+  expect(s.worker.only).toEqual([0, 1]);
+});
+
+// the same at USB 3 (it stays there until it loses power): on Windows libusb does not list it
+test('usb3_with_the_systems_driver_on_it_asks_for_the_driver', async () => {
+  const s = setup({ replies: { usb3: 'NotFound', open: hidden } });
+  await s.app.connect(false);
+  expect(s.app.state).toBe(AppState.ERROR);
+  expect(s.app.driverHint).toBe(true);
+});
+
+test('multi_no_driver_and_busy_asks_for_the_driver', async () => {
+  for (const usb3 of [['NotFound', 'not_needed'], ['not_needed', 'NotFound']]) {
+    const s = setupMulti({ devices: 2, replies: { usb3, open: busy } });
+    (await s.usb.getDevices())[usb3.indexOf('NotFound')].usbVersionMajor = 2;
+    let asked = 0;
+    s.usb.requestDevice = async () => { asked++; };
+    expect(await s.app.connect(true)).toBe(false);
+    expect(s.app.driverHint).toBe(true);
+    expect(asked).toBe(0);
+  }
+});
+
+test('unplugged_while_the_receiver_loads_is_not_the_driver', async () => {
+  const s = setup();
+  const lists = [await s.usb.getDevices(), []];
+  s.usb.getDevices = async () => lists.shift() ?? [];
+  await s.app.connect(false);
+  expect(s.app.state).toBe(AppState.ERROR);
+  expect(s.app.errorBody).toMatch(/^Unplug the adapter/);
+  expect(s.app.driverHint).toBe(false);
+});

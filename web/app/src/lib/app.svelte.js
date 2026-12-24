@@ -15,6 +15,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // another window holds this adapter: Linux fails the claim; on Windows Chrome refuses even a descriptor read while
 // another context has it claimed, so libusb's WebUSB backend skips it and the open reports "adapter not found"
 const BUSY = /claim|busy|adapter not found/i;
+// the USB 3 switch could not get at the adapter: the system's own Wi-Fi driver has it (Windows: libusb does not even list it)
+const NO_ACCESS = /^(notfound|failed: (adapter not found|open:|claim:))/i;
 const LOG_LINES = 2000; // 10 minutes of a watch is ~150 lines; Report a problem cuts by time and size (report.js)
 
 // One window (the shell's): it claims the first free paired adapter; an unplug shows as the radio's rx_state 'lost'
@@ -140,10 +142,12 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
       // two adapters look alike (same serial, no bus/port), so each paired one in turn, shown alone to libusb;
       // one another window holds fails its claim
       let list = await paired(), n = list.length, switches = 0, asked = false, op = { ok: false, text: 'adapter not found' }; // unplugged mid-start: none to try
+      let locked = ''; // why the USB 3 switch could not get at an adapter still at USB 2 (NO_ACCESS)
       const switched = new Set(), usb2 = new Set(); // of list: back from a USB 3 switch (one each); at USB 2
       for (let i = 0; i < n; i++) {
         if (usb2.has(list[i])) continue;
         radio.post({ t: 'only', index: i });
+        let why = ''; // the switch's answer, when it was not switched
         if (switches < n && !switched.has(list[i])) { // at most n per connect: one on a USB 2 port comes back at USB 2 each time
           switching = true;
           const sw = await cmd('usb3');
@@ -168,8 +172,13 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
             continue;
           }
           switching = false;
+          why = sw.text;
         }
         if (list[i]?.usbVersionMajor < 3) { // still at USB 2: no video, and its open outlasts the command timeout
+          if (NO_ACCESS.test(why)) { // not the port's fault
+            locked = why;
+            continue;
+          }
           usb2.add(list[i]);
           op = { ok: false, text: 'USB 2' };
           continue;
@@ -184,7 +193,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
           continue;
         }
         if (op.ok || !BUSY.test(op.text)) break;
-        if (i === n - 1 && fromClick && !asked && !usb2.size) { // every one busy: the chooser, for an adapter not yet paired
+        if (i === n - 1 && fromClick && !asked && !usb2.size && !locked) { // every one busy: the chooser, for an adapter not yet paired
           asked = true;
           try {
             await usb.requestDevice({ filters: ADAPTERS });
@@ -199,6 +208,8 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
           n = list.length;
         }
       }
+      const noAccess = (text) => fail('Could not open the adapter', 'Close other programs or tabs using it. On Windows or Linux, set up the driver first.', text, true);
+      if (!op.ok && locked) return noAccess(locked);
       if (!op.ok && usb2.size) return setState(AppState.USB2);
       if (app.narrow && !op.ok && BUSY.test(op.text)) { // a lone window gets the access error below, as before multi-window
         addLog('no free adapter');
@@ -207,9 +218,9 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
         return;
       }
       if (!op.ok) {
-        const access = /access|claim|busy|LIBUSB_ERROR|permission|denied/i.test(op.text);
+        const access = n && /access|claim|busy|not found|LIBUSB_ERROR|permission|denied/i.test(op.text); // n 0: unplugged, not the driver
         return access
-          ? fail('Could not open the adapter', 'Close other programs or tabs using it. On Windows, set up the driver first.', op.text, true)
+          ? noAccess(op.text)
           : fail('The radio did not start', 'Unplug the adapter, plug it back in and try again.', op.text);
       }
       await cmd(`diversity ${prefs.diversity === 'best' ? DIV_BEST : DIV_COMBINE}`);
