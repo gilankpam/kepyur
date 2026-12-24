@@ -60,7 +60,7 @@ class Prefs(ctx: Context) {
         get() = p.getString("readout_pos", "left") ?: "left"
         set(v) = p.edit().putString("readout_pos", v).apply()
 
-    // Quest view (the quest build only)
+    // the quest build only
     var passthrough: Boolean
         get() = p.getBoolean("passthrough", false)
         set(v) = p.edit().putBoolean("passthrough", v).apply()
@@ -68,13 +68,10 @@ class Prefs(ctx: Context) {
     var passthroughPct: Int
         get() = passthroughAt(passthroughStep(p.getInt("passthrough_pct", 100)))
         set(v) = p.edit().putInt("passthrough_pct", v).apply()
-    /** The picture's width in the view, degrees (sizeAt) */
-    var pictureDeg: Int
-        get() = p.getInt("picture_deg", 40)
-        set(v) = p.edit().putInt("picture_deg", v).apply()
-    var distanceCm: Int
-        get() = p.getInt("distance_cm", 100)
-        set(v) = p.edit().putInt("distance_cm", v).apply()
+    /** Where the Quest's screen was left (older "picture_deg" and "distance_cm" are left unread) */
+    var screenSpots: ScreenSpots
+        get() = decodeSpots(p.getString("screen_spots", null))
+        set(v) = p.edit().putString("screen_spots", encodeSpots(v)).apply()
 
     val last: Tuned?
         get() = if (p.contains("last_hz")) Tuned(p.getLong("last_hz", 0).toDouble()) else null   // (an older "last_kind" is left unread)

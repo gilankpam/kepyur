@@ -52,7 +52,7 @@ class QuestActivity : MainActivity() {
         super.onCreate(savedInstanceState)
         basePanel = panel
         xrView()
-        QuestXr.start(this)
+        prefs.screenSpots.let { QuestXr.start(this, it.follow, it.at.toFloatArray()) }
     }
 
     override fun onDestroy() {
@@ -81,9 +81,9 @@ class QuestActivity : MainActivity() {
 
     private fun px(units: Float) = (units * OVERLAY_W / SHEET_W).roundToInt()
 
-    /** What lies on the picture or around it follows its size. */
+    /** What lies on the picture or around it. */
     private fun place() {
-        val l = hudLayout(posOf(prefs.readoutPos), prefs.pictureDeg, 0, false, false)
+        val l = hudLayout(posOf(prefs.readoutPos), PICTURE_DEG, 0, false, false)
         for (v in listOf(overlay, backing)) v.layoutParams = FrameLayout.LayoutParams(px(l.picture.w), px(l.picture.h), Gravity.CENTER)
         glow.place(l.picture, l.glow)
     }
@@ -98,7 +98,7 @@ class QuestActivity : MainActivity() {
         val (v, rs) = lastHud ?: return
         if (carded) return
         val stats = statsOn && !panelShown
-        hud.show(HudState(v, posOf(prefs.readoutPos), prefs.pictureDeg, prefs.passthrough && QuestXr.passthroughAvailable(),
+        hud.show(HudState(v, posOf(prefs.readoutPos), PICTURE_DEG, prefs.passthrough && QuestXr.passthroughAvailable(),
             prefs.readout && !panelShown, if (stats) sysStats(rs) else emptyList(), if (stats) stageStats(rs) else emptyList()))
     }
 
@@ -112,8 +112,7 @@ class QuestActivity : MainActivity() {
 
     override fun settingChanged(key: String) {
         super.settingChanged(key)
-        if (key == "passthrough" || key == "passthrough_opacity" || key == "picture_size" || key == "distance_cm") xrView()
-        if (key == "picture_size") place()
+        if (key == "passthrough" || key == "passthrough_opacity") xrView()
         drawHud()
     }
 
@@ -122,8 +121,7 @@ class QuestActivity : MainActivity() {
         if (f != fps) { fps = f; QuestXr.followVideo(f) }
     }
 
-    internal fun xrView() = QuestXr.setView(prefs.passthrough, prefs.passthroughPct / 100f, prefs.pictureDeg.toFloat(),
-        prefs.distanceCm / 100f)
+    internal fun xrView() = QuestXr.setView(prefs.passthrough, prefs.passthroughPct / 100f)
 
     // ---- the menu window (QuestMenuActivity) in place of the phone's sheets
 
@@ -166,7 +164,7 @@ class QuestActivity : MainActivity() {
     }
 
     override fun openTune() { if (state == AppState.RUNNING) menu(QuestMenuActivity.Page.TUNE) }
-    override fun openSettings() = menu(QuestMenuActivity.Page.SETTINGS)   // radio or not: the Quest view lives there
+    override fun openSettings() = menu(QuestMenuActivity.Page.SETTINGS)   // radio or not
 
     override fun closeTune() {
         super.closeTune()
@@ -206,6 +204,8 @@ class QuestActivity : MainActivity() {
             Native.log("quest: scene up, overlay ${OVERLAY_W}x$OVERLAY_H at $OVERLAY_DPI dpi")
         }
     }
+
+    fun onXrSpots(follow: Boolean, spots: FloatArray) { main.post { prefs.screenSpots = ScreenSpots(follow, spots.toList()) } }
 
     fun onXrMenu() {
         main.post {

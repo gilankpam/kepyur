@@ -1,6 +1,7 @@
 // From kestrel-gnd (platform/quest), by its author; licensed GPL-2.0 here as part of Kepyur.
 #pragma once
-// The Quest's screen: OpenXR, two quads fixed to the head (VIEW space), as goggles show a picture.
+// The Quest's screen: OpenXR, two quads that go with the head (VIEW space), as goggles show a picture, or hang in
+// the room (LOCAL space).
 // Under, the picture: an Android-surface swapchain the radio's Renderer draws into
 // (Native.setSurface). Over it, the overlay: another, which a VirtualDisplay showing the phone's
 // own views draws into (QuestActivity). The compositor reads both itself: no frame of ours copies.
@@ -9,6 +10,8 @@
 #include <jni.h>
 
 #include <memory>
+
+#include "quest/placement.hpp"
 
 namespace quest {
 
@@ -24,9 +27,12 @@ class XrScreen {
     // One frame: the runtime's events, then the layers. False once the session is over (the user
     // quit the app) or failed. Sleeps 10 ms while the session is not running (Home, headset off).
     bool frame();
-    // Passthrough around the picture or black, how strongly it shows (0-1, over black), how wide the picture is in the view (degrees) and
-    // how far (m); from the next frame.
-    void set_view(bool passthrough, float opacity, float size_deg, float distance_m);
+    // Passthrough around the picture or black, how strongly it shows (0-1, over black); from the next frame.
+    void set_view(bool passthrough, float opacity);
+    // Where the screen was left. Before the first frame.
+    void set_spots(Spots s);
+    // Where it has been left since: true once for each time. frame()'s thread.
+    bool take_spots(Spots& out);
     // The camera's rate (pictures a second, 0: not known): the headset's refresh follows it.
     void follow_video(int fps);
     // From a picture posted to its layer until the panel lights it (ms, from one headset's measurement; 0 before

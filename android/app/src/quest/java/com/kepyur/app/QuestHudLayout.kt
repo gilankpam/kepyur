@@ -4,11 +4,12 @@ import kotlin.math.PI
 import kotlin.math.tan
 
 // Where the Quest's HUD (QuestHud) puts its pieces on the overlay, and the words in them. In units: the overlay is a
-// sheet of 1440 x 1080, FOCAL from the eye (native/quest/view_size.hpp has the same numbers), whatever the picture's size.
+// sheet of 1440 x 1080, FOCAL from the eye (native/quest/view_size.hpp has the same numbers), at the screen's own distance (5 m).
 
 const val SHEET_W = 1440f
 const val SHEET_H = 1080f
 const val FOCAL = 879f
+const val PICTURE_DEG = 34   // the picture's width on the sheet: the screen has one size, seen nearer or farther
 
 data class Box(val l: Float, val t: Float, val r: Float, val b: Float) {
     val w get() = r - l

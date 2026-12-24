@@ -4,12 +4,12 @@ import android.app.Activity
 
 /** The Quest's OpenXR scene (native/quest/quest_jni.cpp). Its thread calls QuestActivity's onXr* methods. */
 object QuestXr {
-    /** Starts the scene's thread; false if one runs already. */
-    @JvmStatic external fun start(activity: Activity): Boolean
+    /** Starts the scene's thread, its screen where it was left (ScreenSpots); false if one runs already. */
+    @JvmStatic external fun start(activity: Activity, follow: Boolean, spots: FloatArray): Boolean
     /** Ends the session and joins the thread. */
     @JvmStatic external fun stop()
     /** [opacity]: how strongly the passthrough room shows, 0-1 */
-    @JvmStatic external fun setView(passthrough: Boolean, opacity: Float, sizeDeg: Float, distanceM: Float)
+    @JvmStatic external fun setView(passthrough: Boolean, opacity: Float)
     /** The camera's rate (0: not known): the headset's refresh follows it. */
     @JvmStatic external fun followVideo(fps: Int)
     /** Known once the scene is made (onXrSurfaces). */
