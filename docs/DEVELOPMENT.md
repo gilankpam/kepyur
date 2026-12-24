@@ -64,6 +64,8 @@ scripts/phone.sh record2    # while watching: record 5 s of both antennas into r
 
 ### The HUD and the glow
 
+Stats: Settings › About › Developer tools (not saved).
+
 `Hud`, `Glow`, `HudLayout` and the sliders' rows (`SliderRows`) are the phone's and the Quest's. They are laid out on one
 sheet of 1440 x 1080 units with the picture in its middle; `Fit` says how the sheet lies on a view. The Quest shows all
 of it. On the phone (`phoneFit`) the sheet's picture is the video's size, so a screen shows only the part round it: a
@@ -96,7 +98,6 @@ hands on a radio's sticks must stay under it. The hand and its line are a GL lay
 drawn and submitted only while a hand is raised. Hands come only with hand tracking and with the menu window closed.
 A pinch on the HUD drags it to another side (`side_at`): while it is held it goes with the hand (`Hud.carry`, the
 overlay redrawn each frame until the drop), and the Stats, the pill and the strip are placed as for that side; the drop saves `readout_pos`.
-Stats: Settings › About › Developer tools.
 
 A pinch on the video, or on the strip's first button, opens sliders over it for the picture's brightness, contrast and
 saturation (`Native.setLook`, `PictureOpts`), and its ratio; the same pinch or one anywhere else closes them (`sliders_` in

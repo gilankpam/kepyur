@@ -27,6 +27,3 @@ fun decodeSpots(s: String?): ScreenSpots {
 
 /** The sliders over the picture, in their order there (Native.setLook's); their prefs' keys in lower case. */
 val LOOK = listOf("Brightness", "Contrast", "Saturation")
-
-/** What the Quest's Settings adds. */
-class QuestOptions(val statsOn: Boolean, val onStats: (Boolean) -> Unit)

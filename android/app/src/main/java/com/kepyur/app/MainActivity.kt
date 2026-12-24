@@ -41,7 +41,7 @@ import kotlin.math.abs
  * Start-up and errors show a status card, then the last channel watched comes back by itself (none: the scan screen).
  * The scan screen is the channel panel docked on the right with the band's spectrum on the left: opening it starts the
  * looping scan; a pick watches, leaving without one goes back to the channel watched before (none: idle, the panel
- * held open as the start screen). A tap on the picture shows or hides Channels / Stats / Settings / Picture (its
+ * held open as the start screen). A tap on the picture shows or hides Channels / HUD / Settings / Picture (its
  * sliders over the video); a drag on the HUD moves it; a swipe in from the right edge opens the scan screen.
  * Unplugging while watching keeps the video view (last frame, red glow, "Adapter unplugged") until the radio is up
  * again after a replug, which returns to the last channel.
@@ -607,8 +607,9 @@ open class MainActivity : Activity() {
         hud = Hud(this)
         for (v in listOf(glow, hud)) pictureLayer.addView(v, FrameLayout.LayoutParams(-1, -1))
         root.addView(pictureLayer, FrameLayout.LayoutParams(-1, -1))
-        controls = Controls(this, { openScan() }, { statsOn = !statsOn; controls.setStats(statsOn); drawHud() },
+        controls = Controls(this, { openScan() }, { prefs.readout = !prefs.readout; settingChanged("readout") },
             { openSettings() }, { openSliders() }, { drawHud() })
+        controls.setHud(prefs.readout)
         root.addView(controls, FrameLayout.LayoutParams(-2, -2))
         sliders = PictureSliders(this, { i, v -> prefs.setLook(i, v); look() }, { prefs.wide = it; placePicture() }, { sliders.hide() })
         root.addView(sliders, FrameLayout.LayoutParams(-1, -1))
@@ -723,15 +724,16 @@ open class MainActivity : Activity() {
 
     internal open fun closeSettings() { settings?.let { root.removeView(it) }; settings = null }
 
-    internal fun newSettings(ctx: Context, quest: QuestOptions? = null): SettingsScreen {
+    internal fun newSettings(ctx: Context, quest: Boolean = false): SettingsScreen {
         return SettingsScreen(ctx, prefs, version(), { adapterLabel() }, { settingChanged(it) }, { startUsbTest() }, { copyLog(ctx) },
-            { settingsBack() }, quest) { lastRs?.watchMsps ?: 0.0 }
+            { settingsBack() }, quest, statsOn, { statsOn = it; drawHud() }) { lastRs?.watchMsps ?: 0.0 }
     }
 
     private fun diversityMode() = if (prefs.diversity == "best") Native.DIV_BEST else Native.DIV_COMBINE
 
     internal open fun settingChanged(key: String) {
         when (key) {
+            "readout" -> { controls.setHud(prefs.readout); drawHud() }
             "diversity" -> { Native.setDiversity(diversityMode()); Native.log("settings: diversity ${prefs.diversity}") }
             "strips" -> { Native.setStrips(prefs.strips); Native.log("settings: strips ${prefs.strips}") }  // (from the next field or frame)
             "analog_rate" -> { Native.setWatchRate(rateSel(prefs.analogRate)); Native.log("settings: analog rate ${prefs.analogRate}") }

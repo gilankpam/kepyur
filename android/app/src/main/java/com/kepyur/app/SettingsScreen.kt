@@ -9,11 +9,11 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-/** Full-screen sheet: Video, Link status, About ([quest]: its Stats in the developer tools). Changes apply and save at once; [onChanged] gets the pref's key. */
+/** Full-screen sheet: Video, Link status, About (the Stats are in its developer tools). Changes apply and save at once; [onChanged] gets the pref's key. */
 class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, private val adapter: () -> String,
                      private val onChanged: (key: String) -> Unit, private val onUsbTest: () -> Unit,
                      private val onCopyLog: () -> Unit,
-                     onBack: () -> Unit, quest: QuestOptions? = null,
+                     onBack: () -> Unit, quest: Boolean, private val statsOn: Boolean, private val onStats: (Boolean) -> Unit,
                      private val rateInUse: () -> Double = { 0.0 }) : LinearLayout(ctx) {
     private val d = { v: Float -> ctx.dpi(v) }
     private val adapterText = label(ctx, adapter(), 13f, 400, K.TEXT2)
@@ -53,7 +53,7 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
         body.addView(scroll, LayoutParams(0, -1, 1f))
         addView(body, LayoutParams(-1, 0, 1f))
 
-        sections.add(video(quest != null)); sections.add(linkStatus(quest != null)); sections.add(about(version, quest))
+        sections.add(video(quest)); sections.add(linkStatus(quest)); sections.add(about(version))
         show(0)
     }
 
@@ -170,7 +170,7 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
             toggle("Show link status on video", prefs.readout, "readout") { prefs.readout = it }))
     }
 
-    private fun about(version: String, quest: QuestOptions?) = page("About", null).apply {
+    private fun about(version: String) = page("About", null).apply {
         rowLine(row("Kepyur", null, "Version", label(context, version, 15f, 600, K.TEXT2, mono = true)))
         rowLine(row("Adapter", null, "", ready, adapterText))
         rowLine(row("Report a problem", null, "Copies the app's log. Paste it into your report.", secondaryButton(context, "Copy log") { onCopyLog() }))
@@ -180,8 +180,8 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
             setPadding(d(14f), 0, d(14f), 0)
             addView(row("USB test", tag("Stops video", R.drawable.ic_warning), "Measures adapter throughput for bug reports. For developers.",
                 runTest.apply { minHeight = d(48f); minimumHeight = d(48f); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f) }, testText), LayoutParams(-1, -2))
-            if (quest != null) addView(row("Stats", null, "Radio and decoder figures beside the picture. Not saved.",
-                Toggle(context, "Stats") { quest.onStats(it) }.also { it.checked = quest.statsOn }), LayoutParams(-1, -2))
+            addView(row("Stats", null, "Radio and decoder figures beside the picture. Not saved.",
+                Toggle(context, "Stats", onStats).also { it.checked = statsOn }), LayoutParams(-1, -2))
         }
         val chevron = ImageView(context).apply { setImageDrawable(context.getDrawable(R.drawable.ic_back)!!.mutate().apply { setTint(K.TEXT2) }); rotation = 180f }
         val dev = LinearLayout(context).apply {

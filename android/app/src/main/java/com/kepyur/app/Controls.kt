@@ -10,9 +10,9 @@ import android.widget.TextView
 
 const val CONTROLS_W = 150f   // dp
 
-/** Channels / Stats / Settings / Picture, shown by a tap on the picture: fade in, stay 4 s (restarted by reveal), fade out;
+/** Channels / HUD / Settings / Picture, shown by a tap on the picture: fade in, stay 4 s (restarted by reveal), fade out;
  *  a second tap fades them out at once. */
-class Controls(ctx: Context, private val onChannels: () -> Unit, private val onStats: () -> Unit,
+class Controls(ctx: Context, private val onChannels: () -> Unit, private val onHud: () -> Unit,
                private val onSettings: () -> Unit, private val onPicture: () -> Unit, private val onShown: () -> Unit) : LinearLayout(ctx) {
     private val channel = TextView(ctx).apply {
         typeface = Fonts.mono(ctx, 600); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f); setTextColor(K.TEXT); maxLines = 1
@@ -21,7 +21,7 @@ class Controls(ctx: Context, private val onChannels: () -> Unit, private val onS
         private set(v) { if (v != field) { field = v; onShown() } }
     private val away = Runnable { up = false; animate().alpha(0f).setDuration(dur(300)).withEndAction { visibility = GONE }.start() }
 
-    private lateinit var statsIcon: ImageView
+    private lateinit var hudIcon: ImageView
 
     private fun tinted(icon: Int) = context.getDrawable(icon)!!.mutate().apply { setTint(K.TEXT) }
 
@@ -53,15 +53,15 @@ class Controls(ctx: Context, private val onChannels: () -> Unit, private val onS
                 addView(channel)
             }
         }
-        statsIcon = item(R.drawable.ic_eye_off, 52f, "Stats, off", onStats) { word("Stats") }.getChildAt(0) as ImageView
+        hudIcon = item(R.drawable.ic_eye, 52f, "HUD, on", onHud) { word("HUD") }.getChildAt(0) as ImageView
         item(R.drawable.ic_gear, 52f, "Settings", onSettings) { word("Settings") }
         item(R.drawable.ic_sliders, 52f, "Picture", onPicture) { word("Picture") }
     }
 
-    /** Eye when the stats are showing, crossed out when not. */
-    fun setStats(on: Boolean) {
-        statsIcon.setImageDrawable(tinted(if (on) R.drawable.ic_eye else R.drawable.ic_eye_off))
-        (statsIcon.parent as View).contentDescription = if (on) "Stats, on" else "Stats, off"
+    /** Eye when the HUD is showing, crossed out when not. */
+    fun setHud(on: Boolean) {
+        hudIcon.setImageDrawable(tinted(if (on) R.drawable.ic_eye else R.drawable.ic_eye_off))
+        (hudIcon.parent as View).contentDescription = if (on) "HUD, on" else "HUD, off"
     }
 
     fun setChannel(name: String) { if (channel.text != name) channel.text = name }
