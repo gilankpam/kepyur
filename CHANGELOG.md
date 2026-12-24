@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **The phone has the Quest's HUD**: antenna bars beside the picture with the dB at their end, larger channel, fps and
-  latency, and the phone's battery. Drag it to any of the picture's four sides: outlines show where it can go. At the
+  latency. The phone's battery is in the screen's top right corner. Drag it to any of the picture's four sides: outlines show where it can go. At the
   top and bottom, and beside a 16:9 picture, it lies over the video. The Stats are opposite it. Settings → Link status →
   Position is gone; the HUD starts where that was set. The Stats button is now HUD, which shows or hides it; Stats moved
   to Settings → About → Developer tools. Not yet tried on a phone.

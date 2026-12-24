@@ -27,16 +27,17 @@ private const val PLATE = 0xD6040608.toInt()   // Void at 84 %, as the phone's p
 class Hud(ctx: Context) : View(ctx) {
     private var s: HudState? = null
     private var fit = Fit(1f)
-    private var shadow = false
+    private var phone = false
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ink = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val mono = Fonts.mono(ctx, 600)
     private val title = Fonts.sans(ctx, 600)
     private val detail = Fonts.sans(ctx, 500)
 
-    /** Where the sheet lies on this view. [shadow]: under the texts, which may lie on the video. */
-    fun place(fit: Fit, shadow: Boolean = false) {
-        this.fit = fit; this.shadow = shadow
+    /** Where the sheet lies on this view. [phone]: the texts, which may lie on the video, have a shadow, and the battery is
+     *  in the screen's top right corner, not in the readout. */
+    fun place(fit: Fit, phone: Boolean = false) {
+        this.fit = fit; this.phone = phone
         invalidate()
     }
 
@@ -92,6 +93,12 @@ class Hud(ctx: Context) : View(ctx) {
         if (s.sys.isNotEmpty()) {
             piece(c, l.stats, l) { stats(c, it, s) }
         }
+        if (phone && s.readout && s.battery != null) {   // clear of the screen's round corner
+            c.save()
+            c.translate(fit.visible.r - 20, fit.visible.t + 14); c.scale(l.scale, l.scale)
+            battery(c, s.battery, 0f, 21f, right = true)
+            c.restore()
+        }
         s.v.pill?.let { pill(c, l, it) }
         if (s.from != null) {
             outline(c, l.readout, K.ACCENT)
@@ -106,9 +113,10 @@ class Hud(ctx: Context) : View(ctx) {
     private fun readoutAt(c: Canvas, s: HudState, pos: Pos, k: Float) {
         val l = layout(s, pos)
         val b = l.readout
+        val battery = if (phone) null else s.battery
         c.save()
         c.translate(k * (x - (b.l + b.r) / 2), k * (y - (b.t + b.b) / 2))
-        piece(c, b, l) { if (pos == Pos.LEFT || pos == Pos.RIGHT) meters(c, it, s.v, pos, s.battery) else lines(c, it, s.v, pos, s.battery) }
+        piece(c, b, l) { if (pos == Pos.LEFT || pos == Pos.RIGHT) meters(c, it, s.v, pos, battery) else lines(c, it, s.v, pos, battery) }
         c.restore()
     }
 
@@ -138,7 +146,7 @@ class Hud(ctx: Context) : View(ctx) {
     private fun pen(size: Float, color: Int, tight: Boolean = false, face: Typeface = mono) = ink.apply {
         typeface = face; textSize = size; this.color = color
         letterSpacing = if (tight) -1 / size else 0f   // a unit less between big figures
-        if (shadow && face == mono) setShadowLayer(3f, 0f, 1.5f, K.VOID) else clearShadowLayer()   // (the pill has its own ground)
+        if (phone && face == mono) setShadowLayer(3f, 0f, 1.5f, K.VOID) else clearShadowLayer()   // (the pill has its own ground)
     }
 
     /** Draws [t] with the pen from [x], or up to it with [right]; returns the other end. */
