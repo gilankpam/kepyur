@@ -1,5 +1,6 @@
 // kepyur: fpvDROID's (its native/dsp/line_separator.h, a03c0bb), taken as it is but for the picture's black and white
-// points and the lost rows, which kepyur's decoder does not have.
+// points and the lost rows, which kepyur's decoder does not have, and the picture's brightness, contrast and
+// saturation (Look), which are kepyur's.
 // fpvDROID decoder: a colour separator that works on whole lines: how a line becomes a row of pixels with the comb
 // filter on (PictureOpts::comb). (With it off: the notch chain of picture_filters.h, a sample at a time, and
 // LineDrawer.)

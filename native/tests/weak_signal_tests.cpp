@@ -452,6 +452,30 @@ static void a_noisy_signal_keeps_its_colour() {
   CHECK(!grey.colour && grey.holding);
 }
 
+// Brightness reaches a noisy signal's colour with the comb filter off too (LineDrawer::draw_colour_calm, a loop of its
+// own): 20 is a tenth of black to white, 25.5 levels, on every pixel but those that are black or white in either.
+static void a_noisy_signals_brightness_with_the_comb_off() {
+  const Signal f = faded(coloured(1.0, 0.6), 0, 1.0, 0.5f, 1.5f);
+  const auto pictures = [&](int8_t brightness) {
+    const Watched w = watched(f, PictureOpts{.comb = false, .brightness = brightness}, nullptr, DecoderOpts{}, 18);
+    CHECK(w.st.colour);
+    return w.pics;
+  };
+  const std::vector<Picture> as_is = pictures(0), brighter = pictures(20);
+  int least = 255, most = -255;
+  size_t n = 0;
+  for (size_t k = as_is.size() / 2; k < std::min(as_is.size(), brighter.size()); k++)
+    for (size_t i = 0; i < as_is[k].px.size(); i++) {
+      const int a = as_is[k].px[i], b = brighter[k].px[i];
+      if (i % 4 == 3 || a == 0 || b == 255) continue;
+      least = std::min(least, b - a), most = std::max(most, b - a);
+      n++;
+    }
+  const bool ok = as_is.size() == brighter.size() && n > 1000000 && least >= 25 && most <= 26;
+  CHECK(ok);
+  if (shown(ok)) std::fprintf(stderr, "  brightness 20: %d to %d levels up, over %zu values\n", least, most, n);
+}
+
 // ---------------------------------------------------------------------------------------- the channel filter
 
 // The signal on its carrier, as the adapter gives it: FM with the discriminator's output as its frequency, the
@@ -1005,6 +1029,7 @@ static const TestCase kCases[] = {
     KP_CASE(a_moderately_noisy_signal_has_calm_colour),
     KP_CASE(the_colour_goes_by_its_bursts_as_well),
     KP_CASE(a_noisy_signal_keeps_its_colour),
+    KP_CASE(a_noisy_signals_brightness_with_the_comb_off),
     KP_CASE(a_noisy_signal_gets_a_channel_filter),
     KP_CASE(a_weak_signal_is_cleaner_with_fpvdroids_three),
     KP_CASE(the_ridge_takes_over_under_the_follower),
