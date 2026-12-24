@@ -13,5 +13,8 @@ int main() {
     assert(near(m.ov_w, 1.6382f) && near(m.ov_h, 1.2287f));
     assert(near(quest::quads(30, 1.0f).ov_w, 1.6382f) && near(quest::quads(40, 2.0f).ov_w, 3.2765f));
     assert(near(quest::quads(75, 2.0f).pic_w, 3.0693f));
+    // the screen: one size, nearer or farther
+    assert(near(quest::distance_for(quest::kScreenDeg), quest::kScreenM));
+    assert(near(quest::distance_for(60), 2.6477f) && near(quest::distance_for(25), 6.8953f));
     puts("quest_view_test: ok");
 }
