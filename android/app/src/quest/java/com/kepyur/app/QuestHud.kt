@@ -211,9 +211,6 @@ class QuestHud(ctx: Context) : View(ctx) {
             val top = b.t + 64; val foot = b.b - 32; val h = foot - top
             box(c, cx - 7, top, cx + 7, foot, K.LINE, 3f)
             box(c, cx - 7, foot - h * a.fraction, cx + 7, foot, color, 3f)
-            val my = foot - h * WEAK_DB_ANALOG / BAR_FULL_DB
-            box(c, cx - 15, my - 4, cx + 15, my, K.VOID)
-            box(c, cx - 15, my - 3, cx + 15, my - 1, K.CAUTION)
             chip(c, a, cx - 12, b.b - 24)
         }
     }
@@ -241,9 +238,6 @@ class QuestHud(ctx: Context) : View(ctx) {
             val l = b.l + 34; val r = b.r - 88; val w = r - l
             box(c, l, cy - 7, r, cy + 7, K.LINE, 3f)
             box(c, l, cy - 7, l + w * a.fraction, cy + 7, color, 3f)
-            val mx = l + w * WEAK_DB_ANALOG / BAR_FULL_DB
-            box(c, mx, cy - 13, mx + 4, cy + 13, K.VOID)
-            box(c, mx + 1, cy - 13, mx + 3, cy + 13, K.CAUTION)
             val size = if (a.text == "lost") 28f else 36f
             figure(c, a.text, size, 18f, 5f, color, b.r, y + 31.5f, true, tight = true)
         }
