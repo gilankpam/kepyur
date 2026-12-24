@@ -1,0 +1,268 @@
+// What the hands do to the Quest's strip (quest/strip_hands.hpp): showing it, pointing, pinching, dragging.
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+#include "quest/strip_hands.hpp"
+
+using namespace quest;
+
+static bool near(float a, float b) { return std::fabs(a - b) < 2e-3f; }
+static bool same(V3 a, V3 b) { return near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z); }
+static V3 add(V3 a, V3 b, float k = 1) { return {a.x + k * b.x, a.y + k * b.y, a.z + k * b.z}; }
+static Q turned_left(float a) { return {0, std::sin(a / 2), 0, std::cos(a / 2)}; }
+
+constexpr float kOpen = .06f, kShut = .01f;
+constexpr V3 kRaised{.1f, -.25f, -.36f};   // from the head: 0.45 m out
+constexpr Q kPalmDown{}, kPalmToEyes{-.8788f, 0, 0, .4772f};
+
+struct Rig {
+    Pose head{turned_left(.5f), {1, 1.5f, 2}};
+    Hang hang;
+    StripHands hands;
+    StripIn in{775, true, .4f};
+    int64_t t = 1'000'000'000;
+
+    explicit Rig(Spots s = {}) : hang(s) { hang.see(head); }
+
+    V3 in_room(V3 p) const { return add(head.p, pointer::rotate(head.q, p)); }
+    V3 place() const { return hang.with_head() ? in_room(hang.place().pos()) : hang.place().pos(); }
+    V3 unit(float x, float y) const {   // a unit of the sheet, in the room
+        const float m = quads(kScreenDeg, kScreenM).ov_w / 1440;
+        const V3 p = add(hang.place().pos(), pointer::rotate(hang.place().facing(), {(x - 720) * m, (540 - y) * m, 0}));
+        return hang.with_head() ? in_room(p) : p;
+    }
+    // A hand at `palm` from the head, pointing at a unit of the sheet, its thumb and index `gap` apart.
+    HandIn at(float x, float y, float gap, V3 palm = kRaised, Q turn = kPalmDown) const {
+        const V3 p = in_room(palm), d = add(unit(x, y), p, -1);
+        return {{true, p, add(p, {0, gap, 0}), {turn, p}}, true, p, add({}, d, 1 / std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z))};
+    }
+    StripOut step(HandIn right, HandIn left = {}, int ms = 14) {
+        t += int64_t(ms) * 1'000'000;
+        const HandIn both[2] = {left, right};
+        return hands.update(both, &head, hang, in, t);
+    }
+    void grab() { step(at(720, 775, kOpen)); step(at(720, 775, kShut)); }
+};
+
+static void shows_and_goes() {
+    Rig r;
+    assert(!r.step(r.at(720, 540, kOpen, {0, -.5f, -.2f})).shown);
+    assert(r.step(r.at(720, 540, kOpen)).shown);
+    const HandIn low = r.at(720, 540, kOpen, {0, -.5f, -.2f});
+    assert(r.step(low, {}, 600).shown);
+    assert(!r.step(low, {}, 200).shown);
+    assert(!r.step(r.at(1300, 540, kOpen)).shown);   // off to the side
+    assert(r.step({}, r.at(720, 540, kOpen)).shown);   // the left hand too
+    puts("ok shows_and_goes");
+}
+
+static void low_or_facing_hands_do_nothing() {
+    struct { V3 palm; Q turn; } hands[] = {{{0, -.5f, -.2f}, kPalmDown}, {{0, -.05f, -.14f}, kPalmDown}, {kRaised, kPalmToEyes}};
+    for (auto& h : hands) {
+        Rig r;
+        r.step(r.at(720, 775, kOpen, h.palm, h.turn));
+        const StripOut o = r.step(r.at(720, 775, kShut, h.palm, h.turn));
+        assert(!r.hands.holding() && !o.shown && !o.moved && o.zone == kNowhere);
+        assert(!r.step(r.at(832, 775, kOpen, h.palm, h.turn)).moved && !r.step(r.at(832, 775, kShut, h.palm, h.turn)).moved);
+        assert(r.hang.with_head());
+    }
+    puts("ok low_or_facing_hands_do_nothing");
+}
+
+static void zones() {
+    Rig r;
+    struct { float x, y; Zone z; } at[] = {{608, 775, kOpacity}, {720, 775, kHandle}, {832, 775, kFollow}, {880, 775, kRecentre},
+                                           {930, 775, kNowhere}, {720, 735, kNowhere}, {720, 815, kNowhere}};
+    for (auto& a : at) assert(r.step(r.at(a.x, a.y, kOpen)).zone == a.z);
+    puts("ok zones");
+}
+
+static void drags_and_reports_once() {
+    for (bool follow : {true, false}) {
+        Rig r({follow, {}, {}});
+        const V3 before = r.place();
+        const float ahead = r.hang.place().yaw;
+        r.grab();
+        assert(r.hands.holding() && same(r.place(), before));
+        V3 palm = kRaised;
+        for (int i = 0; i < 40; ++i) {
+            palm.x = std::min(palm.x + .005f, .2f);
+            const StripOut o = r.step(r.at(200, 200, kShut, palm));   // wherever the ray points
+            assert(o.shown && o.zone == kDragging && !o.moved && o.opacity == -1);
+        }
+        assert(r.hang.place().yaw < ahead - .1f && near(r.hang.place().dist, 5));
+        const V3 there = r.place();
+        assert(r.step(r.at(200, 200, kOpen, palm)).moved && !r.hands.holding());
+        assert(!r.step(r.at(200, 200, kOpen, palm)).moved && same(r.place(), there));
+    }
+    puts("ok drags_and_reports_once");
+}
+
+static void grabbed_from_elsewhere_in_the_room() {
+    Rig r({false, {}, {0, 0, 4}});
+    r.head.p = {1.5f, 1.4f, 1.5f};   // walked since it was hung
+    const V3 before = r.place();
+    r.grab();
+    r.step(r.at(720, 775, kShut));
+    assert(r.hands.holding() && same(r.place(), before));
+    puts("ok grabbed_from_elsewhere_in_the_room");
+}
+
+static void ray_swings_as_the_fingers_close() {
+    Rig r;
+    r.step(r.at(720, 775, kOpen));
+    r.step(r.at(100, 100, .02f), {}, 100);
+    r.step(r.at(100, 100, kShut));
+    assert(r.hands.holding());
+    Rig late;
+    late.step(late.at(720, 775, kOpen));
+    late.step(late.at(100, 100, kShut), {}, 200);
+    assert(!late.hands.holding());
+    puts("ok ray_swings_as_the_fingers_close");
+}
+
+static void one_hand_at_a_time() {
+    Rig r;
+    r.grab();
+    r.step(r.at(720, 775, kShut), r.at(832, 775, kOpen, {-.1f, -.25f, -.36f}));
+    const StripOut o = r.step(r.at(720, 775, kShut), r.at(832, 775, kShut, {-.1f, -.25f, -.36f}));
+    assert(r.hang.with_head() && !o.moved && r.hands.holding());
+    puts("ok one_hand_at_a_time");
+}
+
+static void comes_back_pinched() {
+    Rig r;
+    r.step(r.at(720, 775, kShut));
+    r.step(r.at(720, 775, kShut));
+    assert(!r.hands.holding());
+    r.grab();
+    assert(r.hands.holding());
+    puts("ok comes_back_pinched");
+}
+
+static void lost_in_a_drag() {
+    Rig r;
+    r.grab();
+    for (int i = 0; i < 20; ++i) r.step(r.at(720, 775, kShut, {.2f, -.25f, -.36f}));
+    const V3 there = r.place();
+    assert(r.step({}).moved && !r.hands.holding() && same(r.place(), there));
+    assert(!r.step({}).moved);
+    r.step(r.at(720, 775, kShut));
+    assert(!r.hands.holding() && same(r.place(), there));
+    r.grab();
+    const HandIn both[2] = {{}, r.at(720, 775, kShut)};
+    const V3 now = r.place();
+    assert(r.hands.update(both, nullptr, r.hang, r.in, r.t += 14'000'000).moved);   // the head is lost
+    assert(!r.hands.holding() && same(r.place(), now));
+    puts("ok lost_in_a_drag");
+}
+
+static void room_moved_in_a_drag() {
+    Rig r({false, {}, {.3f, .1f, 4}});
+    r.grab();
+    for (int i = 0; i < 20; ++i) r.step(r.at(720, 775, kShut, {.2f, -.25f, -.36f}));
+    r.hang.room_moved();
+    r.hands.drop();
+    r.head = {};
+    const V3 there = r.place();
+    const HandIn still = r.at(720, 775, kShut, {.2f, -.25f, -.36f});
+    assert(r.step(still).moved);   // where the drag had brought it is kept
+    assert(!r.step(still).moved && !r.hands.holding() && same(r.place(), there));
+    r.hands.drop();
+    assert(!r.step(still).moved);   // nothing was held
+    puts("ok room_moved_in_a_drag");
+}
+
+static void strip_moves_in_a_drag() {
+    Rig r;
+    r.grab();
+    const V3 there = r.place();
+    const HandIn still = r.at(720, 775, kShut);
+    r.in.y = 813;
+    for (int i = 0; i < 20; ++i) r.step(still);
+    assert(r.hands.holding() && same(r.place(), there));
+    puts("ok strip_moves_in_a_drag");
+}
+
+static void toggles_and_recentres() {
+    Rig r({true, {.2f, -.1f, 4}, {}});
+    const V3 seen = r.place();
+    r.step(r.at(832, 775, kOpen));
+    assert(r.step(r.at(832, 775, kShut)).moved && !r.hang.with_head() && same(r.place(), seen));
+    assert(!r.step(r.at(832, 775, kShut)).moved && !r.hang.with_head());   // held: once
+    r.step(r.at(832, 775, kOpen));
+    assert(r.step(r.at(832, 775, kShut)).moved && r.hang.with_head());
+    r.step(r.at(880, 775, kOpen));
+    assert(r.step(r.at(880, 775, kShut)).moved);
+    assert(near(r.hang.place().yaw, 0) && near(r.hang.place().pitch, 0) && near(r.hang.place().dist, 4) && !r.hands.holding());
+    puts("ok toggles_and_recentres");
+}
+
+static void opacity() {
+    for (auto [degrees, pct] : {std::pair{-10.f, 90}, std::pair{25.f, 0}}) {
+        Rig r;
+        const V3 there = r.place();
+        r.step(r.at(608, 775, kOpen));
+        assert(r.step(r.at(608, 775, kShut)).opacity == -1 && r.hands.holding());
+        const V3 palm = pointer::rotate(turned_left(degrees / 57.29578f), kRaised);
+        int last = -1;
+        for (int i = 0; i < 60; ++i) {
+            const StripOut o = r.step(r.at(608, 775, kShut, palm));
+            assert(o.zone == kDimming && !o.moved);
+            if (o.opacity >= 0) { assert(o.opacity % 5 == 0 && o.opacity != last); last = o.opacity; }
+        }
+        assert(last == pct && same(r.place(), there));
+        const StripOut o = r.step(r.at(608, 775, kOpen, palm));
+        assert(o.opacity == -1 && !o.moved && !r.hands.holding());
+    }
+    puts("ok opacity");
+}
+
+static void no_room_no_button() {
+    Rig r;
+    r.in.room = false;
+    assert(r.step(r.at(608, 775, kOpen)).zone == kNowhere);
+    r.step(r.at(608, 775, kShut));
+    assert(!r.hands.holding());
+    puts("ok no_room_no_button");
+}
+
+static void line() {
+    for (bool follow : {true, false}) {
+        Rig r({follow, {.2f, 0, 5}, {.2f, .1f, 5}});
+        const HandIn in = r.at(600, 500, kOpen);
+        r.step(in);
+        const Pointing& p = r.hands.pointing(1);
+        assert(p.up && p.line && p.dot && same(p.from, in.from) && same(p.to, r.unit(600, 500)) && !r.hands.pointing(0).up);
+        r.grab();
+        for (int i = 0; i < 20; ++i) r.step(r.at(100, 100, kShut, {.2f, -.25f, -.36f}));
+        assert(p.dot && same(p.to, r.unit(720, 775)));   // holds on to the handle
+        r.step(r.at(1400, 100, kOpen));
+        assert(p.line && !p.dot);
+        const V3 d = add(p.to, p.from, -1);
+        assert(near(std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z), .6f));
+        r.step(r.at(720, 775, kOpen, kRaised, kPalmToEyes));
+        assert(p.up && !p.line && !p.dot);
+        r.step({});
+        assert(!p.up);
+    }
+    puts("ok line");
+}
+
+int main() {
+    shows_and_goes();
+    low_or_facing_hands_do_nothing();
+    zones();
+    drags_and_reports_once();
+    grabbed_from_elsewhere_in_the_room();
+    ray_swings_as_the_fingers_close();
+    one_hand_at_a_time();
+    comes_back_pinched();
+    lost_in_a_drag();
+    room_moved_in_a_drag();
+    strip_moves_in_a_drag();
+    toggles_and_recentres();
+    opacity();
+    no_room_no_button();
+    line();
+}
