@@ -65,6 +65,12 @@ class QuestMenuActivity : Activity() {
         show(p)
     }
 
+    override fun onStart() { super.onStart(); QuestXr.setMenuOpen(true) }
+    override fun onStop() {
+        if (shown === this) QuestXr.setMenuOpen(false)   // not when a newer window has taken over
+        super.onStop()
+    }
+
     override fun onDestroy() {
         if (shown === this) {
             shown = null

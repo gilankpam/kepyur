@@ -82,6 +82,7 @@ struct XrScreen::Impl {
     StripHands strip_hands;
     StripOut strip;
     std::atomic<float> strip_y{776};
+    std::atomic<bool> menu_open{false};
     int opacity = -1;       // set by a hand, not taken yet
     HandView hand_view;
     bool hand_view_ok = false;
@@ -365,6 +366,7 @@ void XrScreen::set_view(bool passthrough, float opacity) {
 void XrScreen::set_spots(Spots s) { d_->hang = Hang(s); }
 
 void XrScreen::set_strip_y(float y) { d_->strip_y = y; }
+void XrScreen::set_menu_open(bool open) { d_->menu_open = open; }
 StripOut XrScreen::strip() const { return d_->strip; }
 int XrScreen::take_opacity() { return std::exchange(d_->opacity, -1); }
 
@@ -443,13 +445,14 @@ void XrScreen::Impl::hand_frame(XrTime t) {
     }
 }
 
-// What the hands do to the strip.
+// What the hands do to the strip. Nothing while the menu window is open: the session gets its focus back then (seen on
+// a Quest 3S), with hands that stand still beside the ones Horizon draws.
 void XrScreen::Impl::strip_frame(XrTime t, const Pose* head) {
     HandIn in[2];
     Joints joints[2];
     for (int i = 0; i < 2; ++i) {
         XrHandTrackingAimStateFB aim{XR_TYPE_HAND_TRACKING_AIM_STATE_FB};
-        in[i].hand = locate(i ? right_hand : left_hand, local, t, joints[i], &aim);
+        if (!menu_open) in[i].hand = locate(i ? right_hand : left_hand, local, t, joints[i], &aim);
         in[i].ray = in[i].hand.valid && (aim.status & XR_HAND_TRACKING_AIM_VALID_BIT_FB);
         in[i].from = v3(aim.aimPose.position);
         in[i].dir = pt::rotate(q4(aim.aimPose.orientation), {0, 0, -1});

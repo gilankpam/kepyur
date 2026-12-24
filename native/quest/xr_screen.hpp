@@ -36,6 +36,8 @@ class XrScreen {
     bool take_spots(Spots& out);
     // How high the strip is: its middle, in the overlay sheet's units. Any thread.
     void set_strip_y(float y);
+    // The menu window is open: the hands are Horizon's, neither drawn nor followed here. Any thread.
+    void set_menu_open(bool open);
     // The strip, for the overlay to draw: whether it shows, and what is pointed at. frame()'s thread, as the next.
     StripOut strip() const;
     // The room's opacity a hand has set, %, once each (0: off); -1: none.

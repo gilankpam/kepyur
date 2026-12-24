@@ -12,6 +12,8 @@ object QuestXr {
     @JvmStatic external fun setView(passthrough: Boolean, opacity: Float)
     /** [y]: the strip's middle (stripCentre) */
     @JvmStatic external fun setStripY(y: Float)
+    /** While the menu window is open the hands are Horizon's: the scene neither draws nor follows them. */
+    @JvmStatic external fun setMenuOpen(open: Boolean)
     /** The camera's rate (0: not known): the headset's refresh follows it. */
     @JvmStatic external fun followVideo(fps: Int)
     /** Known once the scene is made (onXrSurfaces). */
