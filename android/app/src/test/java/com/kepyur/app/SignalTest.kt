@@ -45,7 +45,7 @@ class SignalTest {
 
     @Test fun poor_picture_amber_edge() {
         val v = SignalTracker().update(st(poor = true), 0, false)
-        assertEquals(Tone.CAUTION, v.edge); assertFalse(v.pulse)
+        assertEquals(Tone.CAUTION, v.edge); assertTrue(v.pulse)
         assertTrue(v.antennas.all { it.tone == Tone.TEXT })
     }
 

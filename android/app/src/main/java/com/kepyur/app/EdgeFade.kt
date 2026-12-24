@@ -7,7 +7,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /** How the picture's warning comes and goes, for the view that draws it ([host], redrawn as it changes): in at once,
- *  held 2 s after its cause is gone, then faded. Only Critical pulses. */
+ *  held 2 s after its cause is gone, then faded. A warning pulses until it is gone, "picture back" does not. */
 class EdgeFade(private val host: View, private val animated: () -> Boolean = ValueAnimator::areAnimatorsEnabled) {
     var tone = Tone.NONE          // what is drawn; stays through the 2 s hold and the fade
         private set
@@ -36,8 +36,8 @@ class EdgeFade(private val host: View, private val animated: () -> Boolean = Val
     }
 
     fun show(t: Tone, pulse: Boolean) {
-        this.pulse = pulse
         if (t != Tone.NONE) {
+            this.pulse = pulse
             host.removeCallbacks(hold); clearing = false
             tone = t
             if (target != 1f) fadeTo(1f, 150)
@@ -49,7 +49,7 @@ class EdgeFade(private val host: View, private val animated: () -> Boolean = Val
     }
 
     /** No pulse when the user turned animations off. */
-    private val pulsing get() = pulse && tone == Tone.CRITICAL && animated()
+    private val pulsing get() = pulse && animated()
 
     /** The end of the host's onDraw. A pulse draws again in 40 ms: ~25 fps, a 1 Hz pulse needs no more, and it is a
      *  full-screen redraw. One redraw waits at a time: each draw for another reason would else start its own chain. */

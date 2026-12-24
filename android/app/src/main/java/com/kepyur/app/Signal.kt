@@ -100,7 +100,7 @@ class SignalTracker {
             if (locked) "%.1f".format(Locale.US, w!!.fps) else "—", fpsTone,
             if (locked) "%.0f ms".format(Locale.US, w!!.latencyMs) else "—", latTone,
             // static only until this channel's first picture: after a loss the last frame stays (where it went down)
-            edge, edge == Tone.CRITICAL, pill, !locked && !lockedSinceTune)
+            edge, edge == Tone.CRITICAL || edge == Tone.CAUTION, pill, !locked && !lockedSinceTune)
     }
 }
 
