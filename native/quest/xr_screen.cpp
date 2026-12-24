@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "log.h"
+#include "quest/hand_view.hpp"
 #include "quest/menu_gesture.hpp"
 #include "quest/placement.hpp"
 #include "quest/refresh_rate.hpp"
@@ -82,7 +83,10 @@ struct XrScreen::Impl {
     StripOut strip;
     std::atomic<float> strip_y{776};
     int opacity = -1;       // set by a hand, not taken yet
-    Joints joints[2];       // this frame's in the room: left, right
+    HandView hand_view;
+    bool hand_view_ok = false;
+    HandDraw drawn[2];      // left, right, in the room
+    XrTime strip_t = 0;     // the last strip_frame's
     pt::MenuGesture gesture;
     // The left controller's menu button.
     XrActionSet actions = XR_NULL_HANDLE;
@@ -125,6 +129,7 @@ XrScreen::~XrScreen() {
         if (d.picture_surface) env->DeleteGlobalRef(d.picture_surface);
         if (d.overlay_surface) env->DeleteGlobalRef(d.overlay_surface);
     }
+    d.hand_view.destroy();
     if (d.left_hand && d.destroy_hand) d.destroy_hand(d.left_hand);
     if (d.right_hand && d.destroy_hand) d.destroy_hand(d.right_hand);
     if (d.passthrough_layer && d.pt_layer_destroy) d.pt_layer_destroy(d.passthrough_layer);
@@ -193,6 +198,8 @@ bool XrScreen::init(JavaVM* vm, jobject activity) {
     d.aim_ext = hand_ext && has(XR_FB_HAND_TRACKING_AIM_EXTENSION_NAME);
     if (d.aim_ext) exts.push_back(XR_FB_HAND_TRACKING_AIM_EXTENSION_NAME);
     else LOG("xr: no ray from the hands here: no strip");
+    const bool mesh_ext = d.aim_ext && has(XR_FB_HAND_TRACKING_MESH_EXTENSION_NAME);
+    if (mesh_ext) exts.push_back(XR_FB_HAND_TRACKING_MESH_EXTENSION_NAME);
     d.passthrough_available = has(XR_FB_PASSTHROUGH_EXTENSION_NAME);
     if (d.passthrough_available) exts.push_back(XR_FB_PASSTHROUGH_EXTENSION_NAME);
     const bool rate_ext = has(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
@@ -222,6 +229,7 @@ bool XrScreen::init(JavaVM* vm, jobject activity) {
     if (!d.make_session()) return false;
     if (!d.make_surfaces(env)) return false;
     if (hand_ext) d.make_hands();
+    if (d.aim_ext) d.hand_view_ok = d.hand_view.init(d.instance, d.system, d.session, mesh_ext);
     d.make_actions();
     if (d.passthrough_available) d.make_passthrough();
     if (rate_ext) {
@@ -438,6 +446,7 @@ void XrScreen::Impl::hand_frame(XrTime t) {
 // What the hands do to the strip.
 void XrScreen::Impl::strip_frame(XrTime t, const Pose* head) {
     HandIn in[2];
+    Joints joints[2];
     for (int i = 0; i < 2; ++i) {
         XrHandTrackingAimStateFB aim{XR_TYPE_HAND_TRACKING_AIM_STATE_FB};
         in[i].hand = locate(i ? right_hand : left_hand, local, t, joints[i], &aim);
@@ -447,6 +456,16 @@ void XrScreen::Impl::strip_frame(XrTime t, const Pose* head) {
     }
     const bool held = strip_hands.holding(), followed = hang.spots().follow;
     strip = strip_hands.update(in, head, hang, {strip_y, passthrough_available, view_passthrough ? float(view_opacity) : 0.f}, t);
+    const float fade = std::min(float(t - strip_t) * 1e-9f / 0.12f, 1.f);   // 120 ms in and out
+    strip_t = t;
+    for (int i = 0; i < 2; ++i) {
+        HandDraw& h = drawn[i];
+        const bool up = strip_hands.pointing(i).up;
+        h.level = std::clamp(h.level + (up ? fade : -fade), 0.f, 1.f);
+        if (!up) continue;   // it goes as it was last
+        h.pointing = strip_hands.pointing(i);
+        std::copy(std::begin(joints[i]), std::end(joints[i]), h.joints);
+    }
     if (strip.opacity >= 0) opacity = strip.opacity;
     if (strip.moved) moved = true;
     const Spots s = hang.spots();
@@ -577,12 +596,16 @@ bool XrScreen::frame() {
     d.hand_frame(fs.predictedDisplayTime);
     d.menu_frame();
 
-    const XrCompositionLayerBaseHeader* layers[3];
+    const XrCompositionLayerBaseHeader* layers[4];
+    XrCompositionLayerProjection hands;
     uint32_t count = 0;
     if (fs.shouldRender) {
         if (d.passthrough_running) layers[count++] = (XrCompositionLayerBaseHeader*)&room;
         layers[count++] = (XrCompositionLayerBaseHeader*)&picture;
         layers[count++] = (XrCompositionLayerBaseHeader*)&overlay;
+        const XrHandTrackerEXT trackers[2] = {d.left_hand, d.right_hand};
+        if (d.hand_view_ok && d.hand_view.draw(fs.predictedDisplayTime, d.local, trackers, d.drawn, hands))
+            layers[count++] = (XrCompositionLayerBaseHeader*)&hands;
         ++d.rendered;
     }
     XrFrameEndInfo ei{XR_TYPE_FRAME_END_INFO};

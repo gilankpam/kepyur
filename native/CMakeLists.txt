@@ -168,7 +168,7 @@ if(ANDROID AND KEPYUR_RADIO)
   # the Quest build: its OpenXR scene (quest/), the loader from the APK's prefab dependency
   if(KEPYUR_QUEST)
     find_package(OpenXR REQUIRED CONFIG)
-    target_sources(kepyur PRIVATE quest/xr_screen.cpp quest/menu_gesture.cpp quest/strip_hands.cpp quest/quest_jni.cpp)
+    target_sources(kepyur PRIVATE quest/xr_screen.cpp quest/menu_gesture.cpp quest/strip_hands.cpp quest/hand_view.cpp quest/quest_jni.cpp)
     target_link_libraries(kepyur PRIVATE OpenXR::openxr_loader EGL GLESv3)
   endif()
 endif()
