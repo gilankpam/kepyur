@@ -6,6 +6,7 @@
 //   kp_weak_signal_tests              every case; exits 1 if any fails
 //   kp_weak_signal_tests NAME...      those cases alone (--list: their names), as ctest runs them: an entry a case
 #include <algorithm>
+#include <array>
 #include <deque>
 #include <cmath>
 #include <cstdint>
@@ -1042,6 +1043,43 @@ static void a_bright_picture_keeps_its_tip_at_ten_msps() {
   }
 }
 
+// The 10 MHz channel takes most of a PAL burst where blanking lies near its edge (rec/pal-10: 9 % of the sync depth is
+// left, of 31 at 20 MS/s), and the colour killer goes by what it leaves (FilterColour::left_by_chip): every row is in colour,
+// from a camera whose burst is weaker as well (as long as the noise leaves it steady: 12 dB is too little for that one).
+// Without a burst there is none, from the noise either.
+static void a_burst_cut_by_the_ten_msps_channel_keeps_the_colour() {
+  for (const auto &[burst, cnrs] : {std::pair{1.0, std::array{99.0, 12.0, 8.0}}, {0.6, {99.0, 25.0, 18.0}}, {0.0, {99.0, 12.0, 5.0}}}) {
+    const double burst_mhz = burst;
+    const Signal s = video(0.8, on_the_grid, [burst_mhz](Signal &g, int64_t line, double at) {
+      const double swing = line % 2 ? M_PI / 4 : -M_PI / 4;
+      wave(g, at, 5.6, 7.8, 283.75, burst_mhz, M_PI + swing);
+      if (burst_mhz > 0) wave(g, at, 10.5, 62.0, 283.75, 0.6, M_PI / 2);
+    }, kPalTv);
+    for (const double cnr : cnrs) {
+      const Watched w = watch(ten_msps(on_a_carrier(s, cnr, -5.2 - kTip), 5.6e6), -5.2 + 4.6, DecoderOpts{}, PictureOpts{}, 10e6);
+      size_t rows = 0, in_colour = 0;  // of the last 10 pictures' middle
+      for (size_t k = 1; k <= 10 && k <= w.pics.size(); k++) {
+        const std::vector<uint8_t> &px = w.pics[w.pics.size() - k].px;
+        const size_t width = 720, h = px.size() / 4 / width;
+        for (size_t y = h / 8; y < 7 * h / 8; y++, rows++) {
+          bool any = false;
+          for (size_t x = width / 4; x < 3 * width / 4 && !any; x++) {
+            const uint8_t *c = &px[4 * (y * width + x)];
+            any = std::abs(c[0] - c[1]) > 3 || std::abs(c[2] - c[1]) > 3;
+          }
+          in_colour += any;
+        }
+      }
+      const double share = static_cast<double>(in_colour) / static_cast<double>(std::max<size_t>(rows, 1));
+      const bool ok = rows > 0 && w.st.losses == 0 && (burst > 0 ? share > 0.99 : share == 0);
+      CHECK(ok);
+      if (shown(ok))
+        std::fprintf(stderr, "  burst %.1f MHz, carrier %.0f dB over the noise: %.1f %% of the rows in colour, lock %.2f, sync snr "
+                     "%.0f, %llu losses\n", burst, cnr, 100 * share, w.st.lock_recent, w.st.sync_snr, (unsigned long long)w.st.losses);
+    }
+  }
+}
+
 // The ridge demodulator by itself (ridge.h), on a line made here: a sync pulse, a porch and three flat stretches of
 // picture, the same every line, as a frequency; white noise over the whole stream. At a carrier 3 dB over the noise in
 // 7 MHz the discriminator's output, even averaged over 16 samples, is off by most of a MHz; the ridge is in and
@@ -1124,6 +1162,7 @@ static const TestCase kCases[] = {
     KP_CASE(ten_msps_decodes_as_twenty),
     KP_CASE(a_tip_past_the_edge_of_ten_msps),
     KP_CASE(a_bright_picture_keeps_its_tip_at_ten_msps),
+    KP_CASE(a_burst_cut_by_the_ten_msps_channel_keeps_the_colour),
     KP_CASE(the_ridge_reads_what_the_discriminator_cannot),
 };
 

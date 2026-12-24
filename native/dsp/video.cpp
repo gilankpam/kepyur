@@ -606,7 +606,9 @@ private:
     // (in colour: a line whose hsync was found, or one the hold has the start of, for a noisy signal's colour)
     const bool wanted = o.colour && (locked || (hold.holding() && burst.averaging()));
     LineColour c;
-    c.on = wanted && b && burst.line(*b, line_idx, levels.blank - levels.tip, c.v_switched);
+    // (the burst rides at blanking: the size it is judged by is what the 10 MHz channel leaves of it there)
+    const float depth = (levels.blank - levels.tip) * filter_colour.left_by_chip(levels.sign * levels.blank);
+    c.on = wanted && b && burst.line(*b, line_idx, depth, c.v_switched);
     c.phase = burst.phase();
     c.size = burst.size();
     if (c.on) c.calm = burst.calm();

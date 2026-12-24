@@ -186,6 +186,15 @@ black specks and the colour comes and goes. At 20 MS/s all of it fits. The brigh
 colour on R4 too. The log says where the band runs. Tests: `a_tip_past_the_edge_of_ten_msps`,
 `a_bright_picture_keeps_its_tip_at_ten_msps`.
 
+**The colour killer at 10 MS/s.** Blanking lies 4.2 MHz under the chip's centre there, and the 10 MHz channel leaves little
+of the burst that rides on it: 9 % of the sync depth on `rec/pal-10`, against 31 at 20 MS/s and 21 at 40. The killer wants
+8, so the colour went off for a stretch of rows (it takes 40 good lines to come back): on a Quest the middle third of the
+picture was grey now and then. The size wanted is now 8 % of what the channel leaves (`FilterColour::left_by_chip`, from the
+table the colour is drawn by); the burst must be as steady as before, which is what keeps noise grey. Pictures with more
+than an eighth of their rows grey, 6 s: both antennas 6.5 -> 0.3 %, the weaker one alone 85 -> 5 % (its colours come out
+too strong), the other 0.3 both ways. NTSC at 10 MS/s (`home-10`), and 20 and 40 MS/s: the same bytes. Test:
+`a_burst_cut_by_the_ten_msps_channel_keeps_the_colour`.
+
 **How wide the filter is.** By the sync depth the decoder has from clean lines, smoothed over 0.3 s, and by that
 alone once there is one (2026-12-17). Before, the wider of two: six times the deepest sync seen in the last minute,
 and far enough to reach the sync tip where the spectrum shows it. Flights with an R4 VTX whose sync is 1.12 MHz deep
