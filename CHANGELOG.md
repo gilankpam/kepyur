@@ -3,10 +3,10 @@
 ## Unreleased
 
 - **The phone has the Quest's HUD**: antenna bars beside the picture with the dB at their end, larger channel, fps and
-  latency. The phone's battery is in the screen's top right corner. Drag it to any of the picture's four sides: outlines show where it can go. At the
-  top and bottom, and beside a 16:9 picture, it lies over the video. The Stats are opposite it. Settings → Link status →
-  Position is gone; the HUD starts where that was set. The Stats button is now HUD, which shows or hides it; Stats moved
-  to Settings → About → Developer tools. Not yet tried on a phone.
+  latency. Drag it to any of the picture's four sides: outlines show where it can go. At the top and bottom, and beside a
+  16:9 picture, it lies over the video. The Stats are opposite it, and the phone's battery is in the screen's top right
+  corner. Settings → Link status → Position is gone; the HUD starts where that was set. The Stats button is now HUD, which
+  shows or hides it; Stats moved to Settings → About → Developer tools. Tried on a phone, not flown.
 - **A soft warning glow on the phone** in place of the stripes: it comes in from the screen's edges on all four sides, and
   so lies over the top and bottom of the video. Yellow (a poor picture) pulses as red does.
 - **Brightness, contrast, saturation and 16:9 on the phone**: tap the video, then Picture, and sliders open over it. Drag
