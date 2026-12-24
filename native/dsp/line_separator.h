@@ -1,5 +1,6 @@
 // kepyur: fpvDROID's (its native/dsp/line_separator.h, a03c0bb), taken as it is but for the picture's black and white
-// points and the lost rows, which kepyur's decoder does not have.
+// points and the lost rows, which kepyur's decoder does not have, and the picture's brightness, contrast and
+// saturation (Look), which are kepyur's.
 // fpvDROID decoder: a colour separator that works on whole lines: how a line becomes a row of pixels with the comb
 // filter on (PictureOpts::comb). (With it off: the notch chain of picture_filters.h, a sample at a time, and
 // LineDrawer.)
@@ -85,7 +86,8 @@ public:
   // The line lag() lines before the one that ended last, into a row of `width` RGBX pixels: combed with the line
   // that far before it and with the one that ended last, each if it is in colour as that line is and that many rows
   // from it (Place). False, and nothing drawn: it is not lag() rows above the one that ended last.
-  virtual bool draw(uint32_t *row) = 0;
+  // look: the picture's brightness, contrast and saturation.
+  virtual bool draw(uint32_t *row, const Look &look) = 0;
 
   // From where the brightness is rolled off (MHz; 0: not at all) for a signal whose sync reads this clean. An FM
   // signal's noise is mostly in the fine detail, so the noisier the signal the less of that is kept: as much as did

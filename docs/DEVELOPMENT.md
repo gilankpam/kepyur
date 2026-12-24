@@ -137,6 +137,11 @@ filter (`PictureOpts::comb`, always on: no setting) is the whole-line separator 
 PAL. `PictureOpts::smooth_lines` came with it and has no setting. A held signal counts as locked for the app
 (`watch.locked`, and `video.holding` beside it).
 
+**Brightness, contrast, saturation** (`PictureOpts`, -100 to 100 each, 0: the picture as sent): `Y' = Y (1 + c/100) +
+b/200` and `U', V' = U, V (1 + c/100) (1 + s/100)`, in black-to-white units, where a line becomes pixels and ahead of the
+cut to white, so less contrast shows what was brighter than white. `FrontEnd::set_picture` changes them within a line,
+with the lock as it was. `kp_replay --brightness N --contrast N --saturation N`; no app sets them yet.
+
 **The chip's blind spot, and Settings' Analog at 40 MS/s.** The chip takes out what lies at its own centre (its
 DC, `dc_restore.h`), and it tunes on a 5 MHz grid: with the centre nearest the channel that hole is in the video's
 swing, on one brightness. On a strong signal the repair puts it back; on a weak one the repair is off, and that

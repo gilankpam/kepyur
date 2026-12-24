@@ -545,7 +545,7 @@ private:
   void notch_line(LineInfo &l, bool locked) {
     l.colour = colour(filt.burst(R, l.ls), locked);
     const LevelPair lv = drawn_against(l);
-    drawer.draw(row_to_draw(l.k), R, l, DrawParams{levels.sign, lv.tip, lv.blank, filt.cdel()});
+    drawer.draw(row_to_draw(l.k), R, l, DrawParams{levels.sign, lv.tip, lv.blank, filt.cdel(), pic.look()});
     row_drawn(l.k);
   }
 
@@ -558,7 +558,7 @@ private:
     if (picture) sep->refer(colour(sep->take(R, l.ls, at, levels.sign, drawn_against(l)), locked));
     else sep->pass(at);
     const int64_t above = l.k - sep->lag();
-    if (in_picture(above) && sep->draw(row_to_draw(above))) row_drawn(above);
+    if (in_picture(above) && sep->draw(row_to_draw(above), pic.look())) row_drawn(above);
   }
 
   // What the burst lock makes of a line's burst (b; none: it was not there to measure): whether the line is in

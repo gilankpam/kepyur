@@ -7,6 +7,7 @@
 //
 // Single-threaded: feed() and every callback run on the caller's thread.
 #pragma once
+#include <algorithm>
 #include <atomic>
 #include <deque>
 #include <complex>
@@ -131,11 +132,17 @@ struct DecoderOpts {
   bool half_floats = true;
 };
 
+// The picture's brightness, contrast and saturation as the drawers take them (PictureOpts::look), where a line becomes
+// pixels: Y' = gain Y + offset, U' = colour U, V' = colour V, in black-to-white units, and then the cut to 0..255.
+struct Look {
+  float gain = 1, offset = 0, colour = 1;
+};
+
 // The picture switches: one value, given to a FrontEnd when it is made and changed with set_picture(). A new set
 // takes effect within a line of video, without rebuilding the decoder (but the comb filter: as the FrontEnd was
 // made), and none of the switches holds the picture back (no added delay). All off by default but the comb filter. Smooth lines is from Play RX (github.com/scerstt/PlayRX,
 // GPL-2.0), where it was tuned on RTL8812BU adapters.
-// One byte, so that a set is stored and read whole (std::atomic<PictureOpts>).
+// Four bytes, so that a set is stored and read whole (std::atomic<PictureOpts>).
 struct PictureOpts {
   // Comb filter: how colour is kept out of the picture's brightness.
   //  on:  the whole-line separator (line_separator.h): one 3-line comb for brightness and colour. The fine
@@ -167,7 +174,19 @@ struct PictureOpts {
   // (BurstLock::noise). Edges and texture stay. Little is done to a clean signal, and nothing to a picture without
   // colour (the bursts tell the noise).
   bool noise_filter : 1 = false;
+  // Brightness, contrast, saturation: -100 to 100 each (what is outside counts as the nearer end), 0: the picture as it
+  // was sent. Brightness moves it up or down, by half of black to white at the ends. Contrast is the picture times 0
+  // to 2, about black, which stays where it is; the colour with it, so that it looks no more or less coloured.
+  // Saturation is the colour times 0 (none) to 2. They act on what is drawn alone, ahead of the cut to white: less
+  // contrast shows what was brighter than that. Nothing the decoder measures goes by them.
+  int8_t brightness = 0, contrast = 0, saturation = 0;
+  constexpr Look look() const {
+    const auto share = [](int v) { return static_cast<float>(std::clamp(v, -100, 100)) / 100; };
+    const float gain = 1 + share(contrast);
+    return {gain, share(brightness) / 2, gain * (1 + share(saturation))};
+  }
 };
+static_assert(sizeof(PictureOpts) == 4 && std::atomic<PictureOpts>::is_always_lock_free);
 
 // Low latency: how many field lines a strip (PictureOpts::strips) holds: ~2 ms of picture, 8 strips a field NTSC,
 // 9 PAL.

@@ -5,6 +5,7 @@
 //       [--no-levels] [--no-flywheel] [--no-hold] [--no-coast] [--no-filter] [--ridge] [--hold-torn] [--noise-filter] [--follow]
 //       --hold-torn, --noise-filter: the picture switches of video.h (PictureOpts). --follow: the carrier followed while
 //       the signal is weak (DecoderOpts::follow_carrier; with --ridge: the ridge under where it has a picture).
+//       --brightness N, --contrast N, --saturation N: the picture adjusted, -100 to 100 each (PictureOpts::look).
 //       --no-half: 32-bit floats throughout, on a core that has 16-bit ones (DecoderOpts::half_floats).
 //       --ridge: the ridge demodulator while the signal is weak (dsp/ridge.h). The five --no-... before it:
 //       what the decoder does to keep a weak signal's picture, each off to see the others by themselves (DecoderOpts)
@@ -43,6 +44,9 @@ static double json_number(const std::string &txt, const char *key) {
   return std::atof(txt.c_str() + c + 1);
 }
 
+// One of the picture's three values off the command line (clamped: an int8_t would wrap).
+static int8_t percent(const char *text) { return static_cast<int8_t>(std::clamp(std::atoi(text), -100, 100)); }
+
 int main(int argc, char **argv) {
   std::string file, file_b;
   double offset = NAN, start = 0, seconds = 0, cnr = 0, fs = 40e6, mix = 0;
@@ -71,6 +75,9 @@ int main(int argc, char **argv) {
     else if (k == "--ridge") o.ridge = true;  // the ridge demodulator while the signal is weak (dsp/ridge.h)
     else if (k == "--hold-torn") pic.hold_torn = true;  // Hold torn lines (dsp/torn_lines.h)
     else if (k == "--noise-filter") pic.noise_filter = true;  // Noise filter (dsp/noise_filter.h)
+    else if (k == "--brightness") pic.brightness = percent(v());
+    else if (k == "--contrast") pic.contrast = percent(v());
+    else if (k == "--saturation") pic.saturation = percent(v());
     else if (k == "--no-half") o.half_floats = false;  // 32-bit floats throughout (DecoderOpts::half_floats)
     else if (k == "--follow") o.follow_carrier = true;  // Weak signal recovery (dsp/carrier_track.h)
     else if (k == "--b") file_b = v();
@@ -82,7 +89,8 @@ int main(int argc, char **argv) {
     else if (k[0] != '-') file = k;
     else {
       std::fprintf(stderr, "usage: kp_replay REC.cs16 [--offset HZ] [--start S] [--seconds S] [--cnr DB] [--frames] [--woven] [-v]\n"
-                           "       [--no-levels] [--no-flywheel] [--no-hold] [--no-coast] [--no-filter]\n");
+                           "       [--no-levels] [--no-flywheel] [--no-hold] [--no-coast] [--no-filter]\n"
+                           "       [--brightness N] [--contrast N] [--saturation N]\n");
       return 2;
     }
   }

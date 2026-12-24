@@ -11,6 +11,7 @@
 #include "filter_colour.h"
 #include "rings.h"
 #include "sync_levels.h"
+#include "video.h"  // Look
 #include "video_std.h"
 
 namespace kp {
@@ -30,6 +31,7 @@ struct LineInfo {
 struct DrawParams {
   float sign, tip, blank;  // polarity; sync tip and blanking levels, MHz
   double cdel;             // chroma filter delay minus luma filter delay, samples
+  Look look{};             // the picture's brightness, contrast and saturation
 };
 
 class LineDrawer {
