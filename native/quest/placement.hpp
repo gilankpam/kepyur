@@ -79,7 +79,9 @@ class Drag {
         if (follow) p.yaw = std::clamp(p.yaw, -limit, limit);
         const float l = std::log(std::max(h.r, 0.05f) / std::max(hand0_.r, 0.05f));
         const float past = std::copysign(std::max(std::fabs(l) - kReachDead, 0.f), l);
-        if (past != 0) p.dist = std::clamp(place0_.dist * std::exp(past * kReachGain), distance_for(kWidest), distance_for(kNarrowest));
+        if (past != 0)   // it may start outside the limits: walked up to, or away from, since it was hung
+            p.dist = std::clamp(place0_.dist * std::exp(past * kReachGain), std::min(distance_for(kWidest), place0_.dist),
+                                std::max(distance_for(kNarrowest), place0_.dist));
         return p;
     }
 
@@ -121,6 +123,7 @@ class Hang {
         if (follow_) {
             const V3 p = pointer::rotate(head.q, head_.pos());
             room_ = placed_from({head.p.x + p.x, head.p.y + p.y, head.p.z + p.z}, head);
+            room_.pitch = std::clamp(room_.pitch, -kUpDown, kUpDown);
             hung_ = true;
         }
         follow_ = !follow_;

@@ -64,6 +64,17 @@ static void drag_stops_at_the_limits() {
     puts("ok drag_stops_at_the_limits");
 }
 
+static void pulled_from_nearer_than_the_limit() {   // walked up to since it was hung
+    Drag d;
+    d.start({0, -.2f, -.4f}, screen(0, 0, 1));
+    assert(near(d.move({0, -.1f, -.2f}, {}, false).dist, 1));    // pulled: no nearer, and not thrown out to the limit
+    const float pushed = d.move({0, -.3f, -.6f}, {}, false).dist;
+    assert(pushed > 1 && pushed < distance_for(kWidest));
+    d.start({0, -.2f, -.4f}, screen(0, 0, 9));                   // walked away from
+    assert(near(d.move({0, -.4f, -.8f}, {}, false).dist, 9));
+    puts("ok pulled_from_nearer_than_the_limit");
+}
+
 static void usable_spots() {
     const float bad = std::nanf("");
     Spot s = usable({2, -2, 50}, true);
@@ -86,6 +97,17 @@ static void pins_where_it_is_seen() {
     h.toggle(head);
     assert(h.with_head() && near(h.place().yaw, .2f) && near(h.place().pitch, -.1f) && near(h.place().dist, 4) && h.spots().follow);
     puts("ok pins_where_it_is_seen");
+}
+
+static void pinned_overhead_stays_when_grabbed() {   // lying back: 60 degrees up, the picture 30 above that
+    const Pose head{{std::sin(.5236f), 0, 0, std::cos(.5236f)}, {}};
+    Hang h({true, {0, .5236f, 5}, {}});
+    h.toggle(head);
+    assert(near(h.place().pitch, 1.3963f) && near(h.spots().room.pitch, 1.3963f));
+    Drag d;
+    d.start({0, .3f, -.3f}, h.place());
+    assert(same(d.move({0, .3f, -.3f}, {}, false).pos(), h.place().pos()));
+    puts("ok pinned_overhead_stays_when_grabbed");
 }
 
 static void fixed_start_waits_for_the_head() {
@@ -127,8 +149,10 @@ int main() {
     ray_meets_the_sheet();
     drag_goes_with_the_hand();
     drag_stops_at_the_limits();
+    pulled_from_nearer_than_the_limit();
     usable_spots();
     pins_where_it_is_seen();
+    pinned_overhead_stays_when_grabbed();
     fixed_start_waits_for_the_head();
     recentres();
     the_headsets_recentre_brings_it_in_front();
