@@ -11,25 +11,34 @@ import android.view.View
 
 /** What the Quest's HUD shows. [plate]: a dark ground under the texts (the room is behind them). [readout]: the
  *  setting's. [sys] and [stages]: the Stats; both empty, none. [hot]: a hand points at the readout; [from]: a hand
- *  holds it, taken from there, and [pos] is where it would drop it.
- *  [battery]: the headset's, %. */
+ *  or a finger holds it, taken from there, and [pos] is where it would drop it.
+ *  [battery]: the device's, %. [aside]: hudLayout's. */
 data class HudState(val v: VideoState, val pos: Pos, val plate: Boolean, val readout: Boolean,
                     val sys: List<Pair<String, String>>, val stages: List<Pair<String, String>>,
-                    val hot: Boolean = false, val from: Pos? = null, val battery: Int? = null, val wide: Boolean = false)
+                    val hot: Boolean = false, val from: Pos? = null, val battery: Int? = null, val wide: Boolean = false,
+                    val aside: Float = 0f)
 
 private const val SLIDE_MS = 150f
 private const val PLATE = 0xD6040608.toInt()   // Void at 84 %, as the phone's pill
 
-/** Around the Quest's picture: the edge meters (antenna bars with the dB at their end, channel, fps, latency and the headset's battery), the
- *  Stats beside it, and the status pill. The user's canvas "Kepyur Quest stats HUD", A.1. Each piece
- *  is drawn in the canvas's sizes, scaled into its box (HUD_SCALE). */
+/** Around the picture: the edge meters (antenna bars with the dB at their end, channel, fps, latency and the device's
+ *  battery), the Stats beside it, and the status pill. The user's canvas "Kepyur Quest stats HUD", A.1. Each piece
+ *  is drawn in the canvas's sizes, scaled into its box (Fit.hud). */
 class Hud(ctx: Context) : View(ctx) {
     private var s: HudState? = null
+    private var fit = Fit(1f)
+    private var shadow = false
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ink = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val mono = Fonts.mono(ctx, 600)
     private val title = Fonts.sans(ctx, 600)
     private val detail = Fonts.sans(ctx, 500)
+
+    /** Where the sheet lies on this view. [shadow]: under the texts, which may lie on the video. */
+    fun place(fit: Fit, shadow: Boolean = false) {
+        this.fit = fit; this.shadow = shadow
+        invalidate()
+    }
 
     /** null: nothing (the status card is up). */
     fun show(state: HudState?) {
@@ -53,7 +62,7 @@ class Hud(ctx: Context) : View(ctx) {
     private var gripped = false
     private var slideFrom = 0L   // uptime ms; 0: it does not
 
-    /** The hand that holds the HUD points here. */
+    /** The hand or finger that holds the HUD points here, in the sheet's units. */
     fun carry(toX: Float, toY: Float) {
         if (s?.from == null) return
         if (!gripped) { gripped = true; gripX = x - toX; gripY = y - toY }
@@ -61,11 +70,11 @@ class Hud(ctx: Context) : View(ctx) {
         invalidate()
     }
 
-    private fun layout(s: HudState, pos: Pos) = hudLayout(pos, s.v.antennas.size, s.plate, s.wide)
+    private fun layout(s: HudState, pos: Pos) = hudLayout(pos, s.v.antennas.size, s.plate, s.wide, fit, s.aside)
 
     override fun onDraw(c: Canvas) {
         val s = s ?: return
-        c.scale(width / SHEET_W, width / SHEET_W)
+        c.scale(fit.px, fit.px); c.translate(-fit.visible.l, -fit.visible.t)
         val l = layout(s, s.pos)
         if (s.from != null) {
             for (p in Pos.values()) if (p != s.pos) outline(c, layout(s, p).readout, 0x50EEF3F6)
@@ -81,7 +90,7 @@ class Hud(ctx: Context) : View(ctx) {
             }
         }
         if (s.sys.isNotEmpty()) {
-            piece(c, l.stats, l.pad) { stats(c, it, s) }
+            piece(c, l.stats, l) { stats(c, it, s) }
         }
         s.v.pill?.let { pill(c, l, it) }
         if (s.from != null) {
@@ -99,7 +108,7 @@ class Hud(ctx: Context) : View(ctx) {
         val b = l.readout
         c.save()
         c.translate(k * (x - (b.l + b.r) / 2), k * (y - (b.t + b.b) / 2))
-        piece(c, b, l.pad) { if (pos == Pos.LEFT || pos == Pos.RIGHT) meters(c, it, s.v, pos, s.battery) else lines(c, it, s.v, pos, s.battery) }
+        piece(c, b, l) { if (pos == Pos.LEFT || pos == Pos.RIGHT) meters(c, it, s.v, pos, s.battery) else lines(c, it, s.v, pos, s.battery) }
         c.restore()
     }
 
@@ -110,10 +119,10 @@ class Hud(ctx: Context) : View(ctx) {
     }
 
     /** The canvas scaled into [b], with the plate if there is one: [draw] gets what is inside it. */
-    private inline fun piece(c: Canvas, b: Box, pad: Float, draw: (Box) -> Unit) {
-        val w = b.w / HUD_SCALE; val h = b.h / HUD_SCALE
+    private inline fun piece(c: Canvas, b: Box, l: HudLayout, draw: (Box) -> Unit) {
+        val w = b.w / l.scale; val h = b.h / l.scale; val pad = l.pad
         c.save()
-        c.translate(b.l, b.t); c.scale(HUD_SCALE, HUD_SCALE)
+        c.translate(b.l, b.t); c.scale(l.scale, l.scale)
         if (pad > 0) box(c, 0f, 0f, w, h, PLATE, 12f)
         draw(Box(pad, pad, w - pad, h - pad))
         c.restore()
@@ -129,6 +138,7 @@ class Hud(ctx: Context) : View(ctx) {
     private fun pen(size: Float, color: Int, tight: Boolean = false, face: Typeface = mono) = ink.apply {
         typeface = face; textSize = size; this.color = color
         letterSpacing = if (tight) -1 / size else 0f   // a unit less between big figures
+        if (shadow && face == mono) setShadowLayer(3f, 0f, 1.5f, K.VOID) else clearShadowLayer()   // (the pill has its own ground)
     }
 
     /** Draws [t] with the pen from [x], or up to it with [right]; returns the other end. */
@@ -266,12 +276,12 @@ class Hud(ctx: Context) : View(ctx) {
         val big = 24f
         val small = 19f
         val titleW = pen(big, 0, face = title).measureText(p.title)
-        val words = TextUtils.ellipsize(p.detail, pen(small, 0, face = detail), l.picture.w / HUD_SCALE - titleW - 56, TextUtils.TruncateAt.END).toString()
+        val words = TextUtils.ellipsize(p.detail, pen(small, 0, face = detail), l.picture.w / l.scale - titleW - 56, TextUtils.TruncateAt.END).toString()
         val wordsW = if (words.isEmpty()) 0f else 12 + ink.measureText(words)
         val w = 44 + titleW + wordsW
-        val h = l.pillH / HUD_SCALE; val x = -w / 2; val r = h / 2
+        val h = l.pillH / l.scale; val x = -w / 2; val r = h / 2
         c.save()
-        c.translate(SHEET_W / 2, l.pillTop); c.scale(HUD_SCALE, HUD_SCALE)
+        c.translate(SHEET_W / 2, l.pillTop); c.scale(l.scale, l.scale)
         box(c, x, 0f, x + w, h, if (warns) toneColor(p.tone) else PLATE, r)
         if (!warns) {
             fill.style = Paint.Style.STROKE; fill.strokeWidth = 1.5f

@@ -57,4 +57,40 @@ class HudLayoutTest {
         assertEquals(listOf("CPU", "DROP", "GAIN"), sysStats(s).map { it.first })
     }
     @Test fun stats_before_any_latency() = assertEquals(emptyList<Pair<String, String>>(), stageStats(parseStatus("""{"mode":"idle"}""")))
+
+    // ---- on a phone's screen
+
+    private val screens = listOf(880f to 400f, 800f to 360f, 640f to 360f, 1280f to 800f, 640f to 480f)
+
+    @Test fun phone_picture_is_the_sheets() {   // 880 x 400: 4:3 fills the height
+        val f = phoneFit(880f, 400f, false); val p = pictureBox()
+        assertEquals(400f, p.h * f.px, 0.5f); assertEquals(p.t, f.visible.t, 0.5f); assertEquals(p.b, f.visible.b, 0.5f)
+        assertEquals(880f, f.visible.w * f.px, 0.5f); assertEquals(0.6f, f.hud, 0f)
+        assertEquals(360f, pictureBox(true).h * phoneFit(640f, 480f, true).px, 0.5f)   // 16:9 on 4:3: as wide as fits
+    }
+    @Test fun phone_pieces_stay_on_the_screen() {
+        for ((w, h) in screens) for (pos in Pos.values()) for (bars in 0..2) for (wide in listOf(false, true)) {
+            val f = phoneFit(w, h, wide); val l = hudLayout(pos, bars, false, wide, f); val v = f.visible; val at = "$w x $h $pos $bars $wide"
+            for (b in listOf(l.readout, l.stats)) assertTrue(at, b.l >= v.l + 5.9f && b.r <= v.r - 5.9f && b.t >= v.t + 5.9f && b.b <= v.b - 5.9f)
+            assertTrue(at, l.pillTop >= v.t + 5.9f && l.pillTop + l.pillH <= v.b - 5.9f)
+            assertFalse(at, over(l.readout, l.stats))
+        }
+    }
+    @Test fun phone_left_is_in_the_black_bar() =
+        assertTrue(phoneFit(880f, 400f, false).let { hudLayout(Pos.LEFT, 2, false, fit = it).readout.r < pictureBox().l })
+    @Test fun a_tiny_window_does_not_crash() { for (pos in Pos.values()) hudLayout(pos, 2, false, true, phoneFit(90f, 300f, true)) }
+    @Test fun a_box_larger_than_the_screen_is_at_its_corner() =
+        assertEquals(Box(6f, 6f, 306f, 306f), Box(50f, 50f, 350f, 350f).within(Box(0f, 0f, 100f, 100f)))
+    @Test fun stats_make_room_for_the_buttons() {
+        val f = phoneFit(880f, 400f, false)
+        assertTrue(hudLayout(Pos.LEFT, 2, false, fit = f, aside = 165f).stats.r <= f.visible.r - 165f)
+        assertTrue(hudLayout(Pos.RIGHT, 2, false, fit = f, aside = 165f).stats.l >= f.visible.l + 165f)
+    }
+    @Test fun glow_goes_out_where_there_is_room() {
+        fun at(w: Float, h: Float, wide: Boolean) = glowReach(pictureBox(wide), phoneFit(w, h, wide).visible)
+        assertEquals(Reach(36f, 36f, 36f, 36f), glowReach(pictureBox(), SHEET))       // the Quest
+        assertEquals(Reach(36f, -20f, 36f, -20f), at(880f, 400f, false))
+        assertEquals(Reach(-20f, -20f, -20f, -20f), at(640f, 360f, true))
+        assertEquals(Reach(-20f, 36f, -20f, 36f), at(640f, 480f, true))
+    }
 }

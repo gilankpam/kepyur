@@ -26,11 +26,39 @@ const val SLIDER_L = 500f; const val SLIDER_R = 940f; const val SLIDER_H = 48f
 
 /** The HUD against the user's canvas, whose sizes it is laid out and drawn in: at full size it was too big in the headset. */
 const val HUD_SCALE = 0.5f
+private const val PHONE_HUD = 0.6f   // shortcut: first guess, tune on the phone
 
-/** [pad]: the plate's, 0 without one, in the canvas's size; the boxes include it. [glow]: how far the warning reaches
- *  out from the picture. */
+val SHEET = Box(0f, 0f, SHEET_W, SHEET_H)
+
+/** How the sheet lies on a view, their middles together: [px] a unit; [visible]: the part of it on the view (it can be
+ *  larger than the sheet); [hud]: the HUD's scale. */
+data class Fit(val px: Float, val visible: Box = SHEET, val hud: Float = HUD_SCALE)
+
+/** On a phone's screen of [w] x [h] px the sheet's picture is the video's, as large as fits. */
+fun phoneFit(w: Float, h: Float, wide: Boolean): Fit {
+    val p = pictureBox(wide)
+    val px = minOf(w / p.w, h / p.h)
+    val halfW = w / px / 2; val halfH = h / px / 2
+    return Fit(px, Box(SHEET_W / 2 - halfW, SHEET_H / 2 - halfH, SHEET_W / 2 + halfW, SHEET_H / 2 + halfH), PHONE_HUD)
+}
+
+/** Moved, never resized, to lie in [v] with a [margin]; one larger than that starts at its left and top. */
+fun Box.within(v: Box, margin: Float = 6f): Box {
+    val x = maxOf(minOf(l, v.r - margin - w), v.l + margin)
+    val y = maxOf(minOf(t, v.b - margin - h), v.t + margin)
+    return Box(x, y, x + w, y + h)
+}
+
+/** How far the glow goes at each side: out of the picture, or into it (< 0) where there is no room beside it. */
+data class Reach(val l: Float, val t: Float, val r: Float, val b: Float)
+fun glowReach(picture: Box, visible: Box): Reach {
+    fun side(room: Float) = if (room >= 36) 36f else -20f
+    return Reach(side(picture.l - visible.l), side(picture.t - visible.t), side(visible.r - picture.r), side(visible.b - picture.b))
+}
+
+/** [pad]: the plate's, 0 without one, in the canvas's size; the boxes include it. [scale]: the canvas's (Fit.hud). */
 data class HudLayout(val picture: Box, val pad: Float, val readout: Box, val stats: Box, val pillTop: Float, val pillH: Float,
-                     val glow: Float)
+                     val scale: Float)
 
 /** [wide]: 16:9, as high as at 4:3. */
 fun pictureBox(wide: Boolean = false): Box {
@@ -39,8 +67,9 @@ fun pictureBox(wide: Boolean = false): Box {
     return Box((SHEET_W - w) / 2, (SHEET_H - h) / 2, (SHEET_W + w) / 2, (SHEET_H + h) / 2)
 }
 
-/** [bars]: antennas in the readout. [plate]: a dark ground under the texts. */
-fun hudLayout(pos: Pos, bars: Int, plate: Boolean, wide: Boolean = false): HudLayout {
+/** [bars]: antennas in the readout. [plate]: a dark ground under the texts. What would leave the view is pushed back in,
+ *  over the picture if need be. [aside]: units kept free at the view's edge on the Stats' side (the phone's buttons). */
+fun hudLayout(pos: Pos, bars: Int, plate: Boolean, wide: Boolean = false, fit: Fit = Fit(1f), aside: Float = 0f): HudLayout {
     val p = pictureBox(wide)
     val gap = 26f
     val beside = pos == Pos.LEFT || pos == Pos.RIGHT
@@ -57,16 +86,18 @@ fun hudLayout(pos: Pos, bars: Int, plate: Boolean, wide: Boolean = false): HudLa
             Pos.BOTTOM -> Box(cx - half, p.b + gap, cx + half, p.b + gap + deep)
         }
     }
-    val long = HUD_SCALE * if (beside) p.h else p.w
-    val readoutDeep = HUD_SCALE * (2 * pad + if (beside) {
+    val long = fit.hud * if (beside) p.h else p.w
+    val readoutDeep = fit.hud * (2 * pad + if (beside) {
         102 + if (bars == 0) 0 else 14 + bars * 50 + (bars - 1) * 6
     } else {
         38 + if (bars == 0) 0 else 14 + bars * 36 + (bars - 1) * 2
     })
     val pillSide = if (pos == Pos.TOP) Pos.BOTTOM else Pos.TOP
-    val pillH = HUD_SCALE * 48
-    val stats = dock(if (pos == Pos.RIGHT) Pos.LEFT else Pos.RIGHT, HUD_SCALE * (176 + 2 * pad), HUD_SCALE * (304 + 2 * pad))
-    return HudLayout(p, pad, dock(pos, readoutDeep, long), stats, dock(pillSide, pillH, long).t, pillH, 36f)
+    val pillH = fit.hud * 48
+    val v = fit.visible
+    val stats = dock(if (pos == Pos.RIGHT) Pos.LEFT else Pos.RIGHT, fit.hud * (176 + 2 * pad), fit.hud * (304 + 2 * pad))
+        .within(if (aside == 0f) v else if (pos == Pos.RIGHT) v.copy(l = v.l + aside + 2) else v.copy(r = v.r - aside - 2))
+    return HudLayout(p, pad, dock(pos, readoutDeep, long).within(v), stats, dock(pillSide, pillH, long).within(v).t, pillH, fit.hud)
 }
 
 /** The channel's label (channelLabel): what is big and what is small under it. Without a name the frequency is big. */
@@ -83,5 +114,5 @@ fun sysStats(s: RadioStatus): List<Pair<String, String>> = listOf(
 fun stageStats(s: RadioStatus): List<Pair<String, String>> =
     s.latency.filterKeys { it != "total" }.map { it.key to "${Math.round(it.value)} ms" }
 
-/** The headset's battery, %. */
+/** The device's battery, %. */
 fun batteryTone(pct: Int): Tone = if (pct <= 10) Tone.CRITICAL else if (pct <= 20) Tone.CAUTION else Tone.TEXT

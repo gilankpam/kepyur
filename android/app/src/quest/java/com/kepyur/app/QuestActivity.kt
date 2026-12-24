@@ -77,7 +77,7 @@ class QuestActivity : MainActivity() {
         root.setBackgroundColor(Color.TRANSPARENT)
         overlayRoot = root   // shown once the scene gives its surface
         glow = Glow(this)
-        hud = Hud(this)
+        hud = Hud(this).apply { place(SHEET_ON_OVERLAY) }
         backing = View(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
         val under = root.indexOfChild(card)
         listOf(glow, hud).forEachIndexed { i, v -> root.addView(v, under + i, FrameLayout.LayoutParams(-1, -1)) }
@@ -96,7 +96,7 @@ class QuestActivity : MainActivity() {
         for (v in listOf(overlay, backing)) v.layoutParams = FrameLayout.LayoutParams(px(l.picture.w), px(l.picture.h), Gravity.CENTER)
         overlay.aspect = l.picture.w / l.picture.h
         card.scaleX = l.picture.h / (CARD_W * 3 / 4); card.scaleY = card.scaleX   // the picture's place, at 16:9 its middle; its words with it
-        glow.place(l.picture, l.glow)
+        glow.place(SHEET_ON_OVERLAY, prefs.wide)
         strip()
     }
 
@@ -273,5 +273,6 @@ class QuestActivity : MainActivity() {
 private const val OVERLAY_W = 1920
 private const val OVERLAY_H = 1440
 private const val OVERLAY_DPI = 213
+private val SHEET_ON_OVERLAY = Fit(OVERLAY_W / SHEET_W)
 
 private const val CARD_W = 620f   // what the status card is laid out in (its words are 540 wide), then scaled to the picture
