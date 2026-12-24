@@ -101,7 +101,9 @@ class HudLayoutTest {
     }
     @Test fun the_quests_glow_is_around_the_picture() {
         val p = pictureBox(); val sides = glowSides(p, GLOW_QUEST)
-        assertEquals(Box(p.l - 36, p.t, p.l, p.b), sides[0]); assertEquals(Box(p.l, p.b, p.r, p.b + 36), sides[3])
+        assertEquals(Box(p.l - 190, p.t, p.l, p.b), sides[0]); assertEquals(Box(p.l, p.b, p.r, p.b + 190), sides[3])
         for (b in sides) assertFalse(over(b, p))
+        for (wide in listOf(false, true)) for (b in glowSides(pictureBox(wide), GLOW_QUEST))   // not cut off at the sheet's edge
+            assertTrue(b.l >= 0 && b.t >= 0 && b.r <= SHEET_W && b.b <= SHEET_H)
     }
 }

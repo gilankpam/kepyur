@@ -32,14 +32,17 @@ class Glow(ctx: Context) : View(ctx) {
     private fun make() {
         made = fade.tone
         val rgb = toneColor(fade.tone) and 0xFFFFFF
-        val colours = floatArrayOf(0.9f, 0.55f, 0.26f, 0.08f, 0f).map { ((it * 255).toInt() shl 24) or rgb }.toIntArray()
         val f = frame; val (x, y) = reach
+        // outward: bright at the picture, then a long faint tail, which the HUD's texts lie on
+        val colours = (if (x < 0) floatArrayOf(0.9f, 0.55f, 0.26f, 0.08f, 0f) else floatArrayOf(1f, 0.72f, 0.42f, 0.2f, 0.07f, 0f))
+            .map { ((it * 255).toInt() shl 24) or rgb }.toIntArray()
+        val at = if (x < 0) null else floatArrayOf(0f, 0.07f, 0.2f, 0.42f, 0.7f, 1f)   // null: evenly apart
         fun side(b: Box, x0: Float, y0: Float, x1: Float, y1: Float) =
-            b to LinearGradient(x0, y0, x1, y1, colours, null, Shader.TileMode.CLAMP)
+            b to LinearGradient(x0, y0, x1, y1, colours, at, Shader.TileMode.CLAMP)
         val (l, r, t, b) = glowSides(f, reach)
         parts = listOf(side(l, f.l, 0f, f.l - x, 0f), side(r, f.r, 0f, f.r + x, 0f), side(t, 0f, f.t, 0f, f.t - y), side(b, 0f, f.b, 0f, f.b + y))
         if (x < 0) return   // inward the sides cross in the corners: brighter there
-        fun corner(b: Box, cx: Float, cy: Float) = b to RadialGradient(cx, cy, x, colours, null, Shader.TileMode.CLAMP)
+        fun corner(b: Box, cx: Float, cy: Float) = b to RadialGradient(cx, cy, x, colours, at, Shader.TileMode.CLAMP)
         parts = parts + listOf(corner(Box(f.l - x, f.t - y, f.l, f.t), f.l, f.t), corner(Box(f.r, f.t - y, f.r + x, f.t), f.r, f.t),
             corner(Box(f.l - x, f.b, f.l, f.b + y), f.l, f.b), corner(Box(f.r, f.b, f.r + x, f.b + y), f.r, f.b))
     }

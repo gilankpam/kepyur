@@ -17,7 +17,7 @@
   error still gets its own screen.
 - **A new HUD on the Quest**: antenna bars around the picture with the dB at their end and a mark where a signal
   is weak, with the channel, fps, latency and the headset's battery, and the Stats to its left or right.
-  The warning is a soft glow around the picture (yellow, pulsing: a poor picture; red, pulsing: signal lost; blue: it is back)
+  The warning is a wide neon glow around the picture (yellow, pulsing: a poor picture; red, pulsing: signal lost; blue: it is back)
   in place of the stripes, and nothing of it covers the video.
 - **Move the HUD on the Quest**: point at it, pinch and drag it to another side of the picture. It goes with your hand,
   outlines show the four places it can go and the one it would drop into, and the Stats and the strip make room. Settings → Link status → Position is gone.

@@ -52,7 +52,7 @@ fun Box.within(v: Box, margin: Float = 9f): Box {
 
 /** How far the glow goes from its frame, at the sides and at the top and bottom: out of it, or into it (< 0). */
 data class Reach(val sideways: Float, val upright: Float)
-val GLOW_QUEST = Reach(36f, 36f)       // out of the picture
+val GLOW_QUEST = Reach(190f, 190f)     // out of the picture, behind the HUD
 val GLOW_PHONE = Reach(-110f, -56f)    // in from the screen's edges. shortcut: first guess, tune on the phone
 
 /** The glow's left, right, top and bottom parts. */
