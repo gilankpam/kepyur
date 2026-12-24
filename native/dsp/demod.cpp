@@ -12,8 +12,10 @@
 #include "channel_filter.h"
 #include "discriminator.h"
 #include "half_demod.h"
+#include "log.h"
 #include "torn_lines.h"
 #include "ridge.h"
+#include "seam.h"
 #include "vec.h"
 #include "video.h"
 
@@ -44,19 +46,29 @@ void FrontEnd::tune(double hz) {
 // x2: zeros between the samples, through the halfband (twice its taps). Its odd places are zero but the centre, so each
 // input sample gives one output that is itself (kHb / 4 + 0.5 samples back) and one between, from the even places,
 // which are the same from both ends: six products for each, over I and Q as straight arrays so they vectorise.
+// With the band cut elsewhere than at +-5 MHz (seam.h) the halfband lies round the middle of what the stream stands for:
+// its taps turn, one way ahead of its centre and the other way behind it.
 void FrontEnd::bring_up(const cf *x, size_t n) {
   constexpr int D = kHb / 2;
   _uxr.resize(D + n), _uxi.resize(D + n), _umr.resize(n), _umi.resize(n);
   for (size_t i = 0; i < n; i++) _uxr[D + i] = x[i].real(), _uxi[D + i] = x[i].imag();
   const float *__restrict ur = _uxr.data() + D, *__restrict ui = _uxi.data() + D;
   float *__restrict mr = _umr.data(), *__restrict mi = _umi.data();
-  float h[D / 2 + 1];
-  for (int t = 0; t <= D / 2; t++) h[t] = 2 * _h[2 * t];
+  if (_seam->look(x, n)) {
+    KP_LOGI("video: 10 MS/s: the band runs %+.1f..%+.1f MHz%s", _seam->centre() - 5, _seam->centre() + 5,
+            _seam->tore() ? ", and the signal is acquired by that" : "");
+    if (_seam->tore()) _recut.store(true, std::memory_order_relaxed);
+  }
+  float h[D / 2 + 1], g[D / 2 + 1];
+  for (int t = 0; t <= D / 2; t++) {
+    const double a = 2 * M_PI * _seam->centre() * 1e6 / _fs_mix * (D - 2 * t);
+    h[t] = static_cast<float>(2 * _h[2 * t] * std::cos(a)), g[t] = static_cast<float>(2 * _h[2 * t] * std::sin(a));
+  }
   for (size_t m = 0; m < n; m++) {
     float ar = 0, ai = 0;
     for (int t = 0; t <= D / 2; t++) {
-      ar += h[t] * (ur[m - t] + ur[m - (D - t)]);
-      ai += h[t] * (ui[m - t] + ui[m - (D - t)]);
+      ar += h[t] * (ur[m - t] + ur[m - (D - t)]) + g[t] * (ui[m - t] - ui[m - (D - t)]);
+      ai += h[t] * (ui[m - t] + ui[m - (D - t)]) - g[t] * (ur[m - t] - ur[m - (D - t)]);
     }
     mr[m] = ar, mi[m] = ai;
   }

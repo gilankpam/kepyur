@@ -25,6 +25,7 @@
 #include "half.h"
 #include "half_demod.h"
 #include "ridge.h"
+#include "seam.h"
 #include "rings.h"
 #include "sync_levels.h"
 #include "sync_noise.h"
@@ -126,6 +127,9 @@ public:
     last_stray = -1;
     vert.reset();
   }
+
+  // What the stream was so far says nothing of what comes: the signal is acquired anew.
+  void start_over() { restart_acquisition(); }
 
   // A block of discriminator output, MHz.
   // Each piece of up to kPiece samples goes through in two passes. First the filters over the whole piece
@@ -464,7 +468,7 @@ private:
 
   // The lock is lost: the signal is acquired again.
   void restart_acquisition() {
-    losses++;
+    if (!acquiring) losses++;
     acquiring = true;
     acq_n = 0;
     flip.restart();
@@ -920,6 +924,7 @@ FrontEnd::FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderO
 #if defined(__aarch64__)
   if (in16 && _decimate && (!_ridge || _track)) _half_demod = new HalfDemod(_h, _chan, _track);
 #endif
+  if (_interpolate) _seam = new Seam(fs_in);
   if (_interpolate) _dec->chip_filter(static_cast<float>(-shift_hz / 1e6));  // (10 MS/s: the 10 MHz channel)
   set_shift(shift_hz);
 }
@@ -928,6 +933,7 @@ FrontEnd::~FrontEnd() {
 #if defined(__aarch64__)
   delete _half_demod;
 #endif
+  delete _seam;
   delete _track;
   delete _ridge;
   delete _chan;
@@ -953,6 +959,7 @@ DecoderStats FrontEnd::stats() const {
 void FrontEnd::decode(const std::vector<float> &d, double t_end, const uint8_t *noisy) {
   // (the filter demod() has in use now: this block's, or with the two halves on two threads that of a block
   // a moment after it, which matters to a few lines' colour when the filter changes)
+  if (_recut.exchange(false, std::memory_order_relaxed)) _dec->start_over();
   if (_chan) _dec->filtered_by(_chan->in_use());
   _dec->push_block(d.data(), d.size(), t_end, noisy);
   if (_chan) _chan->steer(_dec->sync(), static_cast<double>(d.size()) / _fs_out);

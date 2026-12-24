@@ -196,6 +196,7 @@ class Decoder;
 class ChannelFilter;
 class Ridge;
 class CarrierTrack;
+class Seam;
 
 // IQ (at fs_in) -> [halfband x2 when fs_in < 20e6] -> DC removal -> NCO -> [halfband /2 when fs_in >= 40e6] ->
 // [channel filter, while the sync is noisy] -> FM discriminator -> Decoder. The decoder runs at 20 MS/s either way: the
@@ -247,6 +248,8 @@ private:
   std::vector<float> _umr, _umi;   // ... the samples between, and the output
   std::vector<cf> _up;
   void bring_up(const cf *x, size_t n);
+  Seam *_seam = nullptr;           // where the 10 MS/s band is cut (seam.h); null: not brought up
+  std::atomic<bool> _recut{false};  // demod() -> decode(): the cut moved through the signal: acquire it again
   std::vector<float> _dbuf;
   std::atomic<PictureOpts> _picture;  // set_picture(): read by the decoder at each line
   // The carrier's offset from the stream centre (Hz), to bring to 0: the constructor's, for the front end's life (the

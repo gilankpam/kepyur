@@ -163,6 +163,22 @@ channel (`rules.h analog_centre`: 4.5 to 7.5 MHz, fpvDROID's off-centre tuning; 
 any transmitter's swing. At 20 MS/s it does not: the stream ends 10 MHz from its centre, and no step serves every
 transmitter (the one that clears a shallow sync puts the DC on a deep one's tip).
 
+**Where the band is cut at 10 MS/s** (`dsp/seam.h`). A PAL camera's swing on R4 was 6.8 MHz wide, 5764.8 to 5771.6 MHz,
+and neither grid point holds that: with the chip at 5770 the sync tip is 5.2 MHz under it. The chip lets it through, but
+sampled at 10 MS/s it comes in at +4.8 MHz, as white (`rec/pal-10`: 437 re-phases in 6 s, 81 % of lines, no colour). The
+band is a circle, so the front end cuts it where it is emptiest (a look every 52 ms, at most 2 MHz from +-5, moved only for
+half the power there), and the halfband of the x2 lies round the middle of what the stream then stands for. The mixer, the
+DC and the timing are as they were. After: no re-phases, 97.6 % of lines, in colour, as at 20 MS/s; the picture 4.0 levels
+off the 40 MS/s take's (83 before). `ab-still` cut down to 10 MS/s: 7.4 levels off (7.2 before), and with the chip a grid
+step lower 12 (24 before). `home-10`, `r3-g15-10` and `r4-g15-10` with noise added down to 3 dB: lines locked the same to
+0.3 %. When the cut moves through the signal (more
+than noise lies between the old cut and the new) the decoder acquires anew: acquisition's 60 ms may be over before the first
+look, and a lock taken from the folded tip, upside down, did not come right for seconds. How far it goes, by `rec/pal-40`
+cut down with the chip off the grid (the chip's slope past 5 MHz is estimated there): that camera's picture is whole with
+its far end up to 5.2 MHz out (R4, B5, L2, L7), and 5.6 out, on R1, R6, B1, B6 and L4, it holds still but its lamps are
+black specks and the colour comes and goes. At 20 MS/s all of it fits. The brightest points may show a speck of false
+colour on R4 too. The log says where the band runs. Test: `a_tip_past_the_edge_of_ten_msps`.
+
 **How wide the filter is.** By the sync depth the decoder has from clean lines, smoothed over 0.3 s, and by that
 alone once there is one (2026-12-17). Before, the wider of two: six times the deepest sync seen in the last minute,
 and far enough to reach the sync tip where the spectrum shows it. Flights with an R4 VTX whose sync is 1.12 MHz deep
