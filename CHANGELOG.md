@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Analog at 10 MS/s holds a transmitter that swings wide** (phone, Quest and web): with a PAL camera on R4 the picture
+  tore, jumped and lost its colour at 10 MS/s, though it was fine at 20. Its sync lay just past the edge of what the
+  adapter sends at that rate and came in at the wrong end, as white. It is now put back where it belongs. On the
+  recording: 437 jumps of the picture in 6 s before, none now, in colour. On R1, R6, B1, B6 and L4 such a camera holds
+  still, but bright lamps show as black specks and the colour comes and goes: use 20 MS/s there. Watched on a Quest 3S;
+  not yet tried on a phone.
+- **No more grey bands on analog at 10 MS/s** (phone, Quest and web): with that camera part of the rows, often the middle
+  third, lost their colour. The narrow band leaves little of the signal's colour reference, and the decoder took it for
+  too weak to go by. It now allows for the band. On a Quest 3S there is less grey, though some still shows; not yet
+  tried on a phone.
 - **No more black screens on analog when data is lost on the way from the adapter** (phone, Quest and web): a browser at
   40 MS/s loses short stretches of the signal, and after them the picture could go dark for up to a few seconds. The
   decoder is now told how much is missing and carries on where the signal is. In Chrome at 40 MS/s: 19 and 20 dark

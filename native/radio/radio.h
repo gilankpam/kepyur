@@ -344,6 +344,7 @@ private:
     Clock::time_point t_done;      // when the demod thread queued it
     std::vector<uint8_t> noisy = {};  // the carrier follower's marks of d (FrontEnd::decode; empty: none)
     double span = 0, lost = 0;     // MBlock's
+    unsigned cuts = 0;             // FrontEnd::cuts() as of d
   };
   // latency (see note_display): the block being decoded (decode thread), sums over this second's frames
   // (decode thread), the last second's means (under _m): usb_q, demod, decode_q, decode, field

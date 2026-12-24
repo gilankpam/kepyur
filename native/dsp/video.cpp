@@ -25,6 +25,7 @@
 #include "half.h"
 #include "half_demod.h"
 #include "ridge.h"
+#include "seam.h"
 #include "rings.h"
 #include "sync_levels.h"
 #include "sync_noise.h"
@@ -125,6 +126,14 @@ public:
     miss_run = stray_run = 0;
     last_stray = -1;
     vert.reset();
+  }
+
+  // What the stream was so far says nothing of what comes: the signal is acquired anew. Not when it has been locked for
+  // longer than the cut takes to follow a signal that comes on (a look or two of 59 ms): that lock was right.
+  // shortcut: not so when another transmitter takes over with no gap. After one 12 to 20 dB stronger, which the looks still
+  // remember (seam.h kKeep), the picture takes up to a second or so to settle; see to it if that is noticed in use.
+  void start_over() {
+    if (acquiring || static_cast<double>(lines) * T / fs < 0.2) restart_acquisition();
   }
 
   // A block of discriminator output, MHz.
@@ -464,7 +473,7 @@ private:
 
   // The lock is lost: the signal is acquired again.
   void restart_acquisition() {
-    losses++;
+    if (!acquiring) losses++;
     acquiring = true;
     acq_n = 0;
     flip.restart();
@@ -597,7 +606,9 @@ private:
     // (in colour: a line whose hsync was found, or one the hold has the start of, for a noisy signal's colour)
     const bool wanted = o.colour && (locked || (hold.holding() && burst.averaging()));
     LineColour c;
-    c.on = wanted && b && burst.line(*b, line_idx, levels.blank - levels.tip, c.v_switched);
+    // (the burst rides at blanking: the size it is judged by is what the 10 MHz channel leaves of it there)
+    const float depth = (levels.blank - levels.tip) * filter_colour.left_by_chip(levels.sign * levels.blank);
+    c.on = wanted && b && burst.line(*b, line_idx, depth, c.v_switched);
     c.phase = burst.phase();
     c.size = burst.size();
     if (c.on) c.calm = burst.calm();
@@ -920,6 +931,7 @@ FrontEnd::FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderO
 #if defined(__aarch64__)
   if (in16 && _decimate && (!_ridge || _track)) _half_demod = new HalfDemod(_h, _chan, _track);
 #endif
+  if (_interpolate) _seam = new Seam(fs_in, shift_hz);
   if (_interpolate) _dec->chip_filter(static_cast<float>(-shift_hz / 1e6));  // (10 MS/s: the 10 MHz channel)
   set_shift(shift_hz);
 }
@@ -928,6 +940,7 @@ FrontEnd::~FrontEnd() {
 #if defined(__aarch64__)
   delete _half_demod;
 #endif
+  delete _seam;
   delete _track;
   delete _ridge;
   delete _chan;
@@ -962,8 +975,13 @@ void FrontEnd::decode(const std::vector<float> &d, double t_end, const uint8_t *
 
 void FrontEnd::lost(double seconds) { _dec->lost(seconds); }
 
+void FrontEnd::cut_at(unsigned cuts) {
+  if (cuts != _cuts_seen) _cuts_seen = cuts, _dec->start_over();
+}
+
 void FrontEnd::feed(const cf *xs, size_t n) {
   demod(xs, n, _dbuf, &_noisy);
+  cut_at(_cuts);
   decode(_dbuf, 0, _noisy.empty() ? nullptr : _noisy.data());
 }
 

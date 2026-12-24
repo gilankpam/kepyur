@@ -163,6 +163,38 @@ channel (`rules.h analog_centre`: 4.5 to 7.5 MHz, fpvDROID's off-centre tuning; 
 any transmitter's swing. At 20 MS/s it does not: the stream ends 10 MHz from its centre, and no step serves every
 transmitter (the one that clears a shallow sync puts the DC on a deep one's tip).
 
+**Where the band is cut at 10 MS/s** (`dsp/seam.h`). A PAL camera's swing on R4 was 6.8 MHz wide, 5764.8 to 5771.6 MHz,
+and neither grid point holds that: with the chip at 5770 the sync tip is 5.2 MHz under it. The chip lets it through, but
+sampled at 10 MS/s it comes in at +4.8 MHz, as white (`rec/pal-10`: 437 re-phases in 6 s, 81 % of lines, no colour). The
+band is a circle, so the front end cuts it where it is emptiest (a look every 59 ms, at most 2 MHz from +-5, moved only for
+half the power there), and the halfband of the x2 lies round the middle of what the stream then stands for. The mixer, the
+DC and the timing are as they were. After: no re-phases, 97.6 % of lines, in colour, as at 20 MS/s; the picture 4.0 levels
+off the 40 MS/s take's (83 before). `ab-still` cut down to 10 MS/s: 7.4 levels off (7.2 before), and with the chip a grid
+step lower 12 (24 before). `home-10`, `r3-g15-10` and `r4-g15-10` with noise added down to 3 dB: lines locked the same to
+0.3 %. When the cut moves through the signal (more
+than noise lies between the old cut and the new) the decoder acquires anew: acquisition's 60 ms may be over before the first
+look, and a lock taken from the folded tip, upside down, did not come right for seconds. The move goes with its block
+through the queue to the decoder's thread (`FrontEnd::cuts`, `cut_at`), and a lock older than 0.2 s is left alone.
+Three things keep the cut off the tip on a signal that fits: the looks do not keep step with the lines (at 3.2 lines
+apart they saw five places of a line, often without the sync), each goes on counting in the ones after it, and the band's
+middle goes no higher than 0.7 MHz over the carrier watched (a bright picture leaves no more room between white and the
+tip than there is between the tip and black). `rec/pal-40` cut down on channels where it fits, 48 runs: 554 re-phases
+before, 10 after. How far it goes, by `rec/pal-40`
+cut down with the chip off the grid (the chip's slope past 5 MHz is estimated there): that camera's picture is whole with
+its far end up to 5.2 MHz out (R4, B5, L2, L7), and 5.6 out, on R1, R6, B1, B6 and L4, it holds still but its lamps are
+black specks and the colour comes and goes. At 20 MS/s all of it fits. The brightest points may show a speck of false
+colour on R4 too. The log says where the band runs. Tests: `a_tip_past_the_edge_of_ten_msps`,
+`a_bright_picture_keeps_its_tip_at_ten_msps`.
+
+**The colour killer at 10 MS/s.** Blanking lies 4.2 MHz under the chip's centre there, and the 10 MHz channel leaves little
+of the burst that rides on it: 9 % of the sync depth on `rec/pal-10`, against 31 at 20 MS/s and 21 at 40. The killer wants
+8, so the colour went off for a stretch of rows (it takes 40 good lines to come back): on a Quest the middle third of the
+picture was grey now and then. The size wanted is now 8 % of what the channel leaves (`FilterColour::left_by_chip`, from the
+table the colour is drawn by); the burst must be as steady as before, which is what keeps noise grey. Pictures with more
+than an eighth of their rows grey, 6 s: both antennas 6.5 -> 0.3 %, the weaker one alone 85 -> 5 % (its colours come out
+too strong), the other 0.3 both ways. NTSC at 10 MS/s (`home-10`), and 20 and 40 MS/s: the same bytes. Test:
+`a_burst_cut_by_the_ten_msps_channel_keeps_the_colour`.
+
 **How wide the filter is.** By the sync depth the decoder has from clean lines, smoothed over 0.3 s, and by that
 alone once there is one (2026-12-17). Before, the wider of two: six times the deepest sync seen in the last minute,
 and far enough to reach the sync tip where the spectrum shows it. Flights with an R4 VTX whose sync is 1.12 MHz deep

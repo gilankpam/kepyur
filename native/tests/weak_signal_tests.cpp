@@ -6,6 +6,8 @@
 //   kp_weak_signal_tests              every case; exits 1 if any fails
 //   kp_weak_signal_tests NAME...      those cases alone (--list: their names), as ctest runs them: an entry a case
 #include <algorithm>
+#include <array>
+#include <deque>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -494,21 +496,35 @@ static std::vector<cf> on_a_carrier(const Signal &s, double cnr_db, double above
   return x;
 }
 
-// The stream through a whole front end (the discriminator too), the carrier `above` MHz over its middle
+// The stream through a whole front end (the discriminator too), the carrier `above` MHz over its middle. late: how many
+// blocks wait between its two halves (the radio has a thread for each, and a queue between them).
 static Watched watch(const std::vector<cf> &x, double above, const DecoderOpts &o = DecoderOpts{}, PictureOpts p = {},
-                     double fs = kFs) {
+                     double fs = kFs, size_t late = 0) {
   Watched w;
   FrontEnd fe(fs, above * 1e6, [&](const Frame &f) {
     if (!f.finished()) return;
     const size_t bytes = static_cast<size_t>(f.width) * f.height * 4;
     w.pics.push_back(Picture{std::vector<uint8_t>(f.data, f.data + bytes), f.times});
   }, o, p);
-  std::vector<float> d;
-  std::vector<uint8_t> noisy;
-  for (size_t at = 0; at < x.size(); at += 4096) {
-    const size_t n = std::min<size_t>(4096, x.size() - at);
-    fe.demod(x.data() + at, n, d, &noisy);
-    fe.decode(d, kT0 + static_cast<double>(at + n - 1) / fs, noisy.empty() ? nullptr : noisy.data());
+  struct Block {
+    std::vector<float> d;
+    std::vector<uint8_t> noisy;
+    double t;
+    unsigned cuts;
+  };
+  std::deque<Block> q;
+  for (size_t at = 0; at < x.size() || !q.empty(); at += 4096) {
+    if (at < x.size()) {
+      const size_t n = std::min<size_t>(4096, x.size() - at);
+      Block &b = q.emplace_back();
+      fe.demod(x.data() + at, n, b.d, &b.noisy);
+      b.t = kT0 + static_cast<double>(at + n - 1) / fs, b.cuts = fe.cuts();
+      if (q.size() <= late) continue;
+    }
+    const Block &b = q.front();
+    fe.cut_at(b.cuts);
+    fe.decode(b.d, b.t, b.noisy.empty() ? nullptr : b.noisy.data());
+    q.pop_front();
     w.widest = std::max(w.widest, fe.stats().filter_mhz);
   }
   w.st = fe.stats();
@@ -909,35 +925,39 @@ static void acquired_upside_down_then_upright() {
                  same_pictures(up.pics, w.pics, 8, 3) ? "yes" : "no");
 }
 
-// Every case, in the order they are run in (cases.h; ctest has an entry for each: native/CMakeLists.txt).
-// The adapter's 10 MHz channel at 10 MS/s (the analog rate setting's 10): the stream low-passed to +-4.4 MHz and every
-// other sample kept. The front end brings it up to 20 MS/s before its mixer: the decoder locks and reads the same
+// The adapter's 10 MHz channel at 10 MS/s (the analog rate setting's 10): the stream low-passed (-6 dB at edge_hz) and
+// every other sample kept.
+static std::vector<cf> ten_msps(const std::vector<cf> &x, double edge_hz) {
+  constexpr int kTaps = 63;  // (a Hann-windowed sinc)
+  std::vector<float> h(kTaps);
+  for (int i = 0; i < kTaps; i++) {
+    const double k = i - kTaps / 2, fc = edge_hz / kFs;
+    const double w = 0.5 - 0.5 * std::cos(2 * M_PI * (i + 0.5) / kTaps);
+    h[i] = static_cast<float>((k == 0 ? 2 * fc : std::sin(2 * M_PI * fc * k) / (M_PI * k)) * w);
+  }
+  std::vector<cf> x10(x.size() / 2);
+  for (size_t j = 0; j < x10.size(); j++) {
+    cf a{};
+    for (int i = 0; i < kTaps; i++) {
+      const long at = static_cast<long>(2 * j) - i;
+      if (at >= 0) a += h[i] * x[static_cast<size_t>(at)];
+    }
+    x10[j] = a;
+  }
+  return x10;
+}
+
+// The channel at 10 MS/s (flat to +-4.4 MHz). The front end brings it up to 20 MS/s before its mixer: the decoder locks and reads the same
 // levels as from the same signal at 20 MS/s, with the carrier off the chip's centre too, and draws as many pictures.
 // Where the whole swing (here -2..+4 MHz of the carrier) fits the channel, the pictures' brightness is 20 MS/s's
 // (within 3.5 levels a pixel on average; at 10 MS/s straight through: 4.6 clean, 19 with noise). The colour is not
 // compared: the narrow channel changes it (FilterColour::set_chip).
 static void ten_msps_decodes_as_twenty() {
   const Signal s = moving_stripes(0.8);
-  // (63 taps, Hann-windowed sinc, its -6 dB at 4.7 MHz)
-  constexpr int kTaps = 63;
-  std::vector<float> h(kTaps);
-  for (int i = 0; i < kTaps; i++) {
-    const double k = i - kTaps / 2, fc = 4.7e6 / kFs;
-    const double w = 0.5 - 0.5 * std::cos(2 * M_PI * (i + 0.5) / kTaps);
-    h[i] = static_cast<float>((k == 0 ? 2 * fc : std::sin(2 * M_PI * fc * k) / (M_PI * k)) * w);
-  }
   for (const double cnr : {99.0, 6.0}) {
     for (const double above : {0.0, 1.0, -1.5}) {
       const std::vector<cf> x = on_a_carrier(s, cnr, above);
-      std::vector<cf> x10(x.size() / 2);
-      for (size_t j = 0; j < x10.size(); j++) {
-        cf a{};
-        for (int i = 0; i < kTaps; i++) {
-          const long at = static_cast<long>(2 * j) - i;
-          if (at >= 0) a += h[i] * x[static_cast<size_t>(at)];
-        }
-        x10[j] = a;
-      }
+      const std::vector<cf> x10 = ten_msps(x, 4.7e6);
       const Watched w20 = watch(x, above), w10 = watch(x10, above, DecoderOpts{}, PictureOpts{}, 10e6);
       double diff = 0;  // the last 10 pictures' brightness, mean difference a pixel
       size_t nd = 0;
@@ -956,6 +976,106 @@ static void ten_msps_decodes_as_twenty() {
                      "pictures, %llu losses, brightness %.1f levels off; 20 MS/s tip %.2f blank %.2f, %zu pictures\n", cnr,
                      above, w10.st.lock_recent, w10.st.tip, w10.st.blank, w10.pics.size(),
                      (unsigned long long)w10.st.losses, diff, w20.st.tip, w20.st.blank, w20.pics.size());
+    }
+  }
+}
+
+// A swing that does not fit the channel at 10 MS/s (seam.h): the sync tip 5.2 MHz from the chip's centre comes in at the
+// other end of the band, as white, and is put back where it was. Below the band, and above it (upside down). A PAL camera
+// on R4 did this (rec/pal-10): the lines were lost all the time.
+// And whenever the transmitter comes on: acquisition may be through its stretch before the cut has moved. And with the
+// decoder behind by a few blocks, or a full queue of them: those are of before the move.
+static void a_tip_past_the_edge_of_ten_msps() {
+  const Signal s = moving_stripes(0.6);
+  for (const double side : {-1.0, 1.0}) {
+    std::vector<cf> x = on_a_carrier(s, 99, -3.2);
+    if (side > 0)
+      for (cf &v : x) v = std::conj(v);
+    const Watched w20 = watch(x, side * 3.2);
+    const std::vector<cf> x10 = ten_msps(x, 5.6e6);
+    for (const auto &[on_ms, late] : {std::pair{0, 0}, {7, 0}, {14, 0}, {21, 0}, {28, 0}, {35, 0}, {42, 0}, {49, 0}, {56, 0},
+                                      {0, 5}, {21, 5}, {42, 5}, {0, 128}, {21, 128}, {42, 128}}) {
+      std::vector<cf> y;
+      Noise rnd{0x9e3779b97f4a7c15ull};
+      for (int i = 0; i < on_ms * 10000; i++) {
+        const auto [a, b] = rnd.normal2(1e-3);
+        y.push_back(cf(static_cast<float>(a), static_cast<float>(b)));
+      }
+      y.insert(y.end(), x10.begin(), x10.end());
+      const Watched w10 = watch(y, side * 3.2, DecoderOpts{}, PictureOpts{}, 10e6, static_cast<size_t>(late));
+      const bool ok = w10.st.losses <= 1 && w10.st.rephases <= 1 && w10.st.lock_recent > 0.95f &&
+                      std::fabs(w10.st.tip - w20.st.tip) < 0.15f && std::fabs(w10.st.blank - w20.st.blank) < 0.15f &&
+                      w10.pics.size() + 8 >= w20.pics.size();
+      CHECK(ok);
+      if (shown(ok))
+        std::fprintf(stderr, "  tip at %+.1f MHz, on at %d ms, %d blocks late: 10 MS/s lock %.2f tip %.2f blank %.2f, %zu pictures, %llu "
+                     "losses, %llu re-phases; 20 MS/s tip %.2f blank %.2f, %zu pictures\n", side * 5.2, on_ms, late,
+                     w10.st.lock_recent, w10.st.tip, w10.st.blank, w10.pics.size(), (unsigned long long)w10.st.losses,
+                     (unsigned long long)w10.st.rephases, w20.st.tip, w20.st.blank, w20.pics.size());
+    }
+  }
+}
+
+// A bright PAL picture 8.2 MHz wide at 10 MS/s: the room between white and the tip is no wider than that between the tip and
+// black, and the cut still goes to the first. With the tip inside the band (4.2 MHz from the chip's centre) the lock is left
+// alone from beginning to end; past its edge (5.2) it comes as soon as the cut has moved. The carrier is where a scan puts
+// it, 4.6 MHz over the tip.
+static void a_bright_picture_keeps_its_tip_at_ten_msps() {
+  const auto bright = [](Signal &s, int64_t, double at) {
+    for (int k = 0; k < 10; k++) {
+      s.put(at + (11 + 5 * k) * kUs, at + (15 + 5 * k) * kUs, 3.5f + 0.1f * static_cast<float>(k));
+      s.put(at + (15 + 5 * k) * kUs, at + (16 + 5 * k) * kUs, 6.2f);
+    }
+  };
+  const Signal s = video(1.5, on_the_grid, bright, kPalTv);
+  for (const double tip : {-4.2, -5.2}) {
+    const std::vector<cf> x10 = ten_msps(on_a_carrier(s, 25, tip - kTip), 5.6e6);
+    for (const int from : {0, 100, 200, 300, 400, 500}) {  // (samples: a line is 640)
+      const Watched w = watch({x10.begin() + from, x10.end()}, tip + 4.6, DecoderOpts{}, PictureOpts{}, 10e6);
+      const bool ok = w.st.losses == 0 && w.st.rephases == 0 && w.st.lock_recent > 0.95f && w.st.sign > 0 &&
+                      std::fabs(w.st.tip + 4.6f) < 0.15f && w.pics.size() >= (tip > -5 ? 71u : 67u);
+      CHECK(ok);
+      if (shown(ok))
+        std::fprintf(stderr, "  tip at %.1f MHz, from sample %d: lock %.2f tip %.2f, %zu pictures, %llu losses, %llu "
+                     "re-phases\n", tip, from, w.st.lock_recent, w.st.tip, w.pics.size(), (unsigned long long)w.st.losses,
+                     (unsigned long long)w.st.rephases);
+    }
+  }
+}
+
+// The 10 MHz channel takes most of a PAL burst where blanking lies near its edge (rec/pal-10: 9 % of the sync depth is
+// left, of 31 at 20 MS/s), and the colour killer goes by what it leaves (FilterColour::left_by_chip): every row is in colour,
+// from a camera whose burst is weaker as well (as long as the noise leaves it steady: 12 dB is too little for that one).
+// Without a burst there is none, from the noise either.
+static void a_burst_cut_by_the_ten_msps_channel_keeps_the_colour() {
+  for (const auto &[burst, cnrs] : {std::pair{1.0, std::array{99.0, 12.0, 8.0}}, {0.6, {99.0, 25.0, 18.0}}, {0.0, {99.0, 12.0, 5.0}}}) {
+    const double burst_mhz = burst;
+    const Signal s = video(0.8, on_the_grid, [burst_mhz](Signal &g, int64_t line, double at) {
+      const double swing = line % 2 ? M_PI / 4 : -M_PI / 4;
+      wave(g, at, 5.6, 7.8, 283.75, burst_mhz, M_PI + swing);
+      if (burst_mhz > 0) wave(g, at, 10.5, 62.0, 283.75, 0.6, M_PI / 2);
+    }, kPalTv);
+    for (const double cnr : cnrs) {
+      const Watched w = watch(ten_msps(on_a_carrier(s, cnr, -5.2 - kTip), 5.6e6), -5.2 + 4.6, DecoderOpts{}, PictureOpts{}, 10e6);
+      size_t rows = 0, in_colour = 0;  // of the last 10 pictures' middle
+      for (size_t k = 1; k <= 10 && k <= w.pics.size(); k++) {
+        const std::vector<uint8_t> &px = w.pics[w.pics.size() - k].px;
+        const size_t width = 720, h = px.size() / 4 / width;
+        for (size_t y = h / 8; y < 7 * h / 8; y++, rows++) {
+          bool any = false;
+          for (size_t x = width / 4; x < 3 * width / 4 && !any; x++) {
+            const uint8_t *c = &px[4 * (y * width + x)];
+            any = std::abs(c[0] - c[1]) > 3 || std::abs(c[2] - c[1]) > 3;
+          }
+          in_colour += any;
+        }
+      }
+      const double share = static_cast<double>(in_colour) / static_cast<double>(std::max<size_t>(rows, 1));
+      const bool ok = rows > 0 && w.st.losses == 0 && (burst > 0 ? share > 0.99 : share == 0);
+      CHECK(ok);
+      if (shown(ok))
+        std::fprintf(stderr, "  burst %.1f MHz, carrier %.0f dB over the noise: %.1f %% of the rows in colour, lock %.2f, sync snr "
+                     "%.0f, %llu losses\n", burst, cnr, 100 * share, w.st.lock_recent, w.st.sync_snr, (unsigned long long)w.st.losses);
     }
   }
 }
@@ -1014,6 +1134,7 @@ static void the_ridge_reads_what_the_discriminator_cannot() {
   }
 }
 
+// Every case, in the order they are run in (cases.h; ctest has an entry for each: native/CMakeLists.txt).
 static const TestCase kCases[] = {
     KP_CASE(the_fold_finds_the_hsync),
     KP_CASE(noisy_by_how_much_of_the_time),
@@ -1039,6 +1160,9 @@ static const TestCase kCases[] = {
     KP_CASE(a_signal_upside_down_is_the_same_picture),
     KP_CASE(acquired_upside_down_then_upright),
     KP_CASE(ten_msps_decodes_as_twenty),
+    KP_CASE(a_tip_past_the_edge_of_ten_msps),
+    KP_CASE(a_bright_picture_keeps_its_tip_at_ten_msps),
+    KP_CASE(a_burst_cut_by_the_ten_msps_channel_keeps_the_colour),
     KP_CASE(the_ridge_reads_what_the_discriminator_cannot),
 };
 

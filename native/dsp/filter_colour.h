@@ -74,6 +74,8 @@ public:
     const float x = std::fabs(mhz - _filter.centre) * kPerMhz;
     return _gain[x < kN - 1 ? static_cast<int>(x) : kN - 1];  // (the same either side of the middle: H is)
   }
+  // How much of a colour on a carrier at `mhz` the adapter's 10 MHz channel leaves, at most 1 (1 without that channel).
+  float left_by_chip(float mhz) const { return _chip ? std::fmin(1.f, 1 / gain(mhz)) : 1; }
 
 private:
   static constexpr int kN = 256;
