@@ -48,7 +48,7 @@ fun stripCentre(pos: Pos, deg: Int, pill: Boolean): Float {
 }
 
 /** What the strip's opacity button says. */
-fun roomLabel(pct: Int): String = if (pct > 0) "Room opacity $pct % · may drop frames" else "Room opacity: off"
+fun roomLabel(pct: Int): String = if (pct > 0) "Room opacity $pct % · lowers performance" else "Room opacity: off"
 
 /** [bars]: antennas in the readout. [plate]: a dark ground under the texts. */
 fun hudLayout(pos: Pos, deg: Int, bars: Int, plate: Boolean): HudLayout {

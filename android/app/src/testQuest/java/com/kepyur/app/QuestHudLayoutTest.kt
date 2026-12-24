@@ -20,7 +20,7 @@ class QuestHudLayoutTest {
     }
 
     @Test fun room_label() {
-        assertEquals("Room opacity 40 % · may drop frames", roomLabel(40)); assertEquals("Room opacity: off", roomLabel(0))
+        assertEquals("Room opacity 40 % · lowers performance", roomLabel(40)); assertEquals("Room opacity: off", roomLabel(0))
     }
 
     private fun over(a: Box, b: Box) = a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b
