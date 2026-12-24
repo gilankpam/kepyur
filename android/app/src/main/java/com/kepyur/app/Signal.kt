@@ -29,11 +29,13 @@ class SignalTracker {
     private var maxFps = 0.0
     private var lastDropped = 0L
 
-    fun tuned(nowMs: Long) {
-        tunedAt = nowMs; lockedSinceTune = false; wasLocked = false; backUntil = Long.MIN_VALUE
+    /** [resumed]: the channel watched before the adapter was unplugged: its last picture stays, not static. */
+    fun tuned(nowMs: Long, resumed: Boolean = false) {
+        tunedAt = nowMs; if (!resumed) lockedSinceTune = false; wasLocked = false; backUntil = Long.MIN_VALUE
     }
 
-    fun update(s: RadioStatus, nowMs: Long, unplugged: Boolean): VideoState {
+    /** [unplugged]: [s] is the last status before that, and [state] how far the adapter is on its way back. */
+    fun update(s: RadioStatus, nowMs: Long, unplugged: Boolean, state: AppState = AppState.NO_ADAPTER): VideoState {
         val w = s.watch
         val locked = !unplugged && w?.locked == true
         if (locked && !wasLocked) {  // a new lock: fresh baselines
@@ -81,7 +83,11 @@ class SignalTracker {
 
         val ch = w?.let { channelLabel(it.name, it.mhz) } ?: ""
         val pill = when {
-            unplugged -> Pill("Adapter unplugged", "plug it back in", Tone.CRITICAL)
+            unplugged -> when (state) {
+                AppState.NO_ADAPTER -> Pill("Adapter unplugged", "plug it back in", Tone.CRITICAL)
+                AppState.PERMISSION -> Pill("Allow the adapter", "tap Allow when Android asks", Tone.ACCENT)
+                else -> Pill("Starting the radio…", "picture returns by itself", Tone.ACCENT)
+            }
             s.mode == "scan" -> Pill("Scanning…", "step ${s.scanStep} of ${s.scanSteps}", Tone.TEXT)
             usbBad -> Pill("USB link unstable", "", Tone.CRITICAL)
             tuning -> Pill("Tuning", ch, Tone.TEXT)
@@ -101,9 +107,13 @@ class SignalTracker {
 enum class AppState { NO_ADAPTER, PERMISSION, SWITCHING, OPENING, RUNNING, USB2, ERROR }
 enum class Sheet { STATUS_CARD, PANEL, NONE }   // PANEL: the channel panel held open as the start screen
 
-// Unplugged mid-flight keeps the video view (last frame, red edges, pill) instead of the start-up card.
+// Unplugged mid-flight, and until the radio is up again after the replug, the video view stays (last frame, red glow,
+// pill) instead of the start-up cards; not where the user has to act (an error, USB 2).
+fun keepsVideo(state: AppState, flying: Boolean): Boolean = flying &&
+    (state == AppState.NO_ADAPTER || state == AppState.PERMISSION || state == AppState.SWITCHING || state == AppState.OPENING)
+
 fun sheetFor(state: AppState, mode: String, flying: Boolean): Sheet = when {
-    state == AppState.NO_ADAPTER && flying -> Sheet.NONE
+    keepsVideo(state, flying) -> Sheet.NONE
     state != AppState.RUNNING -> Sheet.STATUS_CARD
     mode == "idle" -> Sheet.PANEL
     else -> Sheet.NONE

@@ -11,6 +11,9 @@
 - **Brightness, contrast, saturation and 16:9 on the phone**: tap the video, then Picture, and sliders open over it. Drag
   one sideways: only that one shows while you do, and the video changes with it. Tap beside them to close them. All of
   it is kept for the next start. Not yet tried on a phone.
+- **A replug keeps the video on screen** (phone and Quest): plug the adapter back in and the last picture and the HUD
+  stay, with "Starting the radio…" over them, until the video is back. It was full-screen messages and then static. An
+  error still gets its own screen.
 - **A new HUD on the Quest**: antenna bars around the picture with the dB at their end and a mark where a signal
   is weak, with the channel, fps, latency and the headset's battery, and the Stats to its left or right.
   The warning is a soft glow around the picture (yellow: a poor picture; red, pulsing: signal lost; blue: it is back)

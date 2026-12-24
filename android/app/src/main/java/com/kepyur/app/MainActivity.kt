@@ -43,7 +43,8 @@ import kotlin.math.abs
  * looping scan; a pick watches, leaving without one goes back to the channel watched before (none: idle, the panel
  * held open as the start screen). A tap on the picture shows or hides Channels / Stats / Settings / Picture (its
  * sliders over the video); a drag on the HUD moves it; a swipe in from the right edge opens the scan screen.
- * Unplugging while watching keeps the video view (last frame, red glow, "Adapter unplugged"); a replug returns to the last channel.
+ * Unplugging while watching keeps the video view (last frame, red glow, "Adapter unplugged") until the radio is up
+ * again after a replug, which returns to the last channel.
  *
  * Test mode (for the first hardware check):  adb shell am start -n com.kepyur.app/.MainActivity --es mode usbtest
  */
@@ -91,8 +92,8 @@ open class MainActivity : Activity() {
     internal var panelShown = false
     private var started = false
     private var flying = false   // watching, until the user leaves the video or the activity stops
-    private var lastJson = "{}"  // the last status, replayed while unplugged (the radio is closed)
-    private val unplugged get() = flying && state == AppState.NO_ADAPTER
+    private var lastJson = "{}"  // the last status, replayed while the picture is frozen (the radio is closed)
+    private val frozen get() = keepsVideo(state, flying)   // unplugged, or plugged in again and starting
     internal val channels by lazy { parseChannels(Native.channels()) }
     private val decel = DecelerateInterpolator()
     private val accel = AccelerateInterpolator()
@@ -205,6 +206,7 @@ open class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         started = true
+        if (state != AppState.RUNNING && !carded) setState(state)   // the frozen picture went with the screen: the card
     }
 
     override fun onStop() {
@@ -275,11 +277,12 @@ open class MainActivity : Activity() {
                     err.isNotEmpty() -> fail("The radio did not start", "Unplug the adapter, plug it back in and try again.", err)
                     !Native.superspeed() -> setState(AppState.USB2)
                     else -> {
+                        val back = frozen
                         setState(AppState.RUNNING)
                         startWork()
                         // the radio is up (an app start, a replug): back to the last channel; the scan screen
                         // is for when nothing was ever watched
-                        if (mode != "usbtest") prefs.last?.let { pick(it) } ?: openScan()
+                        if (mode != "usbtest") prefs.last?.let { pick(it, resumed = back) } ?: openScan()
                     }
                 }
             }
@@ -363,7 +366,9 @@ open class MainActivity : Activity() {
     }
 
     // every tune restarts the tracker's "tuning" and "back" timers
-    private fun watch(hz: Double) { endTest(); tracker.tuned(SystemClock.elapsedRealtime()); Native.watch(hz) }
+    private fun watch(hz: Double, resumed: Boolean = false) {
+        endTest(); tracker.tuned(SystemClock.elapsedRealtime(), resumed); Native.watch(hz)
+    }
 
     // a USB test cut short (unplug, a scan or watch): not rerun on the next open, the start panel back
     private fun endTest() {
@@ -373,10 +378,10 @@ open class MainActivity : Activity() {
     }
 
     // a row or Last used: the user's own choice
-    internal fun pick(t: Tuned) {
+    internal fun pick(t: Tuned, resumed: Boolean = false) {
         if (state != AppState.RUNNING) return
         scanSession = false; resumeHz = null   // a pick ends the scan session: nothing to go back to
-        watch(t.hz)
+        watch(t.hz, resumed && t == watched)   // (the frozen picture is that channel's)
         watchingHz = t.hz
         prefs.remember(t)
         showPanel(false)
@@ -428,7 +433,7 @@ open class MainActivity : Activity() {
     private val poll = object : Runnable {
         override fun run() {
             if (state == AppState.RUNNING) render(Native.status())
-            else if (unplugged) render(lastJson)
+            else if (frozen) render(lastJson)
             ui.postDelayed(this, 250)
         }
     }
@@ -452,7 +457,7 @@ open class MainActivity : Activity() {
         // and a scan's (or Stop's) pick is remembered like the user's own
         if (key != lastWatchKey && watching != null) { tracker.tuned(SystemClock.elapsedRealtime()); prefs.remember(watching) }
         lastWatchKey = key
-        val v = tracker.update(rs, SystemClock.elapsedRealtime(), unplugged)
+        val v = tracker.update(rs, SystemClock.elapsedRealtime(), frozen, state)
         showHud(v, rs)
         staticView.running = v.showStatic
         // the usb test runs idle: the panel stays out of its way
@@ -532,7 +537,7 @@ open class MainActivity : Activity() {
         dropDrag()
         if (s != AppState.RUNNING) { closeTune(); closeSettings() }
         if (s != AppState.RUNNING) { controls.hide(); sliders.hide(); if (panelShown) showPanel(false) }   // no stale panel after a replug
-        if (s == AppState.RUNNING || unplugged) { card.hide(); cardUp(false) } else {   // unplugged mid-flight: the video view's own warning, no card
+        if (s == AppState.RUNNING || frozen) { card.hide(); cardUp(false) } else {   // frozen: the video view's own pill, no card
             card.visibility = View.VISIBLE
             staticView.running = false; cardUp(true)
         }
@@ -542,7 +547,7 @@ open class MainActivity : Activity() {
                 "Connect the TP-Link Archer T4U v3 to your phone's USB-C port with a USB 3 OTG cable.", "Waiting for the adapter…", emptyList()))
             AppState.PERMISSION -> showCard(CardSpec(R.drawable.ic_permission, Tone.TEXT, false, "Allow Kepyur to use the adapter",
                 "Android will ask for permission. Tap Allow, and tick \u201cAlways open Kepyur\u201d to skip this next time.", null,
-                listOf({ c: Context -> primaryButton(c, "Ask again") { connect() } })))
+                if (frozen) emptyList() else listOf({ c: Context -> primaryButton(c, "Ask again") { connect() } })))
             AppState.SWITCHING -> showCard(CardSpec(R.drawable.ic_usb, Tone.ACCENT, true, "Switching the adapter to USB 3…",
                 "The adapter disconnects and reconnects once. Leave it plugged in.", null, emptyList()))
             AppState.OPENING -> showCard(CardSpec(R.drawable.ic_pulse, Tone.ACCENT, true, "Starting the radio…",
@@ -554,6 +559,7 @@ open class MainActivity : Activity() {
                 listOf(again, { c: Context -> secondaryButton(c, "Copy details") { copyDetails(c) } })))
             AppState.RUNNING -> {}
         }
+        if (frozen) { card.hide(); render(lastJson) }   // (its ring would turn unseen); the pill at once
     }
 
     /** The status card; its buttons are made for the context they show in. */

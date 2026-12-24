@@ -216,7 +216,41 @@ class SignalTest {
     @Test fun unplugged_while_flying_keeps_video_view() {
         assertEquals(Sheet.NONE, sheetFor(AppState.NO_ADAPTER, "watch", true))
         assertEquals(Sheet.STATUS_CARD, sheetFor(AppState.NO_ADAPTER, "idle", false))
-        assertEquals(Sheet.STATUS_CARD, sheetFor(AppState.SWITCHING, "watch", true))
+    }
+
+    @Test fun a_replug_while_flying_keeps_video_view() {
+        for (st in listOf(AppState.PERMISSION, AppState.SWITCHING, AppState.OPENING)) {
+            assertEquals("$st", Sheet.NONE, sheetFor(st, "watch", true))
+            assertEquals("$st", Sheet.STATUS_CARD, sheetFor(st, "idle", false))
+        }
+        for (st in listOf(AppState.ERROR, AppState.USB2)) assertEquals("$st", Sheet.STATUS_CARD, sheetFor(st, "watch", true))   // the user has to act
+    }
+
+    @Test fun a_replug_says_the_radio_is_starting() {
+        val t = SignalTracker()
+        t.tuned(0); t.update(st(), 500, false)
+        for (s in listOf(AppState.SWITCHING, AppState.OPENING)) {
+            val v = t.update(st(), 1000, true, s)
+            assertEquals(Pill("Starting the radio…", "picture returns by itself", Tone.ACCENT), v.pill)
+            assertEquals(Tone.CRITICAL, v.edge); assertFalse(v.showStatic)   // still an old picture
+        }
+        assertEquals("Allow the adapter", t.update(st(), 1500, true, AppState.PERMISSION).pill?.title)
+    }
+
+    @Test fun the_same_channel_after_a_replug_keeps_its_last_picture() {
+        val t = SignalTracker()
+        t.tuned(0); t.update(st(), 500, false); t.update(st(), 1000, true, AppState.OPENING)
+        t.tuned(5000, resumed = true)
+        val v = t.update(st(locked = false), 5100, false)
+        assertFalse(v.showStatic); assertEquals("Tuning", v.pill?.title)
+        assertEquals("Signal lost", t.update(st(locked = false), 7500, false).pill?.title)
+        assertEquals(Tone.ACCENT, t.update(st(), 8000, false).edge)   // it is back
+    }
+
+    @Test fun a_replug_before_any_picture_is_static_still() {
+        val t = SignalTracker()
+        t.tuned(0); t.update(st(locked = false), 500, false); t.tuned(5000, resumed = true)
+        assertTrue(t.update(st(locked = false), 5100, false).showStatic)
     }
 
     // a scan session holds the panel only when leaving would have nothing to go back to
