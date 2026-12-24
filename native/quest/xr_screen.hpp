@@ -12,6 +12,7 @@
 #include <memory>
 
 #include "quest/placement.hpp"
+#include "quest/strip_hands.hpp"
 
 namespace quest {
 
@@ -33,6 +34,12 @@ class XrScreen {
     void set_spots(Spots s);
     // Where it has been left since: true once for each time. frame()'s thread.
     bool take_spots(Spots& out);
+    // How high the strip is: its middle, in the overlay sheet's units. Any thread.
+    void set_strip_y(float y);
+    // The strip, for the overlay to draw: whether it shows, and what is pointed at. frame()'s thread, as the next.
+    StripOut strip() const;
+    // The room's opacity a hand has set, %, once each (0: off); -1: none.
+    int take_opacity();
     // The camera's rate (pictures a second, 0: not known): the headset's refresh follows it.
     void follow_video(int fps);
     // From a picture posted to its layer until the panel lights it (ms, from one headset's measurement; 0 before

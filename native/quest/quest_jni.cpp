@@ -1,6 +1,6 @@
 // The Quest's scene for com.kepyur.app.QuestXr: one thread makes the XrScreen and runs its frames;
 // it tells QuestActivity when the layers' surfaces are there (onXrSurfaces), when the menu is asked
-// for (onXrMenu) and when the session is over (onXrEnded).
+// for (onXrMenu), what the hands did to the strip (onXrStrip, onXrSpots, onXrOpacity) and when the session is over (onXrEnded).
 #include <android/log.h>
 #include <jni.h>
 
@@ -24,6 +24,7 @@ quest::XrScreen* g_screen = nullptr;       // while the XR thread runs it
 bool g_view_pt = false;
 float g_view_opacity = 1;
 int g_fps = 0;
+float g_strip_y = 776;
 quest::Spots g_spots;                      // where the screen was left, for the next start
 
 template <class... A> void call(JNIEnv* env, const char* name, const char* sig, A... a) {
@@ -52,16 +53,23 @@ void run() {
                 std::lock_guard<std::mutex> l(g_m);
                 screen.set_view(g_view_pt, g_view_opacity);
                 screen.set_spots(g_spots);
+                screen.set_strip_y(g_strip_y);
                 screen.follow_video(g_fps);
                 g_passthrough = screen.passthrough_available();
                 g_screen = &screen;
             }
             call(env, "onXrSurfaces", "(Landroid/view/Surface;Landroid/view/Surface;)V", screen.picture_surface(),
                  screen.overlay_surface());
+            quest::StripOut strip;   // as last told
             while (!g_stop && screen.frame()) {
                 kepyur_layer_screen(screen.screen_ms());
                 if (screen.take_menu()) call(env, "onXrMenu", "()V");
                 if (quest::Spots s; screen.take_spots(s)) call_spots(env, s);
+                if (const int pct = screen.take_opacity(); pct >= 0) call(env, "onXrOpacity", "(I)V", jint(pct));
+                if (const quest::StripOut s = screen.strip(); s.shown != strip.shown || s.zone != strip.zone) {
+                    strip = s;
+                    call(env, "onXrStrip", "(ZI)V", jboolean(s.shown), jint(s.zone));
+                }
             }
             std::lock_guard<std::mutex> l(g_m);
             g_screen = nullptr;
@@ -102,6 +110,12 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_QuestXr_setView(JNIEnv*, jclass, jboo
     g_view_pt = passthrough;
     g_view_opacity = opacity;
     if (g_screen) g_screen->set_view(passthrough, opacity);
+}
+
+JNIEXPORT void JNICALL Java_com_kepyur_app_QuestXr_setStripY(JNIEnv*, jclass, jfloat y) {
+    std::lock_guard<std::mutex> l(g_m);
+    g_strip_y = y;
+    if (g_screen) g_screen->set_strip_y(y);
 }
 
 JNIEXPORT void JNICALL Java_com_kepyur_app_QuestXr_followVideo(JNIEnv*, jclass, jint fps) {

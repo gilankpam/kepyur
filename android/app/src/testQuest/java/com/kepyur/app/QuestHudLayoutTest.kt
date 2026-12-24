@@ -4,6 +4,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class QuestHudLayoutTest {
+    @Test fun strip_is_close_and_clear_of_what_shows() {
+        val yn = listOf(false, true)
+        for (pos in Pos.values()) for (deg in listOf(30, 34, 40, 60)) for (plate in yn) for (pill in yn) for (stats in yn) {
+            val at = "$pos $deg plate $plate pill $pill stats $stats"
+            val l = hudLayout(pos, deg, 2, plate, pill)
+            val y = stripCentre(pos, deg, plate, pill, stats)
+            val strip = Box(588f, y - 20, 900f, y + 20)
+            assertFalse(at, over(strip, l.readout) || over(strip, l.picture))
+            assertFalse(at, pill && over(strip, pillBox(l)) || stats && over(strip, l.stats))
+            assertTrue(at, strip.t > 0 && strip.b < SHEET_H)
+            assertEquals(at, pos == Pos.BOTTOM, y < l.picture.t)
+            if (!pill && !stats) assertEquals(at, 14f, if (pos == Pos.BOTTOM) l.picture.t - strip.b else strip.t - l.picture.b, 0.01f)
+        }
+    }
+
+    @Test fun room_label() {
+        assertEquals("Room opacity 40 % · may drop frames", roomLabel(40)); assertEquals("Room opacity: off", roomLabel(0))
+    }
+
     private fun over(a: Box, b: Box) = a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b
     private fun pillBox(l: HudLayout) = Box(l.picture.l, l.pillTop, l.picture.r, l.pillTop + l.pillH)
 

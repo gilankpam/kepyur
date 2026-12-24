@@ -34,6 +34,21 @@ fun pictureBox(deg: Int): Box {
     return Box((SHEET_W - w) / 2, (SHEET_H - h) / 2, (SHEET_W + w) / 2, (SHEET_H + h) / 2)
 }
 
+/** The middle of the strip (QuestBar): close under the picture, or over it when the readout is under; beyond the status
+ *  pill and the Stats while they show on that side. */
+fun stripCentre(pos: Pos, deg: Int, plate: Boolean, pill: Boolean, stats: Boolean): Float {
+    val l = hudLayout(pos, deg, 0, plate, pill)
+    val over = pos == Pos.BOTTOM
+    fun out(t: Float, b: Float) = if (over) l.picture.t - t else b - l.picture.b   // how far from the picture it reaches
+    val taken = if (pos != Pos.TOP && pos != Pos.BOTTOM) 0f   // the pill is over the picture, the Stats beside it
+        else maxOf(if (pill) out(l.pillTop, l.pillTop + l.pillH) else 0f, if (stats) out(l.stats.t, l.stats.b) else 0f)
+    val y = if (taken > 0) taken + 26 else 34f
+    return if (over) l.picture.t - y else l.picture.b + y
+}
+
+/** What the strip's opacity button says. */
+fun roomLabel(pct: Int): String = if (pct > 0) "Room opacity $pct % · may drop frames" else "Room opacity: off"
+
 /** [bars]: antennas in the readout. [plate]: a dark ground under the texts. [pill]: it shows, so Stats on its side move out. */
 fun hudLayout(pos: Pos, deg: Int, bars: Int, plate: Boolean, pill: Boolean): HudLayout {
     val p = pictureBox(deg)

@@ -10,6 +10,8 @@ object QuestXr {
     @JvmStatic external fun stop()
     /** [opacity]: how strongly the passthrough room shows, 0-1 */
     @JvmStatic external fun setView(passthrough: Boolean, opacity: Float)
+    /** [y]: the strip's middle (stripCentre) */
+    @JvmStatic external fun setStripY(y: Float)
     /** The camera's rate (0: not known): the headset's refresh follows it. */
     @JvmStatic external fun followVideo(fps: Int)
     /** Known once the scene is made (onXrSurfaces). */
