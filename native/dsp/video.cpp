@@ -130,6 +130,8 @@ public:
 
   // What the stream was so far says nothing of what comes: the signal is acquired anew. Not when it has been locked for
   // longer than the cut takes to follow a signal that comes on (a look or two of 59 ms): that lock was right.
+  // shortcut: not so when another transmitter takes over with no gap. After one 12 to 20 dB stronger, which the looks still
+  // remember (seam.h kKeep), the picture takes up to a second or so to settle; see to it if that is noticed in use.
   void start_over() {
     if (acquiring || static_cast<double>(lines) * T / fs < 0.2) restart_acquisition();
   }

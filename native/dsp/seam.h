@@ -18,6 +18,8 @@ public:
   // shift_hz: the carrier watched, from the chip's centre. A bright picture leaves no more room between white and the sync
   // tip than there is between the tip and black, and a cut there would take the tip off: that one would put the band's
   // middle 1.4 MHz and more over the carrier, the right one puts it under.
+  // shortcut: this takes the sync to be at the low end. An upside-down signal past the edge, its carrier set 1 MHz or more
+  // too low, is not put right; go by the decoder's polarity if such a transmitter is ever seen.
   Seam(double fs, double shift_hz)
       : _step(fs / kN / 1e6), _highest(static_cast<int>(std::clamp(shift_hz / 1e6 + kOverMhz, 0.0, kMostMhz) / _step)) {}
 
