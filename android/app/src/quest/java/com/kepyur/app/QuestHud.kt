@@ -9,9 +9,11 @@ import android.text.TextUtils
 import android.view.View
 
 /** What the Quest's HUD shows. [plate]: a dark ground under the texts (the room is behind them). [readout]: the
- *  setting's. [sys] and [stages]: the Stats; both empty, none. */
+ *  setting's. [sys] and [stages]: the Stats; both empty, none. [hot]: a hand points at the readout; [held]: a hand
+ *  holds it, and [pos] is where it would drop it. */
 data class HudState(val v: VideoState, val pos: Pos, val deg: Int, val plate: Boolean, val readout: Boolean,
-                    val sys: List<Pair<String, String>>, val stages: List<Pair<String, String>>)
+                    val sys: List<Pair<String, String>>, val stages: List<Pair<String, String>>,
+                    val hot: Boolean = false, val held: Boolean = false)
 
 private const val PLATE = 0xD6040608.toInt()   // Void at 84 %, as the phone's pill
 
@@ -39,12 +41,19 @@ class QuestHud(ctx: Context) : View(ctx) {
         val beside = s.pos == Pos.LEFT || s.pos == Pos.RIGHT
         val l = hudLayout(s.pos, s.deg, s.v.antennas.size, s.plate)
         if (s.readout) {
-            piece(c, l.readout, l.pad) { if (beside) meters(c, it, s) else lines(c, it, s) }
+            if (!s.held) piece(c, l.readout, l.pad) { if (beside) meters(c, it, s) else lines(c, it, s) }
+            if (s.hot || s.held) outline(c, l.readout, if (s.held) K.ACCENT else 0xB0EEF3F6.toInt())
         }
         if (s.sys.isNotEmpty()) {
             piece(c, l.stats, l.pad) { stats(c, it, s) }
         }
         s.v.pill?.let { pill(c, l, it) }
+    }
+
+    private fun outline(c: Canvas, b: Box, color: Int) {
+        fill.style = Paint.Style.STROKE; fill.strokeWidth = 2f
+        box(c, b.l - 7, b.t - 7, b.r + 7, b.b + 7, color, 10f)
+        fill.style = Paint.Style.FILL
     }
 
     /** The canvas scaled into [b], with the plate if there is one: [draw] gets what is inside it. */

@@ -41,6 +41,10 @@ class QuestActivity : MainActivity() {
     private var carded = false
     private lateinit var bar: QuestBar
     private var lastHud: Pair<VideoState, RadioStatus>? = null
+    private var zone = 0   // what a hand points at or holds (strip_hands.hpp's Zone)
+    /** Where the HUD is, or would be dropped: all around the picture is placed for it. */
+    private val pos get() = sideHeld(zone) ?: posOf(prefs.readoutPos)
+    private val plate get() = prefs.passthrough && QuestXr.passthroughAvailable()
 
     // The views are made at the overlay display's density: 1 dp is one of the HUD's units (QuestHudLayout).
     override fun attachBaseContext(base: Context) {
@@ -96,8 +100,10 @@ class QuestActivity : MainActivity() {
     private fun strip() {
         val v = lastHud?.first?.takeUnless { carded }
         val room = QuestXr.passthroughAvailable()
-        val y = stripCentre(posOf(prefs.readoutPos), PICTURE_DEG, v?.pill != null)
-        QuestXr.setStripY(y)
+        val y = stripCentre(pos, PICTURE_DEG, v?.pill != null)
+        val hud = if (v == null || !prefs.readout || panelShown) Box(0f, 0f, 0f, 0f)
+            else hudLayout(posOf(prefs.readoutPos), PICTURE_DEG, v.antennas.size, plate).readout
+        QuestXr.setStrip(y, hud.l, hud.t, hud.r, hud.b)
         bar.set(y, prefs.screenSpots.follow, if (prefs.passthrough) prefs.passthroughPct else 0, room)
     }
 
@@ -112,8 +118,9 @@ class QuestActivity : MainActivity() {
         val (v, rs) = lastHud ?: return
         if (carded) return
         val stats = statsOn && !panelShown
-        hud.show(HudState(v, posOf(prefs.readoutPos), PICTURE_DEG, prefs.passthrough && QuestXr.passthroughAvailable(),
-            prefs.readout && !panelShown, if (stats) sysStats(rs) else emptyList(), if (stats) stageStats(rs) else emptyList()))
+        hud.show(HudState(v, pos, PICTURE_DEG, plate,
+            prefs.readout && !panelShown, if (stats) sysStats(rs) else emptyList(), if (stats) stageStats(rs) else emptyList(),
+            hot = zone == ZONE_HUD, held = sideHeld(zone) != null))
     }
 
     override fun cardUp(up: Boolean) {
@@ -225,7 +232,12 @@ class QuestActivity : MainActivity() {
     fun onXrSpots(follow: Boolean, spots: FloatArray) {
         main.post { prefs.screenSpots = ScreenSpots(follow, spots.toList()); strip() }
     }
-    fun onXrStrip(shown: Boolean, zone: Int) { main.post { bar.show(shown, zone) } }
+    fun onXrStrip(shown: Boolean, zone: Int) {
+        main.post { this.zone = zone; bar.show(shown, zone); strip(); drawHud() }
+    }
+    fun onXrHud(side: Int) {   // before the zone goes back (quest_jni.cpp): the HUD does not flash at its old side
+        main.post { prefs.readoutPos = Pos.values()[side].pref; settingChanged("readout_pos") }
+    }
     fun onXrOpacity(pct: Int) {   // under the least there is: no room at all
         main.post {
             val on = pct >= passthroughAt(0)

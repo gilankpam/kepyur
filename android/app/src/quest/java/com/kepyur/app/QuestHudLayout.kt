@@ -16,10 +16,14 @@ data class Box(val l: Float, val t: Float, val r: Float, val b: Float) {
     val h get() = b - t
 }
 
-/** Settings' Position: the side of the picture the readout is on. The Stats are to its left or right, opposite a readout there:
+/** The saved position (Prefs.readoutPos; a hand moves it): the side of the picture the readout is on. The Stats are to its left or right, opposite a readout there:
  *  over and under it is the strip's place. */
-enum class Pos { LEFT, RIGHT, TOP, BOTTOM }
+enum class Pos { LEFT, RIGHT, TOP, BOTTOM; val pref get() = name.lowercase() }
 fun posOf(pref: String): Pos = when (pref) { "right" -> Pos.RIGHT; "top" -> Pos.TOP; "bottom" -> Pos.BOTTOM; else -> Pos.LEFT }
+
+/** The side a hand holds the HUD over: strip_hands.hpp's Zone, from kHudLeft on. */
+fun sideHeld(zone: Int): Pos? = Pos.values().getOrNull(zone - 8)
+const val ZONE_HUD = 7   // a hand points at it
 
 /** The HUD against the user's canvas, whose sizes it is laid out and drawn in: at full size it was too big in the headset. */
 const val HUD_SCALE = 0.5f

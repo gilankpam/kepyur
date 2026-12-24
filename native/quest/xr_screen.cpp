@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <mutex>
 #include <cstdio>
 #include <cstring>
 #include <utility>
@@ -81,9 +82,11 @@ struct XrScreen::Impl {
     bool aim_ext = false;   // XR_FB_hand_tracking_aim: the ray a hand points with; without it no strip
     StripHands strip_hands;
     StripOut strip;
-    std::atomic<float> strip_y{776};
+    std::mutex strip_m;     // the two after it
+    float strip_y = 776;
+    HudBox hud_box;
     std::atomic<bool> menu_open{false};
-    int opacity = -1;       // set by a hand, not taken yet
+    int opacity = -1, hud = -1;   // set by a hand, not taken yet
     HandView hand_view;
     bool hand_view_ok = false;
     HandDraw drawn[2];      // left, right, in the room
@@ -365,10 +368,15 @@ void XrScreen::set_view(bool passthrough, float opacity) {
 
 void XrScreen::set_spots(Spots s) { d_->hang = Hang(s); }
 
-void XrScreen::set_strip_y(float y) { d_->strip_y = y; }
+void XrScreen::set_strip(float y, HudBox hud) {
+    std::lock_guard<std::mutex> l(d_->strip_m);
+    d_->strip_y = y;
+    d_->hud_box = hud;
+}
 void XrScreen::set_menu_open(bool open) { d_->menu_open = open; }
 StripOut XrScreen::strip() const { return d_->strip; }
 int XrScreen::take_opacity() { return std::exchange(d_->opacity, -1); }
+int XrScreen::take_hud() { return std::exchange(d_->hud, -1); }
 
 bool XrScreen::take_spots(Spots& out) {
     if (!d_->moved) return false;
@@ -458,7 +466,10 @@ void XrScreen::Impl::strip_frame(XrTime t, const Pose* head) {
         in[i].dir = pt::rotate(q4(aim.aimPose.orientation), {0, 0, -1});
     }
     const bool held = strip_hands.holding(), followed = hang.spots().follow;
-    strip = strip_hands.update(in, head, hang, {strip_y, passthrough_available, view_passthrough ? float(view_opacity) : 0.f}, t);
+    const bool hud_held = strip.zone >= kHudLeft;
+    StripIn now{0, passthrough_available, view_passthrough ? float(view_opacity) : 0.f};
+    { std::lock_guard<std::mutex> l(strip_m); now.y = strip_y; now.hud = hud_box; }
+    strip = strip_hands.update(in, head, hang, now, t);
     const float fade = std::min(float(t - strip_t) * 1e-9f / 0.12f, 1.f);   // 120 ms in and out
     strip_t = t;
     for (int i = 0; i < 2; ++i) {
@@ -470,12 +481,14 @@ void XrScreen::Impl::strip_frame(XrTime t, const Pose* head) {
         std::copy(std::begin(joints[i]), std::end(joints[i]), h.joints);
     }
     if (strip.opacity >= 0) opacity = strip.opacity;
+    if (strip.hud >= 0) hud = strip.hud;
     if (strip.moved) moved = true;
     const Spots s = hang.spots();
     if (s.follow != followed) LOG("strip: the picture %s", s.follow ? "follows the head" : "stays in the room");
     else if (strip.moved && !held) LOG("strip: recentred");
     if (strip_hands.holding() && !held) LOG("strip: grabbed");
-    if (held && !strip_hands.holding()) {
+    if (hud_held && !strip_hands.holding()) LOG("strip: the HUD let go, side %d", strip.hud);   // -1: given up
+    else if (held && !strip_hands.holding()) {
         const Spot& at = s.follow ? s.head : s.room;
         LOG("strip: let go, the picture %.0f° left, %.0f° up, %.2f m", double(at.yaw * 57.3f), double(at.pitch * 57.3f), double(at.dist));
     }

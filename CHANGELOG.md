@@ -7,6 +7,8 @@
   The warning is a soft glow around the picture (yellow: a poor picture; red, pulsing: signal lost; blue: it is back)
   in place of the stripes, and nothing of it covers the video. The phone looks as it did; its
   red pulse now redraws 25 times a second, as it was meant to, and no more.
+- **Move the HUD on the Quest**: point at it, pinch and drag it to another side of the picture. Its outline shows where it
+  will be, and the Stats and the strip make room. Settings → Link status → Position is gone there; the phone keeps it.
 - **Move the picture on the Quest**: point at the picture with a raised hand and a strip shows by it. Pinch its
   handle and drag to move the picture, push or pull to have it farther or nearer; one button keeps the picture in
   place in your room or has it follow your head, one brings it back in front, and one sets how strongly your room

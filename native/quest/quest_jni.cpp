@@ -25,6 +25,7 @@ bool g_view_pt = false;
 float g_view_opacity = 1;
 int g_fps = 0;
 float g_strip_y = 776;
+quest::HudBox g_hud;
 bool g_menu_open = false;
 quest::Spots g_spots;                      // where the screen was left, for the next start
 
@@ -54,7 +55,7 @@ void run() {
                 std::lock_guard<std::mutex> l(g_m);
                 screen.set_view(g_view_pt, g_view_opacity);
                 screen.set_spots(g_spots);
-                screen.set_strip_y(g_strip_y);
+                screen.set_strip(g_strip_y, g_hud);
                 screen.set_menu_open(g_menu_open);
                 screen.follow_video(g_fps);
                 g_passthrough = screen.passthrough_available();
@@ -68,6 +69,7 @@ void run() {
                 if (screen.take_menu()) call(env, "onXrMenu", "()V");
                 if (quest::Spots s; screen.take_spots(s)) call_spots(env, s);
                 if (const int pct = screen.take_opacity(); pct >= 0) call(env, "onXrOpacity", "(I)V", jint(pct));
+                if (const int side = screen.take_hud(); side >= 0) call(env, "onXrHud", "(I)V", jint(side));
                 if (const quest::StripOut s = screen.strip(); s.shown != strip.shown || s.zone != strip.zone) {
                     strip = s;
                     call(env, "onXrStrip", "(ZI)V", jboolean(s.shown), jint(s.zone));
@@ -114,10 +116,11 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_QuestXr_setView(JNIEnv*, jclass, jboo
     if (g_screen) g_screen->set_view(passthrough, opacity);
 }
 
-JNIEXPORT void JNICALL Java_com_kepyur_app_QuestXr_setStripY(JNIEnv*, jclass, jfloat y) {
+JNIEXPORT void JNICALL Java_com_kepyur_app_QuestXr_setStrip(JNIEnv*, jclass, jfloat y, jfloat l_, jfloat t, jfloat r, jfloat b) {
     std::lock_guard<std::mutex> l(g_m);
     g_strip_y = y;
-    if (g_screen) g_screen->set_strip_y(y);
+    g_hud = {l_, t, r, b};
+    if (g_screen) g_screen->set_strip(y, g_hud);
 }
 
 JNIEXPORT void JNICALL Java_com_kepyur_app_QuestXr_setMenuOpen(JNIEnv*, jclass, jboolean open) {

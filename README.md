@@ -62,8 +62,8 @@ Newer releases install over older ones. See what changed in the [changelog](CHAN
 On the Quest, open the channel list and settings by pinching with your left hand, palm toward you, or by
 pressing the left controller's ≡ button. To move the picture, raise a hand and point at it: a strip shows by
 the picture. Pinch its handle and drag; push or pull for the distance. Its buttons set how strongly your
-room shows, keep the picture in place or have it follow your head, and bring it back in front. The strip
-needs hand tracking.
+room shows, keep the picture in place or have it follow your head, and bring it back in front. Pinch
+the HUD itself to drag it to another side of the picture. The strip and this need hand tracking.
 
 ## Web version
 

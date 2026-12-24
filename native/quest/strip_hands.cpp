@@ -41,17 +41,27 @@ bool near_screen(Aim a, float strip_y) {
            a.y < std::max(540 + half_h + 60, strip_y + 90);
 }
 Zone zone_at(Aim a, const StripIn& in) {
-    if (!a.on || std::fabs(a.y - in.y) > 38) return kNowhere;   // it is 32 high; some to spare
+    if (!a.on) return kNowhere;
+    if (in.hud.r > in.hud.l && a.x > in.hud.l - 8 && a.x < in.hud.r + 8 && a.y > in.hud.t - 8 && a.y < in.hud.b + 8) return kHud;
+    if (std::fabs(a.y - in.y) > 38) return kNowhere;   // it is 32 high; some to spare
     if (a.x > 560 && a.x < 640) return in.room ? kOpacity : kNowhere;
     if (a.x >= 640 && a.x <= 800) return kHandle;
     if (a.x > 800 && a.x < 856) return kFollow;
     return a.x >= 856 && a.x < 912 ? kRecentre : kNowhere;
 }
+// The side of the picture a point is toward: it stays `was` in the picture's middle and about the corners.
+Zone side_at(float x, float y, Zone was) {
+    const float half_w = 879 * std::tan(kScreenDeg * 3.14159265f / 360);
+    const float u = (x - 720) / half_w, v = (y - 540) / (half_w * 3 / 4);
+    if (std::max(std::fabs(u), std::fabs(v)) < 0.35f) return was;
+    const bool beside = std::fabs(u) > std::fabs(v) * (was == kHudLeft || was == kHudRight ? 0.87f : 1.15f);
+    return beside ? (u < 0 ? kHudLeft : kHudRight) : (v < 0 ? kHudTop : kHudBottom);
+}
 
 }  // namespace
 
 void StripHands::drop() {
-    if (held_by_ >= 0 && !dimming_) left_ = true;
+    if (held_by_ >= 0 && took_ == kHandle) left_ = true;
     held_by_ = -1;
 }
 
@@ -62,6 +72,11 @@ StripOut StripHands::update(const HandIn hands[2], const Pose* known, Hang& hang
     t_ = t;
     StripOut out;
     int pointer = -1;   // the hand whose line ends on the screen
+    const auto point = [&](Aim a) {
+        const float k = dotted_ ? step(dt, 0.04f) : 1;
+        dot_x_ += k * (std::clamp(a.x, 0.f, 1440.f) - dot_x_);
+        dot_y_ += k * (std::clamp(a.y, 0.f, 1080.f) - dot_y_);
+    };
     for (int i = 1; i >= 0; --i) {   // the right hand has the first claim
         const HandIn& h = hands[i];
         Hand& s = hand_[i];
@@ -80,7 +95,7 @@ StripOut StripHands::update(const HandIn hands[2], const Pose* known, Hang& hang
         const bool points = h.ray && up.points;
         p = {up.up || held_by_ == i, h.ray && (points || held_by_ == i), false, h.from, plus(h.from, times(h.dir, 0.6f)), {}};
         const Pose sheet{hang.place().facing(), hang.place().pos()};
-        const Aim aim = points ? aim_at(sheet, sheet_w, here(h.from), with_head ? rotate(back(head.q), h.dir) : h.dir) : Aim{};
+        const Aim aim = points || (held_by_ == i && h.ray) ? aim_at(sheet, sheet_w, here(h.from), with_head ? rotate(back(head.q), h.dir) : h.dir) : Aim{};
         const Zone now = zone_at(aim, in);
         if (now != kNowhere) s.last = now, s.last_t = t;
         const Zone zone = t - s.last_t > kZoneKept ? now : s.last;   // the ray swings as the fingers close
@@ -90,24 +105,32 @@ StripOut StripHands::update(const HandIn hands[2], const Pose* known, Hang& hang
         s.pinched = length(minus(h.hand.thumb_tip, h.hand.index_tip)) < (s.pinched ? Pinch::kPinchOut : Pinch::kPinchIn);
         if (!s.pinched) {
             s.seen_open = true;
-            if (held_by_ == i) drop();
+            if (held_by_ == i) {
+                if (took_ == kHud) out.hud = side_ - kHudLeft;
+                drop();
+            }
         } else if (s.seen_open) {   // it closes now: judged once
             s.seen_open = false;
             if (held_by_ < 0) switch (zone) {
                 case kHandle:
                     held_by_ = i;
-                    dimming_ = false;
+                    took_ = zone;
                     palm_ = palm;   // the palm: the fingertips move when the pinch opens
                     if (!with_head) hang.put(placed_from(hang.place().pos(), head));
                     drag_.start(palm_, hang.place());
                     break;
                 case kOpacity:
                     held_by_ = i;
-                    dimming_ = true;
+                    took_ = zone;
                     palm_ = palm;
                     dim_yaw_ = sphere(minus(palm, eye.p)).yaw;
                     dim_from_ = in.opacity;
                     dim_at_ = int(std::lround(dim_from_ * 20)) * 5;
+                    break;
+                case kHud:
+                    held_by_ = i;
+                    took_ = zone;
+                    side_ = side_at((in.hud.l + in.hud.r) / 2, (in.hud.t + in.hud.b) / 2, kHudTop);
                     break;
                 case kFollow: hang.toggle(head); out.moved = true; break;
                 case kRecentre: hang.recentre(head); out.moved = true; break;
@@ -116,7 +139,10 @@ StripOut StripHands::update(const HandIn hands[2], const Pose* known, Hang& hang
         }
         if (held_by_ == i) {
             palm_ = plus(palm_, times(minus(palm, palm_), step(dt, 0.05f)));   // the joints' jitter
-            if (dimming_) {
+            if (took_ == kHud) {
+                if (in.hud.r <= in.hud.l) drop();   // it went: the status card is up
+                else if (aim.on) side_ = side_at(aim.x, aim.y, side_), point(aim);
+            } else if (took_ == kOpacity) {
                 const float to = dim_from_ + std::remainder(dim_yaw_ - sphere(minus(palm_, eye.p)).yaw, 6.2831853f) / kDimTurn;
                 const int pct = int(std::lround(std::clamp(to, 0.f, 1.f) * 20)) * 5;
                 if (pct != dim_at_) dim_at_ = out.opacity = pct;
@@ -125,19 +151,16 @@ StripOut StripHands::update(const HandIn hands[2], const Pose* known, Hang& hang
                 place.eye_yaw = head_yaw(eye.q);
                 hang.put(place);
             }
-        } else if (held_by_ < 0 && pointer < 0 && near_screen(aim, in.y)) {
+        } else if (held_by_ < 0 && pointer < 0 && (now == kHud || near_screen(aim, in.y))) {
             pointer = i;
             out.zone = now;
-            const float k = dotted_ ? step(dt, 0.04f) : 1;
-            dot_x_ += k * (aim.x - dot_x_);
-            dot_y_ += k * (aim.y - dot_y_);
+            point(aim);
         }
     }
     if (held_by_ >= 0) {   // the line holds on to what the pinch took
         pointer = held_by_;
-        out.zone = dimming_ ? kDimming : kDragging;
-        dot_x_ = dimming_ ? 608 : 720;
-        dot_y_ = in.y;
+        out.zone = took_ == kHud ? side_ : took_ == kOpacity ? kDimming : kDragging;
+        if (took_ != kHud) dot_x_ = took_ == kOpacity ? 608 : 720, dot_y_ = in.y;
     }
     dotted_ = pointer >= 0;
     if (dotted_) {

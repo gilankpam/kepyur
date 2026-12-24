@@ -227,6 +227,58 @@ static void no_room_no_button() {
     puts("ok no_room_no_button");
 }
 
+constexpr HudBox kTopHud{586, 249, 854, 312};
+
+static void hud_is_pointed_at() {
+    Rig r;
+    assert(r.step(r.at(700, 256, kOpen)).zone == kNowhere);
+    r.in.hud = kTopHud;
+    const StripOut o = r.step(r.at(700, 256, kOpen));
+    assert(o.zone == kHud && o.shown && r.hands.pointing(1).dot);
+    assert(r.step(r.at(500, 280, kOpen), {}, 200).zone == kNowhere);
+    puts("ok hud_is_pointed_at");
+}
+
+static void hud_goes_to_a_side() {
+    for (bool follow : {true, false}) {
+        Rig r({follow, {}, {}});
+        r.in.hud = kTopHud;
+        const V3 there = r.place();
+        r.step(r.at(700, 280, kOpen));
+        assert(r.step(r.at(700, 280, kShut)).zone == kHudTop && r.hands.holding());
+        assert(r.step(r.at(1100, 540, kShut)).zone == kHudRight);
+        assert(r.step(r.at(740, 560, kShut)).zone == kHudRight);     // the middle of the picture: no other side yet
+        assert(r.step(r.at(400, 540, kShut)).zone == kHudLeft);
+        assert(r.step(r.at(460, 740, kShut)).zone == kHudLeft);      // about the corner it does not flicker
+        assert(r.step(r.at(460, 750, kShut)).zone == kHudLeft);
+        const StripOut held = r.step(r.at(720, 800, kShut));
+        assert(held.zone == kHudBottom && held.hud == -1 && held.shown);
+        StripOut o = r.step(r.at(720, 800, kOpen));
+        assert(o.hud == 3 && !o.moved && o.opacity == -1 && !r.hands.holding());
+        assert(r.step(r.at(720, 540, kOpen)).hud == -1);   // once
+        assert(same(r.place(), there));
+    }
+    puts("ok hud_goes_to_a_side");
+}
+
+static void hud_drag_given_up() {
+    for (int how = 0; how < 3; ++how) {   // the hand is lost, the HUD goes (the status card), the room moves
+        Rig r;
+        r.in.hud = kTopHud;
+        r.step(r.at(700, 280, kOpen));
+        r.step(r.at(700, 280, kShut));
+        r.step(r.at(1100, 540, kShut));
+        assert(r.hands.holding());
+        StripOut o;
+        if (how == 0) o = r.step({});
+        else if (how == 1) { r.in.hud = {}; o = r.step(r.at(1100, 540, kShut)); }
+        else { r.hands.drop(); o = r.step(r.at(1100, 540, kShut)); }
+        assert(!r.hands.holding() && o.hud == -1 && !o.moved && o.zone < kHudLeft);
+        assert(r.step(r.at(1100, 540, kOpen)).hud == -1);
+    }
+    puts("ok hud_drag_given_up");
+}
+
 static void line() {
     for (bool follow : {true, false}) {
         Rig r({follow, {.2f, 0, 5}, {.2f, .1f, 5}});
@@ -264,5 +316,8 @@ int main() {
     toggles_and_recentres();
     opacity();
     no_room_no_button();
+    hud_is_pointed_at();
+    hud_goes_to_a_side();
+    hud_drag_given_up();
     line();
 }

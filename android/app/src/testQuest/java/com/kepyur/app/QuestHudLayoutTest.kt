@@ -47,6 +47,11 @@ class QuestHudLayoutTest {
             if (pos == Pos.RIGHT) assertTrue("$pos", l.stats.r < l.picture.l) else assertTrue("$pos", l.stats.l > l.picture.r)
         }
     }
+    @Test fun hud_is_held_over_a_side() {   // strip_hands.hpp's Zone
+        assertEquals(Pos.values().toList(), (8..11).map(::sideHeld))
+        assertEquals("left right top bottom", Pos.values().joinToString(" ") { it.pref })
+        for (z in listOf(0, 1, 7, 12)) assertNull("$z", sideHeld(z))
+    }
     @Test fun left_readout_at_40() {   // half the board's size, at the middle of the picture's side
         val r = hudLayout(Pos.LEFT, 40, 2, false).readout
         assertEquals(374f, r.r, 1f); assertEquals(111f, r.w, 0.1f); assertEquals(420f, r.t, 1f); assertEquals(240f, r.h, 1f)

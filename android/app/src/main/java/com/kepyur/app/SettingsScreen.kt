@@ -166,14 +166,14 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
     }
 
     private fun linkStatus(quest: Boolean) = page("Link status", "Channel · frequency, signal A and B, FPS and latency.").apply {
-        rowLine(row("Show on video", null, "Shown on the video view at all times.",
+        rowLine(row("Show on video", null, if (quest) "Shown beside the picture at all times. To move it, point at it, pinch and drag." else "Shown on the video view at all times.",
             toggle("Show link status on video", prefs.readout, "readout") { prefs.readout = it }))
+        if (quest) return@apply   // moved by hand there
         val keys = listOf("left", "right", "top", "bottom")
         val seg = Segmented(context, listOf("Left", "Right", "Top", "Bottom"), keys.indexOf(prefs.readoutPos).coerceAtLeast(0), 42f) {
             prefs.readoutPos = keys[it]; onChanged("readout_pos")
         }
-        rowLine(row("Position", null, if (quest) "Left and right stand beside the picture. Top and bottom lie above and under it."
-            else "Left and right sit in the black bars beside a 4:3 picture, stacked. Top and bottom run along the screen edge in one line.", null)
+        rowLine(row("Position", null, "Left and right sit in the black bars beside a 4:3 picture, stacked. Top and bottom run along the screen edge in one line.", null)
             .apply { addView(seg, LayoutParams(d(300f), -2).apply { marginStart = d(16f) }) })
     }
 
