@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 #include <tuple>
+#include <utility>
 
 #include "dc_restore.h"
 #include "half.h"
@@ -244,6 +245,11 @@ void Radio::watch_analog(Bank &b) {
     KP_LOGW("radio: stream restarted (gen %u, %s), decoder keeps going", b.gen, why.c_str());
     if (watch_fault(req)) return;
   }
+  // Banks missing ahead of this one, in one run of the stream: numbers stepped over (the receiver's gaps, stale banks
+  // left out, this thread's queue)
+  const double span = b.data.size() / 8 / b.fs;
+  const double lost = b.gen == _gen_seen && b.seq > _watch_seq ? static_cast<double>(b.seq - _watch_seq - 1) * span : 0;
+  _watch_seq = b.seq;
   _gen_seen = b.gen;
   const size_t rec_ns = record_begin(b, b.data.size() / 8, _combiner != nullptr);
   // From the bank's words to the demod thread in 16-bit floats (fpvDROID's: half the bytes, eight samples to a
@@ -299,19 +305,22 @@ void Radio::watch_analog(Bank &b) {
   if (!half) measure_snr(_iq, b.fs);
   {
     std::lock_guard<std::mutex> l(_mqm);
-    if (_mq.size() >= 128) {  // ~26 ms behind: drop the oldest (the decoder re-phases)
+    double skipped = 0;
+    if (_mq.size() >= 128) {  // ~26 ms behind: drop the oldest (the decoder is told)
       if (_mq.front().n) _hpool.push_back(std::move(_mq.front().half));
       else _mpool.push_back(std::move(_mq.front().iq));
+      if (_mq.front().fe == _fe) skipped = _mq.front().span + _mq.front().lost;
       _mq.pop_front();
       _mdropped++;
+      if (!_mq.empty() && _mq.front().fe == _fe) _mq.front().lost += std::exchange(skipped, 0);
     }
     const float waited = std::chrono::duration<float, std::milli>(t_in - b.t).count();
     if (half) {
-      _mq.push_back(MBlock{_fe, {}, std::move(_half), b.data.size() / 8, waited, t_in});
+      _mq.push_back(MBlock{_fe, {}, std::move(_half), b.data.size() / 8, waited, t_in, span, lost + skipped});
       _half.clear();  // (moved from) ... and an earlier bank's room for the next
       if (!_hpool.empty()) _half = std::move(_hpool.back()), _hpool.pop_back();
     } else {
-      _mq.push_back(MBlock{_fe, std::move(_iq), {}, 0, waited, t_in});
+      _mq.push_back(MBlock{_fe, std::move(_iq), {}, 0, waited, t_in, span, lost + skipped});
       _iq.clear();
       if (!_mpool.empty()) _iq = std::move(_mpool.back()), _mpool.pop_back();
     }
@@ -353,14 +362,17 @@ void Radio::demod_analog_loop() {
     const auto t_done = Clock::now();
     {
       std::lock_guard<std::mutex> l(_dqm);
-      if (_dq.size() >= 128) {  // ~26 ms behind: drop the oldest (the decoder re-phases)
+      if (_dq.size() >= 128) {  // ~26 ms behind: drop the oldest (the decoder is told)
+        const auto fe = _dq.front().fe;
+        const double skipped = _dq.front().span + _dq.front().lost;
         _dpool.push_back(std::move(_dq.front().d));
         _dq.pop_front();
         _ddropped++;
+        if (_dq.front().fe == fe) _dq.front().lost += skipped;
       }
       _dq.push_back(DBlock{std::move(blk.fe), std::move(d), blk.usb_q_ms,
                            std::chrono::duration<float, std::milli>(t_done - blk.t_in).count(), t_done,
-                           std::move(noisy)});
+                           std::move(noisy), blk.span, blk.lost});
     }
     _dqcv.notify_one();
     busy += std::chrono::duration<double>(t_done - ta).count();
@@ -452,6 +464,7 @@ void Radio::decode_analog_loop() {
     _lat_t = ta;
     const bool boost = _ridge.load();  // (Weak signal boost: with it, Hold torn lines and the noise filter)
     cur->set_picture({.strips = _strips.load() && !_stabilize.load(), .hold_torn = boost, .noise_filter = boost});
+    if (blk.lost > 0) cur->lost(blk.lost);
     cur->decode(blk.d, 0, blk.noisy.empty() ? nullptr : blk.noisy.data());
     busy += std::chrono::duration<double>(Clock::now() - ta).count();
     if (const int64_t now = now_ms(); now - graded_ms >= 100) {  // the sync's noise, 10 times a second (0: not known)

@@ -135,19 +135,23 @@ void Radio::open(int fd) {
 
 void Radio::start_stream() {
   _rx->start([this](const uint8_t *b, size_t n, const wsdr::BankMeta &m) {
-    // Banks wifi-sdr dropped just before this one (the host collected them too late: BankMeta::gap) go on as zeros,
-    // so the decoders stay in step with the signal. More than a few in a row (rules.h gap_fill) are left out, as
-    // banks the queue drops are: the decoders find the signal again.
+    // Banks wifi-sdr dropped just before this one (the host collected them too late: BankMeta::gap), and stale ones
+    // (BankMeta::stale: partly an older bank and the chip's own words). A watch leaves them out: its decoder is told
+    // how much is missing, by the banks' numbers (watch_analog). Elsewhere they go on as zeros, so the stream keeps its
+    // time: a scan's capture starts over at a gap left out (scan_analog), and might never end on a slow link.
     static const std::vector<uint8_t> zeros(wsdr::Stream8822b::kBankSamples * 8);
-    uint32_t fill = 0;
-    if (m.gap) {
-      std::lock_guard<std::mutex> l(_m);
-      fill = gap_fill(_mode == Mode::Watch, wsdr::Stream8822b::kBankSamples / m.fs);
+    static constexpr uint32_t kMostFilled = 250;
+    if (m.gap || m.stale) {
+      bool watch;
+      {
+        std::lock_guard<std::mutex> l(_m);
+        watch = _mode == Mode::Watch;
+      }
+      if (watch && m.stale) return;
+      if (!watch && m.gap <= kMostFilled)
+        for (uint32_t g = m.gap; g && n <= zeros.size(); g--)
+          on_bank(zeros.data(), n, m.seq - g, m.gen, m.fs, m.centre_hz, m.shift_hz + _beside, -1);
     }
-    if (m.gap <= fill)
-      for (uint32_t g = m.gap; g && n <= zeros.size(); g--)
-        on_bank(zeros.data(), n, m.seq - g, m.gen, m.fs, m.centre_hz, m.shift_hz + _beside, -1);
-    // a stale bank (BankMeta::stale) partly holds an older bank and the chip's own words: zeros too, as for a gap
     // (the shift: the watched carrier from the chip's centre, which tune() may have put beside it. A bank still of
     // the tuning before fails the watches' check of centre + shift as it did, unless both asked the chip for the same
     // frequency, and then it is tuned as the new ones are.)

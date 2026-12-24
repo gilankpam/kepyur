@@ -53,6 +53,8 @@ int main(int argc, char **argv) {
   bool frames = false, woven = false, as20 = false, stabilize = false, only_b = false, select = false, undc = false;
   PictureOpts pic;
   int skew = -1;
+  int burst = 0, burst_keep = 1, burst_seed = 1;
+  std::string burst_as;
   DecoderOpts o;
   for (int i = 1; i < argc; i++) {
     const std::string k = argv[i];
@@ -80,6 +82,9 @@ int main(int argc, char **argv) {
     else if (k == "--saturation") pic.saturation = percent(v());
     else if (k == "--no-half") o.half_floats = false;  // 32-bit floats throughout (DecoderOpts::half_floats)
     else if (k == "--follow") o.follow_carrier = true;  // Weak signal recovery (dsp/carrier_track.h)
+    // banks of 8192 samples lost, BURST of them with KEEP kept after each, once a second at a place by SEED: cut out,
+    // as zeros (gaps the radio filled in, to 2026-12), or cut out and the decoder told (FrontEnd::lost)
+    else if (k == "--burst") burst = std::atoi(v()), burst_keep = std::atoi(v()), burst_seed = std::atoi(v()), burst_as = v();
     else if (k == "--b") file_b = v();
     else if (k == "--only-b") only_b = true;
     else if (k == "--select") select = true;
@@ -278,9 +283,22 @@ int main(int argc, char **argv) {
   size_t done = 0, next_report = static_cast<size_t>(fs);
   uint64_t last_frames = 0;
   const auto t0 = std::chrono::steady_clock::now();
+  std::mt19937 burst_rng(burst_seed);
+  double burst_at = 0.5 + 0.1 * (burst_rng() % 1000) / 1000, hole = 0;
+  int burst_i = 0;
   while (done < total) {
-    const size_t n = read_block(std::min<size_t>(65536, total - done));
+    const size_t n = read_block(std::min<size_t>(burst ? 8192 : 65536, total - done));
     if (!n) break;
+    if (burst && done / fs >= burst_at) {
+      const bool gone = burst_i % (burst_keep + 1) == 0;
+      if (++burst_i >= burst * (burst_keep + 1)) burst_i = 0, burst_at = std::floor(burst_at) + 1.5 + 0.1 * (burst_rng() % 1000) / 1000;
+      if (gone && burst_as == "zero") {
+        std::fill(x.begin(), x.begin() + n, cf{}), std::fill(xb.begin(), xb.begin() + n, cf{});
+      } else if (gone) {
+        done += n, hole += n / fs;
+        continue;
+      }
+    }
     if (noise_sd > 0)
       for (size_t i = 0; i < n; i++) x[i] += cf(noise_sd * nd(rng), noise_sd * nd(rng));
     if (noise_sd > 0 && fb)  // (its own noise: what two antennas are for)
@@ -322,6 +340,8 @@ int main(int argc, char **argv) {
     if (half) fe.demod_halves(h16.data(), h16.data() + nn, nn, dbuf, &noisy);
     else fe.demod(x.data(), nn, dbuf, &noisy);
     const auto tb = std::chrono::steady_clock::now();
+    if (hole > 0 && burst_as == "told") fe.lost(hole);
+    hole = 0;
     fe.decode(dbuf, 0, noisy.empty() ? nullptr : noisy.data());
     t_demod += std::chrono::duration<double>(tb - ta).count();
     t_decode += std::chrono::duration<double>(std::chrono::steady_clock::now() - tb).count();

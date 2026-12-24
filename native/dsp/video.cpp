@@ -106,6 +106,26 @@ public:
     if (o.filter_colour) filter_colour.set_chip(dc_mhz);
   }
 
+  // The stream left out `seconds` ahead of the next sample. The camera's lines ran on meanwhile, so the grid and the
+  // count of lines go on by as much, and the hsyncs come where they are due. (Not told, each hole moves the hsyncs
+  // off the grid, and a few in a row leave most lines without one: the fold then takes a strong signal for a weak
+  // one, and holds it to a dark edge of the picture for up to a second.) The line cut in two says nothing.
+  // shortcut: a hole over 0.1 s is left to the re-phase, as before; fields are counted through it one a line.
+  void lost(double seconds) {
+    if (acquiring || line_start < 0 || seconds > 0.1) return;
+    const double k = seconds * fs, whole = std::floor(k / T);
+    line_start -= k - whole * T;
+    line_idx += static_cast<int64_t>(whole);
+    hold.lost(k);
+    stream_epoch++;
+    cut = true;
+    low = longrun = line_has_longrun = false;
+    line_low = 0;
+    miss_run = stray_run = 0;
+    last_stray = -1;
+    vert.reset();
+  }
+
   // A block of discriminator output, MHz.
   // Each piece of up to kPiece samples goes through in two passes. First the filters over the whole piece
   // (picture_filters.h): the luma and colour paths into the sample rings, and the sync path (a 1 MHz low-pass, then
@@ -185,6 +205,7 @@ private:
   double T = 0, line_start = -1;
   uint64_t lines = 0, lines_locked = 0, acquisitions = 0, losses = 0;
   int64_t line_idx = 0;  // the line in hand, counted from construction
+  bool cut = false;      // samples are missing in it (lost)
   uint64_t line_low = 0;
   bool line_has_longrun = false;
   uint64_t line_longrun_start = 0;
@@ -301,6 +322,14 @@ private:
   // The line in hand has ended, on its hsync (locked) or overdue without one, and the next begins at next_start:
   // it is counted, its sync looked at for levels that have moved (DecoderOpts::follow_levels), drawn and closed.
   void end_line(double next_start, bool locked) {
+    if (std::exchange(cut, false)) {  // (not counted, looked at or drawn: the row keeps what it had)
+      line_idx++;
+      line_low = 0;
+      line_has_longrun = false;
+      line_start = next_start;
+      refresh_switches();
+      return;
+    }
     const double ls = line_start;
     count_line(locked);
     LineLevels sync;
@@ -929,6 +958,8 @@ void FrontEnd::decode(const std::vector<float> &d, double t_end, const uint8_t *
   if (_ridge && _dec->line_samples() > 0) _ridge->set_line(_dec->line_samples(), _dec->field_lines());
   _period.store(static_cast<float>(_dec->period()), std::memory_order_relaxed);
 }
+
+void FrontEnd::lost(double seconds) { _dec->lost(seconds); }
 
 void FrontEnd::feed(const cf *xs, size_t n) {
   demod(xs, n, _dbuf, &_noisy);

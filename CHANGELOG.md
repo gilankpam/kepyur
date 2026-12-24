@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **No more black screens on analog when data is lost on the way from the adapter** (phone, Quest and web): a browser at
+  40 MS/s loses short stretches of the signal, and after them the picture could go dark for up to a few seconds. The
+  decoder is now told how much is missing and carries on where the signal is. In Chrome at 40 MS/s: 19 and 20 dark
+  spells a minute before, none now. Not yet tried on a phone or a Quest.
 - **BUFFALO WI-U3-866DHP** (`0411:03d0`) is taken as a supported adapter (phone, Quest and web). A user streamed raw
   samples with it on a Mac; analog video on it is not yet tried.
 - **Two antennas hold a weak signal longer** (Diversity on Combine, at 20 and 40 MS/s; phone, Quest and web): part of

@@ -266,6 +266,7 @@ private:
   size_t _step = 0;
   int _settle = 0;
   uint64_t _cap_last_seq = 0;
+  uint64_t _watch_seq = 0;  // the last bank the watch in hand took
   double _cap_centre = 0;  // hardware centre of the capture
   int64_t _scan_t0_ms = 0;
   // test
@@ -321,6 +322,7 @@ private:
     size_t n = 0;
     float usb_q_ms;                // its wait for the DSP thread
     Clock::time_point t_in;        // when the DSP thread took it
+    double span = 0, lost = 0;     // s of the stream it holds, and how many are missing ahead of it
   };
   void demod_analog_loop();
   std::thread _demod;
@@ -341,6 +343,7 @@ private:
     float usb_q_ms, demod_ms;      // its bank's wait for the DSP thread; from there to the end of its demod
     Clock::time_point t_done;      // when the demod thread queued it
     std::vector<uint8_t> noisy = {};  // the carrier follower's marks of d (FrontEnd::decode; empty: none)
+    double span = 0, lost = 0;     // MBlock's
   };
   // latency (see note_display): the block being decoded (decode thread), sums over this second's frames
   // (decode thread), the last second's means (under _m): usb_q, demod, decode_q, decode, field

@@ -377,19 +377,8 @@ static void test_analog_centre() {
   }
 }
 
-// Dropped banks go on as zeros for 4 ms at most on a watch, whatever the rate; a scan has what it had.
-static void test_gap_fill() {
-  for (double fs : {40e6, 20e6, 10e6, 5e6, 2.5e6}) {
-    const double bank_s = 8192 / fs;
-    const uint32_t n = gap_fill(true, bank_s);
-    assert(n >= 1 && n * bank_s <= kGapFillS && (n + 1) * bank_s > kGapFillS);
-    assert(gap_fill(false, bank_s) == 250);
-  }
-}
-
 int main() {
   test_analog_centre();
-  test_gap_fill();
   test_analog_gain();
   test_scan_centres_without_low_band();
   test_scan_centres_with_low_band();
