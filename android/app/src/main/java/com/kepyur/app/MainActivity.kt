@@ -42,9 +42,9 @@ import kotlin.math.abs
  * Start-up and errors show a status card, then the last channel watched comes back by itself (none: the scan screen).
  * The scan screen is the channel panel docked on the right with the band's spectrum on the left: opening it starts the
  * looping scan; a pick watches, leaving without one goes back to the channel watched before (none: idle, the panel
- * held open as the start screen). A tap on the picture shows or hides Channels / Stats / Settings; a swipe in from the
- * right edge opens the scan screen. Unplugging while watching
- * keeps the video view (last frame, red edges, "Adapter unplugged"); a replug returns to the last channel.
+ * held open as the start screen). A tap on the picture shows or hides Channels / Stats / Settings / Picture (its
+ * sliders over the video); a drag on the HUD moves it; a swipe in from the right edge opens the scan screen.
+ * Unplugging while watching keeps the video view (last frame, red glow, "Adapter unplugged"); a replug returns to the last channel.
  *
  * Test mode (for the first hardware check):  adb shell am start -n com.kepyur.app/.MainActivity --es mode usbtest
  */
@@ -77,6 +77,7 @@ open class MainActivity : Activity() {
     internal var carded = false   // the status card is up
     private var fit = Fit(1f)     // the HUD's on this screen
     private lateinit var controls: Controls
+    private lateinit var sliders: PictureSliders   // the phone's; the Quest's are in its strip
     internal var statsOn = false   // not saved
     private lateinit var staticView: StaticView
     private val tracker = SignalTracker()
@@ -109,6 +110,7 @@ open class MainActivity : Activity() {
         Native.setStrips(prefs.strips)  // the native Radio lives for the whole process
         Native.setStabilize(prefs.stabilize)
         Native.setRidge(prefs.ridge)
+        look()
         Native.setDiversity(diversityMode())
         Native.setWatchRate(rateSel(prefs.analogRate))
         Native.log("start, mode=$mode, ${Build.MANUFACTURER} ${Build.MODEL} Android ${Build.VERSION.RELEASE}")
@@ -530,7 +532,7 @@ open class MainActivity : Activity() {
         state = s
         dropDrag()
         if (s != AppState.RUNNING) { closeTune(); closeSettings() }
-        if (s != AppState.RUNNING) { controls.hide(); if (panelShown) showPanel(false) }   // no stale panel after a replug
+        if (s != AppState.RUNNING) { controls.hide(); sliders.hide(); if (panelShown) showPanel(false) }   // no stale panel after a replug
         if (s == AppState.RUNNING || unplugged) { card.hide(); cardUp(false) } else {   // unplugged mid-flight: the video view's own warning, no card
             card.visibility = View.VISIBLE
             staticView.running = false; cardUp(true)
@@ -601,8 +603,10 @@ open class MainActivity : Activity() {
         for (v in listOf(glow, hud)) pictureLayer.addView(v, FrameLayout.LayoutParams(-1, -1))
         root.addView(pictureLayer, FrameLayout.LayoutParams(-1, -1))
         controls = Controls(this, { openScan() }, { statsOn = !statsOn; controls.setStats(statsOn); drawHud() },
-            { openSettings() }, { drawHud() })
+            { openSettings() }, { openSliders() }, { drawHud() })
         root.addView(controls, FrameLayout.LayoutParams(-2, -2))
+        sliders = PictureSliders(this, { i, v -> prefs.setLook(i, v); look() }, { prefs.wide = it; placePicture() }, { sliders.hide() })
+        root.addView(sliders, FrameLayout.LayoutParams(-1, -1))
 
         // width 0 until the first layout sizes it, so it never flashes in; the spectrum fills what the panel leaves
         spectrum = newSpectrum(this).apply { visibility = View.GONE; alpha = 0f }
@@ -707,6 +711,7 @@ open class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
+            sliders.open -> sliders.hide()
             settings != null -> closeSettings()
             tune != null -> { closeTune(); showPanel(true) }
             panelShown && !panelHeld -> leaveScan()
@@ -747,9 +752,16 @@ open class MainActivity : Activity() {
         }
     }
 
+    internal fun look() { val (b, c, s) = prefs.look; Native.setLook(b, c, s) }
+
+    private fun openSliders() {
+        controls.hide()
+        sliders.show(posOf(prefs.readoutPos), prefs.look, prefs.wide)
+    }
+
     internal open fun openSettings() {
         if (state != AppState.RUNNING || settings != null) return
-        dropDrag()
+        dropDrag(); sliders.hide()
         val s = newSettings(this)
         settings = s
         s.refresh(true, testLine)
@@ -765,6 +777,7 @@ open class MainActivity : Activity() {
         fit = phoneFit(root.width.toFloat(), root.height.toFloat(), prefs.wide)
         hud.place(fit, shadow = true)
         glow.place(fit, prefs.wide)
+        sliders.place(fit)
         drawHud()
     }
 
@@ -797,7 +810,7 @@ open class MainActivity : Activity() {
 
     internal open fun showPanel(show: Boolean) {
         panelShown = show
-        if (show) { controls.hide(); dropDrag() } else drawHud()
+        if (show) { controls.hide(); sliders.hide(); dropDrag() } else drawHud()
         val ms = dur(if (show) 240 else 200)
         val ip = if (show) decel else accel
         panel.animate().translationX(if (show) 0f else panelWidth().toFloat()).setDuration(ms).setInterpolator(ip).start()

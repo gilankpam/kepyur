@@ -26,6 +26,7 @@ class QuestBar(ctx: Context) : View(ctx) {
     private var video = false            // there is a picture to set
     private var look = LOOK.map { 0 }
     private var wide = false
+    private val rows = SliderRows(ctx)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Fonts.sans(ctx, 600); textSize = 18f; textAlign = Paint.Align.CENTER }
 
@@ -47,49 +48,12 @@ class QuestBar(ctx: Context) : View(ctx) {
         invalidate()
     }
 
-    private fun words(v: Int) = if (v > 0) "+$v" else if (v < 0) "\u2212${-v}" else "0"
-
-    private fun row(c: Canvas, y: Float, name: String, color: Int) {
-        fill.color = color
-        c.drawRoundRect(SLIDER_L, y - SLIDER_H / 2, SLIDER_R, y + SLIDER_H / 2, SLIDER_H / 2, SLIDER_H / 2, fill)
-        ink.color = K.TEXT
-        ink.textAlign = Paint.Align.LEFT
-        c.drawText(name, SLIDER_L + 22, y + 6, ink)
-        ink.textAlign = Paint.Align.CENTER
-    }
-
-    private fun slider(c: Canvas, i: Int, hot: Boolean) {
-        val y = sliderY(mid, i); val v = look[i]
-        row(c, y, LOOK[i], if (hot) 0xE8262F37.toInt() else 0xC00F1316.toInt())
-        c.drawText(words(v), 902f, y + 6, ink)
-        val x = 750 + v * 1.1f   // (strip_hands.cpp puts the line's end there)
-        fill.color = 0x60EEF3F6
-        c.drawRoundRect(640f, y - 3, 860f, y + 3, 3f, 3f, fill)
-        c.drawRect(749f, y - 8, 751f, y + 8, fill)
-        fill.color = K.ACCENT
-        c.drawRect(minOf(750f, x), y - 3, maxOf(750f, x), y + 3, fill)
-        fill.color = if (hot) K.TEXT else 0xFFC8D0D6.toInt()
-        c.drawCircle(x, y, if (hot) 11f else 9f, fill)
-    }
-
-    private fun ratio(c: Canvas) {
-        val y = sliderY(mid, LOOK.size)
-        row(c, y, "Ratio", 0xC00F1316.toInt())
-        for (i in 0..1) {
-            val l = 640f + i * 146; val on = wide == (i == 1); val hot = zone == ZONE_RATIO + i
-            fill.color = if (on) K.ACCENT else if (hot) 0xFF3A4650.toInt() else 0x40EEF3F6
-            c.drawRoundRect(l, y - 17, l + 138, y + 17, 17f, 17f, fill)
-            ink.color = if (on) K.ON_ACCENT else K.TEXT
-            c.drawText(if (i == 0) "4:3" else "16:9", l + 69, y + 6, ink)
-        }
-    }
-
     override fun onDraw(c: Canvas) {
         c.scale(width / SHEET_W, width / SHEET_W)
-        sliderHeld(zone)?.let { return slider(c, it, hot = true) }   // it alone
+        sliderHeld(zone)?.let { return rows.slider(c, it, sliderY(mid, it), look[it], hot = true) }   // it alone
         if (sliders) {   // with no hand up too
-            for (i in LOOK.indices) slider(c, i, zone == ZONE_SLIDER + i)
-            ratio(c)
+            for (i in LOOK.indices) rows.slider(c, i, sliderY(mid, i), look[i], zone == ZONE_SLIDER + i)
+            rows.ratio(c, sliderY(mid, LOOK.size), wide, zone - ZONE_RATIO)
         }
         if (!shown) return
         val held = zone == 4

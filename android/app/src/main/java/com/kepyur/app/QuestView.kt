@@ -25,7 +25,7 @@ fun decodeSpots(s: String?): ScreenSpots {
     return if (parts.size == 7 && at.size == 6) ScreenSpots(follow, at) else START_SPOTS
 }
 
-/** The sliders over the Quest's picture, in their order there (Native.setLook's); their prefs' keys in lower case. */
+/** The sliders over the picture, in their order there (Native.setLook's); their prefs' keys in lower case. */
 val LOOK = listOf("Brightness", "Contrast", "Saturation")
 
 /** What the Quest's Settings adds. */

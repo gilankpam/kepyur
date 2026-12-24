@@ -53,7 +53,6 @@ class QuestActivity : MainActivity() {
         live = this
         super.onCreate(savedInstanceState)
         basePanel = panel
-        look()   // the native Radio lives for the whole process
         xrView()
         prefs.screenSpots.let { QuestXr.start(this, it.follow, it.at.toFloatArray()) }
     }
@@ -131,8 +130,6 @@ class QuestActivity : MainActivity() {
         val f = videoFps(rs)
         if (f != fps) { fps = f; QuestXr.followVideo(f) }
     }
-
-    private fun look() { val (b, c, s) = prefs.look; Native.setLook(b, c, s) }
 
     internal fun xrView() = QuestXr.setView(prefs.passthrough, prefs.passthroughPct / 100f)
 

@@ -10,10 +10,10 @@ import android.widget.TextView
 
 const val CONTROLS_W = 150f   // dp
 
-/** Channels / Stats / Settings, shown by a tap on the picture: fade in, stay 4 s (restarted by reveal), fade out;
+/** Channels / Stats / Settings / Picture, shown by a tap on the picture: fade in, stay 4 s (restarted by reveal), fade out;
  *  a second tap fades them out at once. */
 class Controls(ctx: Context, private val onChannels: () -> Unit, private val onStats: () -> Unit,
-               private val onSettings: () -> Unit, private val onShown: () -> Unit) : LinearLayout(ctx) {
+               private val onSettings: () -> Unit, private val onPicture: () -> Unit, private val onShown: () -> Unit) : LinearLayout(ctx) {
     private val channel = TextView(ctx).apply {
         typeface = Fonts.mono(ctx, 600); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f); setTextColor(K.TEXT); maxLines = 1
     }
@@ -55,6 +55,7 @@ class Controls(ctx: Context, private val onChannels: () -> Unit, private val onS
         }
         statsIcon = item(R.drawable.ic_eye_off, 52f, "Stats, off", onStats) { word("Stats") }.getChildAt(0) as ImageView
         item(R.drawable.ic_gear, 52f, "Settings", onSettings) { word("Settings") }
+        item(R.drawable.ic_sliders, 52f, "Picture", onPicture) { word("Picture") }
     }
 
     /** Eye when the stats are showing, crossed out when not. */
