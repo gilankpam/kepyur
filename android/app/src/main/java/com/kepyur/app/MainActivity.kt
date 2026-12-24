@@ -261,7 +261,8 @@ open class MainActivity : Activity() {
                     expectReenumerate = true
                     c.close(); conn = null
                     setState(AppState.SWITCHING)
-                    ui.postDelayed({ if (state == AppState.SWITCHING) connect() }, 4000)
+                    ui.removeCallbacks(switchTimeout)
+                    ui.postDelayed(switchTimeout, 4000)
                 }
                 return@execute
             }
@@ -281,6 +282,16 @@ open class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    // On a Quest 3S about half the switches never come back: the adapter is on, but its USB 3 link does not come up,
+    // and only a replug (its power off) ends that. Good ones take 0.5 s, a few up to 3 s; a later one still connects.
+    private val switchTimeout = Runnable {
+        if (state != AppState.SWITCHING) return@Runnable
+        if (usb.deviceList.values.any { ours(it) }) { connect(); return@Runnable }
+        expectReenumerate = false
+        fail("The adapter is stuck", "Unplug the adapter, wait 3 seconds, then plug it back in. It can take a few tries.",
+            "It did not come back after the switch to USB 3")
     }
 
     private fun startWork() {
