@@ -23,7 +23,7 @@ private const val PLATE = 0xD6040608.toInt()   // Void at 84 %, as the phone's p
 /** Around the Quest's picture: the edge meters (antenna bars with the dB at their end, channel, fps, latency and the headset's battery), the
  *  Stats beside it, and the status pill. The user's canvas "Kepyur Quest stats HUD", A.1. Each piece
  *  is drawn in the canvas's sizes, scaled into its box (HUD_SCALE). */
-class QuestHud(ctx: Context) : View(ctx) {
+class Hud(ctx: Context) : View(ctx) {
     private var s: HudState? = null
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ink = TextPaint(Paint.ANTI_ALIAS_FLAG)

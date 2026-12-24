@@ -3,8 +3,8 @@ package com.kepyur.app
 import kotlin.math.PI
 import kotlin.math.tan
 
-// Where the Quest's HUD (QuestHud) puts its pieces on the overlay, and the words in them. In units: the overlay is a
-// sheet of 1440 x 1080, FOCAL from the eye (native/quest/view_size.hpp has the same numbers), at the screen's own distance (5 m).
+// Where the HUD (Hud) puts its pieces, and the words in them. In units: a sheet of 1440 x 1080. On the Quest it is the
+// overlay, FOCAL from the eye (native/quest/view_size.hpp has the same numbers), at the screen's own distance (5 m).
 
 const val SHEET_W = 1440f
 const val SHEET_H = 1080f
@@ -16,24 +16,12 @@ data class Box(val l: Float, val t: Float, val r: Float, val b: Float) {
     val h get() = b - t
 }
 
-/** The saved position (Prefs.readoutPos; a hand moves it): the side of the picture the readout is on. The Stats are to its left or right, opposite a readout there:
- *  over and under it is the strip's place. */
+/** The saved position (Prefs.readoutPos; a hand moves it): the side of the picture the readout is on. The Stats are to
+ *  its left or right, opposite a readout there: over and under it is the Quest's strip's place. */
 enum class Pos { LEFT, RIGHT, TOP, BOTTOM; val pref get() = name.lowercase() }
 fun posOf(pref: String): Pos = when (pref) { "right" -> Pos.RIGHT; "top" -> Pos.TOP; "bottom" -> Pos.BOTTOM; else -> Pos.LEFT }
 
-/** The side a hand holds the HUD over: strip_hands.hpp's Zone, from kHudLeft on. */
-fun sideHeld(zone: Int): Pos? = Pos.values().getOrNull(zone - 8)
-const val ZONE_HUD = 7   // a hand points at it
-const val ZONE_PICTURE = 12   // the button that opens the sliders
-const val ZONE_SLIDER = 13    // LOOK's first, pointed at
-const val ZONE_RATIO = 19     // 4:3, pointed at; the next is 16:9
-
-/** The slider a hand holds, LOOK's; null: none. */
-fun sliderHeld(zone: Int): Int? = (zone - 16).takeIf { it in LOOK.indices }
-
-/** The middle of a slider's row on the picture, by the side the strip ([strip]: its middle) is on; after LOOK's comes the
- *  ratio's. strip_hands.cpp (slider_y) finds what is pointed at by the same numbers. */
-fun sliderY(strip: Float, i: Int): Float = (if (strip > SHEET_H / 2) 536f else 382f) + 54 * i
+// The sliders over the picture (LOOK's, then the ratio's): a row's ends and height.
 const val SLIDER_L = 500f; const val SLIDER_R = 940f; const val SLIDER_H = 48f
 
 /** The HUD against the user's canvas, whose sizes it is laid out and drawn in: at full size it was too big in the headset. */
@@ -50,17 +38,6 @@ fun pictureBox(wide: Boolean = false): Box {
     val w = if (wide) h * 16 / 9 else h * 4 / 3
     return Box((SHEET_W - w) / 2, (SHEET_H - h) / 2, (SHEET_W + w) / 2, (SHEET_H + h) / 2)
 }
-
-/** The middle of the strip (QuestBar): close under the picture, or over it when the readout is under; beyond the status
- *  pill while it shows on that side. */
-fun stripCentre(pos: Pos, pill: Boolean): Float {
-    val l = hudLayout(pos, 0, false)
-    return if (pos == Pos.BOTTOM) if (pill) l.pillTop - 26 else l.picture.t - 34
-        else if (pos == Pos.TOP && pill) l.pillTop + l.pillH + 26 else l.picture.b + 34
-}
-
-/** What the strip's opacity button says. */
-fun roomLabel(pct: Int): String = if (pct > 0) "Room opacity $pct % · lowers performance" else "Room opacity: off"
 
 /** [bars]: antennas in the readout. [plate]: a dark ground under the texts. */
 fun hudLayout(pos: Pos, bars: Int, plate: Boolean, wide: Boolean = false): HudLayout {

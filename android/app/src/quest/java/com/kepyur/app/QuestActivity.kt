@@ -19,8 +19,8 @@ import kotlin.math.roundToInt
 
 /**
  * Kepyur on the Quest: MainActivity's logic and views in an immersive scene (QuestXr). The picture is a
- * layer the radio draws into; static, the status card and the Quest's own HUD around the picture (QuestHud,
- * QuestGlow, QuestBar; the phone's readout, stripes and pill stay unused), transparent, are a second layer over it, drawn by a Presentation on a VirtualDisplay whose surface is
+ * layer the radio draws into; static, the status card and the Quest's own HUD around the picture (Hud,
+ * Glow, QuestBar; the phone's readout, stripes and pill stay unused), transparent, are a second layer over it, drawn by a Presentation on a VirtualDisplay whose surface is
  * that layer's. Its views take no input: the scene tells what the hands do to the strip (onXr*).
  */
 class QuestActivity : MainActivity() {
@@ -36,8 +36,8 @@ class QuestActivity : MainActivity() {
     private var presentation: Presentation? = null
     private var fps = -1
 
-    private lateinit var glow: QuestGlow
-    private lateinit var hud: QuestHud
+    private lateinit var glow: Glow
+    private lateinit var hud: Hud
     private lateinit var backing: View   // black over the picture while the status card is up: no last frame around it
     private var carded = false
     private lateinit var bar: QuestBar
@@ -47,7 +47,7 @@ class QuestActivity : MainActivity() {
     private val pos get() = sideHeld(zone) ?: posOf(prefs.readoutPos)
     private val plate get() = prefs.passthrough && QuestXr.passthroughAvailable()
 
-    // The views are made at the overlay display's density: 1 dp is one of the HUD's units (QuestHudLayout).
+    // The views are made at the overlay display's density: 1 dp is one of the HUD's units (HudLayout).
     override fun attachBaseContext(base: Context) {
         val c = Configuration(base.resources.configuration).apply { densityDpi = OVERLAY_DPI }
         super.attachBaseContext(base.createConfigurationContext(c))
@@ -76,8 +76,8 @@ class QuestActivity : MainActivity() {
     override fun showRoot(root: FrameLayout) {
         root.setBackgroundColor(Color.TRANSPARENT)
         overlayRoot = root   // shown once the scene gives its surface
-        glow = QuestGlow(this)
-        hud = QuestHud(this)
+        glow = Glow(this)
+        hud = Hud(this)
         backing = View(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
         val under = root.indexOfChild(card)
         listOf(glow, hud).forEachIndexed { i, v -> root.addView(v, under + i, FrameLayout.LayoutParams(-1, -1)) }

@@ -9,8 +9,8 @@ import android.graphics.Shader
 import android.view.View
 
 /** The Quest's warning: a soft light around the picture, strongest at its edge, none of it over it. It comes, goes and
- *  pulses as the phone's stripes do (EdgeFade). In QuestHudLayout's units. */
-class QuestGlow(ctx: Context) : View(ctx) {
+ *  pulses as the phone's stripes do (EdgeFade). In HudLayout's units. */
+class Glow(ctx: Context) : View(ctx) {
     private val fade = EdgeFade(this)
     private val paint = Paint()   // no antialiasing: the parts meet without a seam
     private var p = Box(0f, 0f, 0f, 0f)
