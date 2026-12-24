@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **Picture in picture on the phone**: press Home while watching and the video goes on in a small window, with the glow and
-  short messages. Tap it to go back; plugging the adapter in also does. Not yet tried on a phone.
+  short messages. Tap it to go back; plugging the adapter in also does. Tried once on a phone.
 - **The phone has the Quest's HUD**: antenna bars beside the picture with the dB at their end, larger channel, fps and
   latency. Drag it to any of the picture's four sides: outlines show where it can go. At the top and bottom, and beside a
   16:9 picture, it lies over the video. The Stats are opposite it, and the phone's battery is in the screen's top right
