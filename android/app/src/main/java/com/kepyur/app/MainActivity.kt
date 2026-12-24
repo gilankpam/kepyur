@@ -43,8 +43,8 @@ import kotlin.math.abs
  * looping scan; a pick watches, leaving without one goes back to the channel watched before (none: idle, the panel
  * held open as the start screen). A tap on the picture shows or hides Channels / HUD / Settings / Picture (its
  * sliders over the video); a drag on the HUD moves it; a swipe in from the right edge opens the scan screen.
- * Unplugging while watching keeps the video view (last frame, red glow, "Adapter unplugged") until the radio is up
- * again after a replug, which returns to the last channel.
+ * With no adapter it is the same view: the last frame, or static when there was none, the red glow and "Adapter unplugged",
+ * and all of the menu but Channels. Plugged in, the radio starts and goes to the last channel.
  *
  * Test mode (for the first hardware check):  adb shell am start -n com.kepyur.app/.MainActivity --es mode usbtest
  */
@@ -90,10 +90,8 @@ open class MainActivity : Activity() {
     internal var scanSession = false   // the scan screen opened and no pick since: leaving goes back to resumeHz
     internal var resumeHz: Double? = null   // what was watched when the scan screen opened
     internal var panelShown = false
-    private var started = false
-    private var flying = false   // watching, until the user leaves the video or the activity stops
-    private var lastJson = "{}"  // the last status, replayed while the picture is frozen (the radio is closed)
-    private val frozen get() = keepsVideo(state, flying)   // unplugged, or plugged in again and starting
+    private var lastJson = "{}"  // the last status, replayed while there is no radio
+    private val frozen get() = keepsVideo(state)   // no adapter, or plugged in and starting
     internal val channels by lazy { parseChannels(Native.channels()) }
     private val decel = DecelerateInterpolator()
     private val accel = AccelerateInterpolator()
@@ -205,13 +203,10 @@ open class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        started = true
-        if (state != AppState.RUNNING && !carded) setState(state)   // the frozen picture went with the screen: the card
+        if (frozen) tracker.tuned(SystemClock.elapsedRealtime())   // the last picture went with the screen: static
     }
 
     override fun onStop() {
-        started = false   // the poll keeps running while stopped; `started` stops it setting flying again
-        flying = false
         dropDrag()
         super.onStop()
     }
@@ -433,10 +428,13 @@ open class MainActivity : Activity() {
     private val poll = object : Runnable {
         override fun run() {
             if (state == AppState.RUNNING) render(Native.status())
-            else if (frozen) render(lastJson)
+            else if (frozen) renderFrozen()
             ui.postDelayed(this, 250)
         }
     }
+
+    // the last watch as it was; of a scan or a test nothing is left
+    private fun renderFrozen() = render(if (watched != null) lastJson else "{}")
 
     private fun render(json: String) {
         lastJson = json
@@ -461,9 +459,8 @@ open class MainActivity : Activity() {
         showHud(v, rs)
         staticView.running = v.showStatic
         // the usb test runs idle: the panel stays out of its way
-        val sheet = if (testRunning) Sheet.NONE else sheetFor(state, m, flying)
-        if (m == "watch") { if (started) flying = true } else if (sheet == Sheet.PANEL) flying = false
-        panelHeld = panelHeldFor(sheet, scanSession, resumeHz != null)
+        val sheet = if (testRunning) Sheet.NONE else sheetFor(state, m)
+        panelHeld = !frozen && panelHeldFor(sheet, scanSession, resumeHz != null)
         panel.closable = !panelHeld
         if (panelHeld && !panelShown) showPanel(true)
         // test sequencing
@@ -535,35 +532,27 @@ open class MainActivity : Activity() {
     private fun setState(s: AppState) {
         state = s
         dropDrag()
-        if (s != AppState.RUNNING) { closeTune(); closeSettings() }
-        if (s != AppState.RUNNING) { controls.hide(); sliders.hide(); if (panelShown) showPanel(false) }   // no stale panel after a replug
-        if (s == AppState.RUNNING || frozen) { card.hide(); cardUp(false) } else {   // frozen: the video view's own pill, no card
+        controls.setRadio(s == AppState.RUNNING)
+        if (s != AppState.RUNNING) { closeTune(); if (panelShown) showPanel(false) }   // no stale panel after a replug
+        if (s == AppState.RUNNING || frozen) { card.visibility = View.GONE; cardUp(false) } else {
+            closeSettings(); controls.hide(); sliders.hide()
             card.visibility = View.VISIBLE
             staticView.running = false; cardUp(true)
         }
         val again = { c: Context -> primaryButton(c, "Try again", R.drawable.ic_refresh) { closeRadio(); state = AppState.NO_ADAPTER; connect() } }
         when (s) {
-            AppState.NO_ADAPTER -> showCard(CardSpec(R.drawable.ic_usb, Tone.TEXT, false, "Plug in the adapter",
-                "Connect the TP-Link Archer T4U v3 to your phone's USB-C port with a USB 3 OTG cable.", "Waiting for the adapter…", emptyList()))
-            AppState.PERMISSION -> showCard(CardSpec(R.drawable.ic_permission, Tone.TEXT, false, "Allow Kepyur to use the adapter",
-                "Android will ask for permission. Tap Allow, and tick \u201cAlways open Kepyur\u201d to skip this next time.", null,
-                if (frozen) emptyList() else listOf({ c: Context -> primaryButton(c, "Ask again") { connect() } })))
-            AppState.SWITCHING -> showCard(CardSpec(R.drawable.ic_usb, Tone.ACCENT, true, "Switching the adapter to USB 3…",
-                "The adapter disconnects and reconnects once. Leave it plugged in.", null, emptyList()))
-            AppState.OPENING -> showCard(CardSpec(R.drawable.ic_pulse, Tone.ACCENT, true, "Starting the radio…",
-                "Setting the adapter up as a 5.8 GHz video receiver.", null, emptyList()))
-            AppState.USB2 -> showCard(CardSpec(R.drawable.ic_warning, Tone.CAUTION, false, "The adapter is running at USB 2",
+            AppState.USB2 -> showCard(CardSpec(R.drawable.ic_warning, Tone.CAUTION, "The adapter is running at USB 2",
                 "Video needs USB 3. Plug it into a USB-C port that supports USB 3, with a USB 3 OTG cable (look for the SS mark). Most charging cables and hubs are USB 2 only.",
                 null, listOf(again, { c: Context -> secondaryButton(c, "How to check your cable") { showCableHelp(c) } })))
-            AppState.ERROR -> showCard(CardSpec(R.drawable.ic_warning, Tone.CRITICAL, false, errorTitle, errorBody, errorDetail,
+            AppState.ERROR -> showCard(CardSpec(R.drawable.ic_warning, Tone.CRITICAL, errorTitle, errorBody, errorDetail,
                 listOf(again, { c: Context -> secondaryButton(c, "Copy details") { copyDetails(c) } })))
-            AppState.RUNNING -> {}
+            else -> {}
         }
-        if (frozen) { card.hide(); render(lastJson) }   // (its ring would turn unseen); the pill at once
+        if (frozen) renderFrozen()   // the pill at once
     }
 
     /** The status card; its buttons are made for the context they show in. */
-    internal open fun showCard(c: CardSpec) = card.show(c.icon, c.tone, c.ring, c.title, c.body, c.detail, c.buttons.map { it(this) })
+    internal open fun showCard(c: CardSpec) = card.show(c.icon, c.tone, c.title, c.body, c.detail, c.buttons.map { it(this) })
 
     internal fun showCableHelp(ctx: Context) {
         AlertDialog.Builder(ctx)
@@ -590,7 +579,7 @@ open class MainActivity : Activity() {
     }
 
     private fun version() = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
-    private fun adapterLabel() = lastRs?.let { "${it.chip.ifEmpty { "Adapter" }} · USB ${if (it.usb3) 3 else 2}" } ?: ""
+    private fun adapterLabel() = lastRs?.takeIf { it.chip.isNotEmpty() }?.let { "${it.chip} · USB ${if (it.usb3) 3 else 2}" } ?: ""
 
     @SuppressLint("ClickableViewAccessibility")
     private fun buildUi() {
@@ -644,7 +633,7 @@ open class MainActivity : Activity() {
                     if (to != null) { prefs.readoutPos = to.pref; placeControls(); drawHud() }
                     else if (downX > v.width - dp(48f) && dx < -dp(60f) && abs(dy) < abs(dx)) openScan()
                     else if (abs(dx) < dp(10f) && abs(dy) < dp(10f)) {
-                        if (state == AppState.RUNNING) { if (!panelShown) controls.toggle() else if (!panelHeld) leaveScan() }
+                        if (!panelShown) controls.toggle() else if (!panelHeld) leaveScan()
                     }
                 }
                 Touch.CANCEL -> dropDrag()
@@ -656,7 +645,6 @@ open class MainActivity : Activity() {
         root.addView(card, FrameLayout.LayoutParams(-1, -1))   // above everything, hidden while running
         root.addOnLayoutChangeListener { _, _, _, r, b, _, _, oldR, oldB -> if (r != oldR || b != oldB) layoutPanel() }
         showRoot(root)
-        setState(AppState.NO_ADAPTER)
     }
 
     /** Where the screen goes: the activity's window here. */
@@ -725,7 +713,7 @@ open class MainActivity : Activity() {
     internal open fun closeSettings() { settings?.let { root.removeView(it) }; settings = null }
 
     internal fun newSettings(ctx: Context, quest: Boolean = false): SettingsScreen {
-        return SettingsScreen(ctx, prefs, version(), { adapterLabel() }, { settingChanged(it) }, { startUsbTest() }, { copyLog(ctx) },
+        return SettingsScreen(ctx, prefs, version(), { if (state == AppState.NO_ADAPTER) "No adapter" else adapterLabel() }, { settingChanged(it) }, { startUsbTest() }, { copyLog(ctx) },
             { settingsBack() }, quest, statsOn, { statsOn = it; drawHud() }) { lastRs?.watchMsps ?: 0.0 }
     }
 
@@ -764,11 +752,11 @@ open class MainActivity : Activity() {
     }
 
     internal open fun openSettings() {
-        if (state != AppState.RUNNING || settings != null) return
+        if (settings != null) return
         dropDrag(); sliders.hide()
         val s = newSettings(this)
         settings = s
-        s.refresh(true, testLine)
+        s.refresh(state == AppState.RUNNING, testLine)
         root.addView(s, root.indexOfChild(card), FrameLayout.LayoutParams(-1, -1))   // above the sheets, under the status card
     }
 
@@ -833,7 +821,7 @@ open class MainActivity : Activity() {
 }
 
 /** A status card: what it says, and its buttons as factories (the Quest shows them in another window's context). */
-data class CardSpec(val icon: Int, val tone: Tone, val ring: Boolean, val title: String, val body: String, val detail: String?,
+data class CardSpec(val icon: Int, val tone: Tone, val title: String, val body: String, val detail: String?,
                     val buttons: List<(Context) -> android.widget.Button>)
 
 /** Keeps its child at a fixed aspect ratio, as large as fits. */

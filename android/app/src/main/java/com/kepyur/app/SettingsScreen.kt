@@ -86,8 +86,8 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
         ready.visibility = if (isReady) View.VISIBLE else View.GONE
         testText.visibility = if (test != null) View.VISIBLE else View.GONE
         if (test != null && testText.text != test) testText.text = test
-        runTest.isEnabled = test == null
-        runTest.alpha = if (test == null) 1f else 0.5f
+        runTest.isEnabled = isReady && test == null   // (it needs the radio)
+        runTest.alpha = if (runTest.isEnabled) 1f else 0.5f
         val rate = analogRateLabel(prefs.analogRate, rateInUse())
         rateText.visibility = if (rate.isEmpty()) View.GONE else View.VISIBLE
         if (rateText.text != rate) rateText.text = rate

@@ -22,6 +22,7 @@ class Controls(ctx: Context, private val onChannels: () -> Unit, private val onH
     private val away = Runnable { up = false; animate().alpha(0f).setDuration(dur(300)).withEndAction { visibility = GONE }.start() }
 
     private lateinit var hudIcon: ImageView
+    private val channels: View
 
     private fun tinted(icon: Int) = context.getDrawable(icon)!!.mutate().apply { setTint(K.TEXT) }
 
@@ -44,7 +45,7 @@ class Controls(ctx: Context, private val onChannels: () -> Unit, private val onH
     init {
         orientation = VERTICAL
         visibility = GONE; alpha = 0f
-        item(R.drawable.ic_grid, 60f, "Channels", onChannels) {
+        channels = item(R.drawable.ic_grid, 60f, "Channels", onChannels) {
             LinearLayout(context).apply {
                 orientation = VERTICAL
                 addView(TextView(context).apply {
@@ -57,6 +58,9 @@ class Controls(ctx: Context, private val onChannels: () -> Unit, private val onH
         item(R.drawable.ic_gear, 52f, "Settings", onSettings) { word("Settings") }
         item(R.drawable.ic_sliders, 52f, "Picture", onPicture) { word("Picture") }
     }
+
+    /** The channels need the adapter; the rest does not. */
+    fun setRadio(on: Boolean) { channels.isEnabled = on; channels.alpha = if (on) 1f else 0.5f }
 
     /** Eye when the HUD is showing, crossed out when not. */
     fun setHud(on: Boolean) {

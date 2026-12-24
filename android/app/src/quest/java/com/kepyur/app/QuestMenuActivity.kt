@@ -95,7 +95,7 @@ class QuestMenuActivity : Activity() {
             Page.CARD -> StatusCard(this).also { c ->
                 // and Settings, which the Quest needs with no radio (the link status, Copy log)
                 val settings = secondaryButton(this, "Settings", R.drawable.ic_gear) { wanted = Page.SETTINGS; show(Page.SETTINGS) }
-                q.lastCard?.let { c.show(it.icon, it.tone, it.ring, it.title, it.body, it.detail, it.buttons.map { b -> b(this) } + settings) }
+                q.lastCard?.let { c.show(it.icon, it.tone, it.title, it.body, it.detail, it.buttons.map { b -> b(this) } + settings) }
             }
         }
         frame.removeAllViews()

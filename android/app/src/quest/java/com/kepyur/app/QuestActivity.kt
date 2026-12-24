@@ -114,6 +114,10 @@ class QuestActivity : MainActivity() {
     override fun cardUp(up: Boolean) {
         super.cardUp(up)
         backing.visibility = if (up) View.VISIBLE else View.GONE
+        if (!up) {   // nothing to act on any more, in the window either
+            lastCard = null
+            if (QuestMenuActivity.shownPage == QuestMenuActivity.Page.CARD) QuestMenuActivity.close()
+        }
         strip()
     }
 
@@ -164,7 +168,7 @@ class QuestActivity : MainActivity() {
             menu(QuestMenuActivity.Page.CHANNELS)
     }
 
-    private fun cardButtons() = state != AppState.RUNNING && lastCard?.buttons?.isNotEmpty() == true
+    private fun cardButtons() = lastCard != null
 
     /** The window went (its ✕, Horizon's, a re-attach): closed on the start screen it stays closed until asked for.
      *  Closed in a scan session with no pick: back to the channel watched before, else idle (a pick has ended it). */
@@ -188,12 +192,11 @@ class QuestActivity : MainActivity() {
         pageAfterSettings(state == AppState.RUNNING, cardButtons())?.let { QuestMenuActivity.page(it) } ?: QuestMenuActivity.close()
     }
 
-    // The scene shows the card without buttons; a card with buttons opens the window with them.
+    // The scene shows the card without its buttons and opens the window with them.
     override fun showCard(c: CardSpec) {
-        card.show(c.icon, c.tone, c.ring, c.title, c.body, c.detail, emptyList())
+        card.show(c.icon, c.tone, c.title, c.body, c.detail, emptyList())
         lastCard = c
-        if (c.buttons.isNotEmpty()) menu(QuestMenuActivity.Page.CARD)
-        else if (QuestMenuActivity.shownPage == QuestMenuActivity.Page.CARD) QuestMenuActivity.page(QuestMenuActivity.Page.CARD)
+        menu(QuestMenuActivity.Page.CARD)
     }
 
     // ---- from the scene's thread (native/quest/quest_jni.cpp): Unit, as JNI looks them up with ()V

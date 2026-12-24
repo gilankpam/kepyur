@@ -158,7 +158,7 @@ class SignalTest {
         val t = SignalTracker()
         t.update(st(), 0, false)
         val v = t.update(st(), 500, true)
-        assertEquals(Pill("Adapter unplugged", "plug it back in", Tone.CRITICAL), v.pill)
+        assertEquals(Pill("Adapter unplugged", "", Tone.CRITICAL), v.pill)
         assertEquals(Tone.CRITICAL, v.edge); assertFalse(v.showStatic)
         assertTrue(v.antennas.all { it.text == "lost" }); assertTrue(v.pulse)
     }
@@ -208,22 +208,35 @@ class SignalTest {
     }
 
     @Test fun idle_holds_the_panel_open() {
-        assertEquals(Sheet.PANEL, sheetFor(AppState.RUNNING, "idle", false))
-        assertEquals(Sheet.NONE, sheetFor(AppState.RUNNING, "watch", false))
-        assertEquals(Sheet.NONE, sheetFor(AppState.RUNNING, "scan", false))
+        assertEquals(Sheet.PANEL, sheetFor(AppState.RUNNING, "idle"))
+        assertEquals(Sheet.NONE, sheetFor(AppState.RUNNING, "watch"))
+        assertEquals(Sheet.NONE, sheetFor(AppState.RUNNING, "scan"))
     }
 
-    @Test fun unplugged_while_flying_keeps_video_view() {
-        assertEquals(Sheet.NONE, sheetFor(AppState.NO_ADAPTER, "watch", true))
-        assertEquals(Sheet.STATUS_CARD, sheetFor(AppState.NO_ADAPTER, "idle", false))
-    }
-
-    @Test fun a_replug_while_flying_keeps_video_view() {
-        for (st in listOf(AppState.PERMISSION, AppState.SWITCHING, AppState.OPENING)) {
-            assertEquals("$st", Sheet.NONE, sheetFor(st, "watch", true))
-            assertEquals("$st", Sheet.STATUS_CARD, sheetFor(st, "idle", false))
+    @Test fun only_what_the_user_must_act_on_covers_the_video_view() {
+        for (m in listOf("watch", "scan", "idle", "")) {
+            for (st in listOf(AppState.NO_ADAPTER, AppState.PERMISSION, AppState.SWITCHING, AppState.OPENING)) assertEquals("$st", Sheet.NONE, sheetFor(st, m))
+            for (st in listOf(AppState.ERROR, AppState.USB2)) assertEquals("$st", Sheet.STATUS_CARD, sheetFor(st, m))
         }
-        for (st in listOf(AppState.ERROR, AppState.USB2)) assertEquals("$st", Sheet.STATUS_CARD, sheetFor(st, "watch", true))   // the user has to act
+    }
+
+    // the app's start: no status yet
+    private val none = st(mode = "idle", ant = emptyList())
+
+    @Test fun a_start_with_no_adapter_looks_like_an_unplugged_one() {
+        val v = SignalTracker().update(none, 0, true, AppState.NO_ADAPTER)
+        assertEquals(Pill("Adapter unplugged", "", Tone.CRITICAL), v.pill)
+        assertEquals(Tone.CRITICAL, v.edge); assertTrue(v.pulse); assertTrue(v.showStatic)
+        assertEquals(listOf("lost", "lost"), v.antennas.map { it.text })   // the adapter has two
+    }
+
+    @Test fun a_start_with_the_adapter_in_is_no_warning() {
+        val t = SignalTracker(); t.update(none, 0, true, AppState.NO_ADAPTER)
+        for (s in listOf(AppState.PERMISSION, AppState.SWITCHING, AppState.OPENING)) {
+            val v = t.update(none, 100, true, s)
+            assertEquals(Tone.NONE, v.edge); assertFalse(v.pulse); assertTrue(v.showStatic)
+            assertEquals(listOf("—", "—"), v.antennas.map { it.text })
+        }
     }
 
     @Test fun a_replug_says_the_radio_is_starting() {
@@ -231,7 +244,7 @@ class SignalTest {
         t.tuned(0); t.update(st(), 500, false)
         for (s in listOf(AppState.SWITCHING, AppState.OPENING)) {
             val v = t.update(st(), 1000, true, s)
-            assertEquals(Pill("Starting the radio…", "picture returns by itself", Tone.ACCENT), v.pill)
+            assertEquals(Pill("Starting the radio…", "", Tone.ACCENT), v.pill)
             assertEquals(Tone.CRITICAL, v.edge); assertFalse(v.showStatic)   // still an old picture
         }
         assertEquals("Allow the adapter", t.update(st(), 1500, true, AppState.PERMISSION).pill?.title)

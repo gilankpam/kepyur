@@ -1,54 +1,29 @@
 package com.kepyur.app
 
-import android.animation.ObjectAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.RectF
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
-import android.view.animation.LinearInterpolator
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** The start-up message: a 64 dp disc (outline, or a spinning arc for "working"), title, words, detail, buttons. */
+/** What the user has to act on (an error, USB 2): a 64 dp disc, title, words, detail, buttons. */
 class StatusCard(ctx: Context) : FrameLayout(ctx) {
-    // draws a tone-coloured outline, or a track plus a 100 degree arc that turns
+    // a tone-coloured outline
     private class Disc(ctx: Context) : View(ctx) {
         var color = K.TEXT
-        var ring = false
-        private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-        private var spin: ObjectAnimator? = null
-
-        fun update() {
-            spin?.cancel(); rotation = 0f; spin = null
-            if (ring) {
-                val ms = dur(1200)
-                if (ms > 0 && isAttachedToWindow) spin = ObjectAnimator.ofFloat(this, ROTATION, 0f, 360f).apply {
-                    duration = ms; repeatCount = ObjectAnimator.INFINITE; interpolator = LinearInterpolator(); start()
-                }
-            }
-            invalidate()
-        }
-        override fun onAttachedToWindow() { super.onAttachedToWindow(); update() }
-        override fun onDetachedFromWindow() { spin?.cancel(); super.onDetachedFromWindow() }
+            set(v) { field = v; invalidate() }
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = ctx.dp(1.5f) }
 
         override fun onDraw(c: Canvas) {
-            val s = width / 64f
-            if (ring) {
-                val r = RectF(4 * s, 4 * s, 60 * s, 60 * s)
-                p.strokeWidth = 4 * s; p.strokeCap = Paint.Cap.ROUND
-                p.color = K.LINE; c.drawOval(r, p)
-                p.color = color; c.drawArc(r, -90f, 100f, false, p)
-            } else {
-                p.strokeWidth = context.dp(1.5f); p.color = color; p.strokeCap = Paint.Cap.BUTT
-                val h = p.strokeWidth / 2
-                c.drawOval(RectF(h, h, width - h, height - h), p)
-            }
+            p.color = color
+            val h = p.strokeWidth / 2
+            c.drawOval(h, h, width - h, height - h, p)
         }
     }
 
@@ -91,12 +66,9 @@ class StatusCard(ctx: Context) : FrameLayout(ctx) {
         addView(col, LayoutParams(ctx.dpi(540f), -2, Gravity.CENTER))
     }
 
-    // A GONE view stays attached, so stop the spinner by hand or it ticks through the whole flight.
-    fun hide() { disc.ring = false; disc.update(); visibility = GONE }
-
-    fun show(icon: Int, tone: Tone, ring: Boolean, title: String, body: String, detail: String?, buttons: List<Button>) {
+    fun show(icon: Int, tone: Tone, title: String, body: String, detail: String?, buttons: List<Button>) {
         val c = toneColor(tone)
-        disc.color = c; disc.ring = ring; disc.update()
+        disc.color = c
         glyph.setImageResource(icon); glyph.setColorFilter(c)
         this.title.text = title
         this.body.text = body
