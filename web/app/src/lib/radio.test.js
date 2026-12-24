@@ -489,3 +489,25 @@ test('usb3_with_the_systems_driver_on_it_asks_for_the_driver', async () => {
   expect(s.app.state).toBe(AppState.ERROR);
   expect(s.app.driverHint).toBe(true);
 });
+
+test('multi_no_driver_and_busy_asks_for_the_driver', async () => {
+  for (const usb3 of [['NotFound', 'not_needed'], ['not_needed', 'NotFound']]) {
+    const s = setupMulti({ devices: 2, replies: { usb3, open: busy } });
+    (await s.usb.getDevices())[usb3.indexOf('NotFound')].usbVersionMajor = 2;
+    let asked = 0;
+    s.usb.requestDevice = async () => { asked++; };
+    expect(await s.app.connect(true)).toBe(false);
+    expect(s.app.driverHint).toBe(true);
+    expect(asked).toBe(0);
+  }
+});
+
+test('unplugged_while_the_receiver_loads_is_not_the_driver', async () => {
+  const s = setup();
+  const lists = [await s.usb.getDevices(), []];
+  s.usb.getDevices = async () => lists.shift() ?? [];
+  await s.app.connect(false);
+  expect(s.app.state).toBe(AppState.ERROR);
+  expect(s.app.errorBody).toMatch(/^Unplug the adapter/);
+  expect(s.app.driverHint).toBe(false);
+});

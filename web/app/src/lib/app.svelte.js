@@ -193,7 +193,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
           continue;
         }
         if (op.ok || !BUSY.test(op.text)) break;
-        if (i === n - 1 && fromClick && !asked && !usb2.size) { // every one busy: the chooser, for an adapter not yet paired
+        if (i === n - 1 && fromClick && !asked && !usb2.size && !locked) { // every one busy: the chooser, for an adapter not yet paired
           asked = true;
           try {
             await usb.requestDevice({ filters: ADAPTERS });
@@ -218,7 +218,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
         return;
       }
       if (!op.ok) {
-        const access = /access|claim|busy|not found|LIBUSB_ERROR|permission|denied/i.test(op.text);
+        const access = n && /access|claim|busy|not found|LIBUSB_ERROR|permission|denied/i.test(op.text); // n 0: unplugged, not the driver
         return access
           ? noAccess(op.text)
           : fail('The radio did not start', 'Unplug the adapter, plug it back in and try again.', op.text);
