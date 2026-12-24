@@ -7,14 +7,33 @@ import kotlin.math.max
 
 enum class Touch { DOWN, MOVE, UP, CANCEL, NONE }
 
-/** What an event ([id]: whose) means for the finger that came first ([first]): another's is NONE, the first one lifting
- *  is UP while others stay down. */
-fun touchOf(actionMasked: Int, id: Int, first: Int): Touch = when (actionMasked) {
-    MotionEvent.ACTION_DOWN -> Touch.DOWN
-    MotionEvent.ACTION_MOVE -> Touch.MOVE
-    MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (id == first) Touch.UP else Touch.NONE
-    MotionEvent.ACTION_CANCEL -> Touch.CANCEL
-    else -> Touch.NONE
+/** The finger that came first, which alone counts: another's events are NONE, and it lifting is UP while others stay
+ *  down, with nothing more until the next touch (Android gives its id to a later finger). */
+class FirstFinger {
+    var id = -1   // -1: none
+        private set
+
+    /** [who]: whose event it is. */
+    fun on(actionMasked: Int, who: Int): Touch {
+        if (actionMasked == MotionEvent.ACTION_DOWN) { id = who; return Touch.DOWN }
+        if (id < 0) return Touch.NONE
+        return when (actionMasked) {
+            MotionEvent.ACTION_MOVE -> Touch.MOVE
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (who == id) { drop(); Touch.UP } else Touch.NONE
+            MotionEvent.ACTION_CANCEL -> { drop(); Touch.CANCEL }
+            else -> Touch.NONE
+        }
+    }
+
+    /** The rest of its touch does nothing. */
+    fun drop() { id = -1 }
+}
+
+/** The first finger's part of an event and where that is on the view; NONE: not its. */
+fun FirstFinger.on(e: MotionEvent): Triple<Touch, Float, Float> {
+    val touch = on(e.actionMasked, e.getPointerId(e.actionIndex))
+    val i = if (touch == Touch.MOVE) e.findPointerIndex(id) else e.actionIndex   // (lifting or down, the event is its own)
+    return if (touch == Touch.NONE || i < 0) Triple(Touch.NONE, 0f, 0f) else Triple(touch, e.getX(i), e.getY(i))
 }
 
 /** The side of the picture a point is toward: it stays [was] in the picture's middle and about the corners.

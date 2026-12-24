@@ -76,11 +76,17 @@ class HudLayoutTest {
             assertFalse(at, over(l.readout, l.stats))
         }
     }
+    @Test fun outlines_are_whole_on_a_phone() {   // drawn 7 outside a place, 2 wide
+        for ((w, h) in screens) for (pos in Pos.values()) for (wide in listOf(false, true)) {
+            val f = phoneFit(w, h, wide); val b = hudLayout(pos, 2, false, wide, f).readout; val v = f.visible
+            assertTrue("$w x $h $pos $wide", b.l - 8 >= v.l && b.t - 8 >= v.t && b.r + 8 <= v.r && b.b + 8 <= v.b)
+        }
+    }
     @Test fun phone_left_is_in_the_black_bar() =
         assertTrue(phoneFit(880f, 400f, false).let { hudLayout(Pos.LEFT, 2, false, fit = it).readout.r < pictureBox().l })
     @Test fun a_tiny_window_does_not_crash() { for (pos in Pos.values()) hudLayout(pos, 2, false, true, phoneFit(90f, 300f, true)) }
     @Test fun a_box_larger_than_the_screen_is_at_its_corner() =
-        assertEquals(Box(6f, 6f, 306f, 306f), Box(50f, 50f, 350f, 350f).within(Box(0f, 0f, 100f, 100f)))
+        assertEquals(Box(9f, 9f, 309f, 309f), Box(50f, 50f, 350f, 350f).within(Box(0f, 0f, 100f, 100f)))
     @Test fun stats_make_room_for_the_buttons() {
         val f = phoneFit(880f, 400f, false)
         assertTrue(hudLayout(Pos.LEFT, 2, false, fit = f, aside = 165f).stats.r <= f.visible.r - 165f)

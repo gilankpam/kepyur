@@ -21,7 +21,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
@@ -502,7 +501,7 @@ open class MainActivity : Activity() {
     }
 
     private val drag = HudDrag()
-    private var finger = -1   // the first one down, which alone counts; -1: the rest of its touch does nothing
+    private val finger = FirstFinger()
 
     /** Where a finger takes the HUD; null: it is not shown. */
     private fun hudBox(): Box? {
@@ -513,7 +512,7 @@ open class MainActivity : Activity() {
 
     /** The HUD goes back where it was taken from. */
     private fun dropDrag() {
-        if (drag.from != null) finger = -1
+        if (drag.from != null) finger.drop()
         drag.cancel()
         drawHud()
     }
@@ -619,12 +618,9 @@ open class MainActivity : Activity() {
         val slop = ViewConfiguration.get(this).scaledTouchSlop
         var downX = 0f; var downY = 0f
         root.setOnTouchListener { v, e ->
-            if (e.actionMasked == MotionEvent.ACTION_DOWN) finger = e.getPointerId(0)
-            val i = e.findPointerIndex(finger)
-            if (i < 0) return@setOnTouchListener true
-            val x = e.getX(i); val y = e.getY(i)
+            val (touch, x, y) = finger.on(e)
             val ux = fit.visible.l + x / fit.px; val uy = fit.visible.t + y / fit.px
-            when (touchOf(e.actionMasked, e.getPointerId(e.actionIndex), finger)) {
+            when (touch) {
                 Touch.DOWN -> { downX = x; downY = y; drag.down(ux, uy, hudBox(), posOf(prefs.readoutPos)) }
                 Touch.MOVE -> {
                     val was = drag.to

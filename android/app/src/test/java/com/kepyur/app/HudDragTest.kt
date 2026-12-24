@@ -37,9 +37,24 @@ class HudDragTest {
         for (p in Pos.values()) assertEquals(p, sideAt(730f, 545f, p, false))
     }
     @Test fun only_the_first_finger_counts() {
-        assertEquals(Touch.DOWN, touchOf(MotionEvent.ACTION_DOWN, 0, 0)); assertEquals(Touch.MOVE, touchOf(MotionEvent.ACTION_MOVE, 0, 0))
-        assertEquals(Touch.NONE, touchOf(MotionEvent.ACTION_POINTER_DOWN, 1, 0)); assertEquals(Touch.NONE, touchOf(MotionEvent.ACTION_POINTER_UP, 1, 0))
-        assertEquals(Touch.UP, touchOf(MotionEvent.ACTION_POINTER_UP, 0, 0)); assertEquals(Touch.NONE, touchOf(MotionEvent.ACTION_UP, 1, 0))
-        assertEquals(Touch.UP, touchOf(MotionEvent.ACTION_UP, 0, 0)); assertEquals(Touch.CANCEL, touchOf(MotionEvent.ACTION_CANCEL, 1, 0))
+        val f = FirstFinger()
+        assertEquals(Touch.DOWN, f.on(MotionEvent.ACTION_DOWN, 0)); assertEquals(Touch.MOVE, f.on(MotionEvent.ACTION_MOVE, 0))
+        assertEquals(Touch.NONE, f.on(MotionEvent.ACTION_POINTER_DOWN, 1)); assertEquals(Touch.NONE, f.on(MotionEvent.ACTION_POINTER_UP, 1))
+        assertEquals(Touch.UP, f.on(MotionEvent.ACTION_UP, 0))
+    }
+    @Test fun the_first_finger_lifting_ends_it() {
+        val f = FirstFinger(); f.on(MotionEvent.ACTION_DOWN, 0); f.on(MotionEvent.ACTION_POINTER_DOWN, 1)
+        assertEquals(Touch.UP, f.on(MotionEvent.ACTION_POINTER_UP, 0))
+        assertEquals(Touch.NONE, f.on(MotionEvent.ACTION_MOVE, 1)); assertEquals(Touch.NONE, f.on(MotionEvent.ACTION_UP, 1))
+    }
+    @Test fun a_later_finger_given_the_firsts_id_does_nothing() {   // Android reuses the ids
+        val f = FirstFinger(); f.on(MotionEvent.ACTION_DOWN, 0); f.on(MotionEvent.ACTION_POINTER_DOWN, 1)
+        f.on(MotionEvent.ACTION_POINTER_UP, 0); f.on(MotionEvent.ACTION_POINTER_DOWN, 0)
+        assertEquals(Touch.NONE, f.on(MotionEvent.ACTION_MOVE, 0)); assertEquals(Touch.NONE, f.on(MotionEvent.ACTION_POINTER_UP, 0))
+    }
+    @Test fun dropped_the_rest_of_the_touch_does_nothing() {
+        val f = FirstFinger(); f.on(MotionEvent.ACTION_DOWN, 0); f.drop()
+        assertEquals(Touch.NONE, f.on(MotionEvent.ACTION_MOVE, 0)); assertEquals(Touch.NONE, f.on(MotionEvent.ACTION_UP, 0))
+        assertEquals(Touch.DOWN, f.on(MotionEvent.ACTION_DOWN, 0))
     }
 }

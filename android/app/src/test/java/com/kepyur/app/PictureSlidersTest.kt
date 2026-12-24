@@ -8,6 +8,14 @@ class PictureSlidersTest {
         assertEquals(listOf(0, 0, 5, 5, -5, 100, -100), listOf(0f, 3.9f, 4f, 7f, -5f, 140f, -140f).map(::lookAt))
         for (v in -100..100 step 5) assertEquals(v, lookAt(v.toFloat()))   // a touch alone changes nothing
     }
+    @Test fun a_finger_that_only_rolls_changes_nothing() {
+        val d = SliderDrag(0, 10, 700f)
+        for (x in listOf(703f, 695f, 707f)) assertEquals(10, d.at(x, 8f))
+    }
+    @Test fun a_drag_counts_from_where_it_began_to_move() {
+        val d = SliderDrag(0, 10, 700f)
+        assertEquals(10, d.at(709f, 8f)); assertEquals(20, d.at(720f, 8f)); assertEquals(10, d.at(709f, 8f)); assertEquals(-100, d.at(500f, 8f))
+    }
     @Test fun rows_are_clear_of_the_hud_and_the_pill() {
         for ((w, h) in listOf(880f to 400f, 800f to 360f)) for (pos in Pos.values()) for (wide in listOf(false, true)) {
             val f = phoneFit(w, h, wide); val l = hudLayout(pos, 2, false, wide, f); val at = "$w $pos $wide"

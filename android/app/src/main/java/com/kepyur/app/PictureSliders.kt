@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -56,6 +57,17 @@ private const val SLIDER_STEP = 1.1f   // units along the line for 1 of the valu
 /** A slider's value: in steps of 5, and it catches at 0. strip_hands.cpp has the same rule (slider_at). */
 fun lookAt(v: Float): Int = if (abs(v) < 4) 0 else (v.coerceIn(-100f, 100f) / 5).roundToInt() * 5
 
+/** A finger on a slider at [x0], whose value was [from]: it counts from where it began to move, so a touch alone, or one
+ *  that rolls a little, changes nothing. */
+class SliderDrag(val i: Int, private val from: Int, private val x0: Float) {
+    private var start = Float.NaN   // NaN: not moved yet
+
+    fun at(x: Float, slop: Float): Int {
+        if (start.isNaN()) { if (abs(x - x0) <= slop) return from; start = x }
+        return lookAt(from + (x - start) / SLIDER_STEP)
+    }
+}
+
 /** The middle of a row on the phone, the ratio's after LOOK's: clear of the HUD and of the pill opposite it. */
 fun phoneRowY(pos: Pos, i: Int): Float = when (pos) { Pos.TOP -> 482f; Pos.BOTTOM -> 435f; else -> 536f } + 54 * i
 
@@ -81,11 +93,10 @@ class PictureSliders(ctx: Context, private val onLook: (i: Int, v: Int) -> Unit,
     private var pos = Pos.LEFT
     private var look = LOOK.map { 0 }
     private var wide = false
-    private var finger = -1   // the first one down; -1: none, or the rest of its touch does nothing
+    private val finger = FirstFinger()
+    private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
     private var hit: Hit = Hit.Away   // where it came down
-    private var held: Int? = null     // the slider it moves
-    private var from = 0
-    private var x0 = 0f
+    private var held: SliderDrag? = null
 
     val open get() = visibility == VISIBLE
 
@@ -100,26 +111,26 @@ class PictureSliders(ctx: Context, private val onLook: (i: Int, v: Int) -> Unit,
         invalidate()
     }
 
-    fun hide() { finger = -1; held = null; visibility = GONE }
+    fun hide() { finger.drop(); held = null; visibility = GONE }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) finger = e.getPointerId(0)
-        val i = e.findPointerIndex(finger)
-        if (i < 0) return true
-        val x = fit.visible.l + e.getX(i) / fit.px; val y = fit.visible.t + e.getY(i) / fit.px
-        when (touchOf(e.actionMasked, e.getPointerId(e.actionIndex), finger)) {
+        val (touch, px, py) = finger.on(e)
+        val x = fit.visible.l + px / fit.px; val y = fit.visible.t + py / fit.px
+        when (touch) {
             Touch.DOWN -> {
                 hit = hitAt(x, y, pos)
-                held = (hit as? Hit.Slider)?.i?.also { from = look[it]; x0 = x }
+                held = (hit as? Hit.Slider)?.let { SliderDrag(it.i, look[it.i], x) }
             }
-            Touch.MOVE -> held?.let { s ->
-                val v = lookAt(from + (x - x0) / SLIDER_STEP)
-                if (v != look[s]) { look = look.toMutableList().also { it[s] = v }; onLook(s, v) }
+            Touch.MOVE -> {
+                val d = held ?: return true
+                val v = d.at(x, slop / fit.px)
+                if (v == look[d.i]) return true   // nothing to draw
+                look = look.toMutableList().also { it[d.i] = v }
+                onLook(d.i, v)
             }
             Touch.UP -> {
                 val to = hit
-                finger = -1
                 if (held == null && hitAt(x, y, pos) == to) when (to) {
                     is Hit.Ratio -> { wide = to.wide; onWide(wide) }
                     Hit.Away -> onAway()
@@ -127,7 +138,7 @@ class PictureSliders(ctx: Context, private val onLook: (i: Int, v: Int) -> Unit,
                 }
                 held = null
             }
-            Touch.CANCEL -> { finger = -1; held = null }
+            Touch.CANCEL -> held = null
             Touch.NONE -> return true
         }
         invalidate()
@@ -136,7 +147,7 @@ class PictureSliders(ctx: Context, private val onLook: (i: Int, v: Int) -> Unit,
 
     override fun onDraw(c: Canvas) {
         c.scale(fit.px, fit.px); c.translate(-fit.visible.l, -fit.visible.t)
-        held?.let { return rows.slider(c, it, phoneRowY(pos, it), look[it], hot = true) }
+        held?.i?.let { return rows.slider(c, it, phoneRowY(pos, it), look[it], hot = true) }
         for (i in LOOK.indices) rows.slider(c, i, phoneRowY(pos, i), look[i], hot = false)
         rows.ratio(c, phoneRowY(pos, LOOK.size), wide)
     }

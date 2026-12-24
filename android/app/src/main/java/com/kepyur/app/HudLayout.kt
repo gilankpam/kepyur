@@ -42,8 +42,9 @@ fun phoneFit(w: Float, h: Float, wide: Boolean): Fit {
     return Fit(px, Box(SHEET_W / 2 - halfW, SHEET_H / 2 - halfH, SHEET_W / 2 + halfW, SHEET_H / 2 + halfH), PHONE_HUD)
 }
 
-/** Moved, never resized, to lie in [v] with a [margin]; one larger than that starts at its left and top. */
-fun Box.within(v: Box, margin: Float = 6f): Box {
+/** Moved, never resized, to lie in [v] with a [margin] (its outline is drawn up to 8 outside it); one larger than that
+ *  starts at its left and top. */
+fun Box.within(v: Box, margin: Float = 9f): Box {
     val x = maxOf(minOf(l, v.r - margin - w), v.l + margin)
     val y = maxOf(minOf(t, v.b - margin - h), v.t + margin)
     return Box(x, y, x + w, y + h)
