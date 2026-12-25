@@ -207,11 +207,6 @@ open class MainActivity : Activity() {
         hideSystemBars()
     }
 
-    override fun onStart() {
-        super.onStart()
-        if (frozen) tracker.tuned(SystemClock.elapsedRealtime())   // the last picture went with the screen: static
-    }
-
     // ---------------------------------------------------------------------------------------- picture in picture
     private val hasPip by lazy { videoView != null && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
     private val pipReady get() = hasPip && state == AppState.RUNNING && watched != null
@@ -224,7 +219,7 @@ open class MainActivity : Activity() {
 
     /** What Home does, for Android 12 on, which has to know it ahead. */
     private fun updatePip() {
-        if (!hasPip || isInPictureInPictureMode) return
+        if (Build.VERSION.SDK_INT < 31 || !hasPip || isInPictureInPictureMode) return
         val p = pipParams()
         if (p != pipSet) { pipSet = p; setPictureInPictureParams(p) }
     }
@@ -240,6 +235,7 @@ open class MainActivity : Activity() {
         if (on) { closeTune(); closeSettings(); controls.hide(); sliders.hide(); dropDrag(); if (panelShown) showPanel(false) }
         videoView?.holder?.let { giveSurface(it) }
         placePicture()
+        updatePip()   // expanded: the radio may have gone meanwhile
     }
 
     // the small window through the compositor's queue: it is not at the display's own size, and its latency does not matter
