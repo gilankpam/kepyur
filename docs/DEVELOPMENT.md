@@ -710,7 +710,11 @@ The price is colour up to 8 points paler on a noisy signal (11 to 16 at worst, 1
 `pal-10` is noisy as it is: 9.6 to 7.3 levels off the mean of its pictures, colour at 0.94. Locks and pictures are as many as
 before. Decode on the PC takes 0 to 3 % more. On the phone (vivo V2413, 20 MS/s, both antennas, 1.4 s takes, `simpleperf`
 cycles, as its clock wanders) combining, demodulating and decoding together went from 936-1025 to 979-1060 million cycles
-a second on weak PAL (+3 to 5 %), and by 2 to 2.5 % on strong PAL and NTSC: 21 to 43 million. Not measured on a Quest. The green tint of 110544's clouds and the last
+a second on weak PAL (+3 to 5 %), and by 2 to 2.5 % on strong PAL and NTSC: 21 to 43 million. The sums
+over a cell were then made in the comb's vectors, eight 16-bit entries at a time, in `measure` too: 35 to 49 % of the extra
+instructions gone (58 to 93 million a second to 33 to 60, on the phone), the pictures the same: at most 1 of 255 apart in
+32-bit floats (16 recordings, boost off and on), 2 in 16-bit ones (8), but for three lines of `pal-40` that are right at the
+threshold and are smoothed in the one and not in the other. Not measured on a Quest. The green tint of 110544's clouds and the last
 faint rings around bright sky are not this: the first is the camera's (both kinds of PAL line agree on it), the second the
 adapter's tone at its centre frequency. Test: `noise_at_one_brightness_is_calmed_there_alone`.
 

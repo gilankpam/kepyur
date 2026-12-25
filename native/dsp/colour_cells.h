@@ -112,6 +112,7 @@ private:
   bool _place_known = false, _noisy = false;  // (_noisy: what look() said)
   std::vector<float> _doubt;  // ... how much less sure the last field's is, for being off this row's (compare)
   std::vector<float> _sum;    // (scratch)
+  std::vector<T> _entries;    // (scratch: sums of kCell entries)
 };
 
 }  // namespace kp
