@@ -5,12 +5,15 @@ import org.junit.Test
 
 class QuestViewTest {
     @Test fun spots_survive_saving() {
-        val s = ScreenSpots(false, listOf(.1f, -.2f, 4.5f, 1f, .3f, 6f))
+        val s = ScreenSpots(false, listOf(.1f, -.2f, 4.5f, .5f, 1f, .3f, 6f, 1.5f))
         assertEquals(s, decodeSpots(encodeSpots(s)))
     }
 
+    @Test fun spots_from_before_the_size() =
+        assertEquals(ScreenSpots(false, listOf(.1f, -.2f, 4.5f, 1f, 1f, .3f, 6f, 1f)), decodeSpots("false;0.1;-0.2;4.5;1.0;0.3;6.0"))
+
     @Test fun bad_spots_start_afresh() {
-        for (s in listOf(null, "", "true", "true;1;2", "true;a;0;5;0;0;5", "true;NaN;0;5;0;0;5", "true;0;0;5;0;0;5;9", "x;0;0;5;0;0;5"))
+        for (s in listOf(null, "", "true", "true;1;2", "true;a;0;5;0;0;5", "true;NaN;0;5;0;0;5", "true;0;0;5;0;0;5;9", "true;0;0;5;1;0;0;5;NaN", "x;0;0;5;0;0;5"))
             assertEquals(START_SPOTS, decodeSpots(s))
     }
 

@@ -26,6 +26,7 @@ struct Placement {
     V3 eye;
     float yaw = 0, pitch = 0, dist = 1;
     float eye_yaw = 0;   // where the head faced then: a recentre keeps the angle to it
+    float size = 1;      // times view_size.hpp's
 
     V3 pos() const {
         const float c = std::cos(pitch);
@@ -42,9 +43,9 @@ constexpr float kOffAhead = 0.5236f, kUpDown = 1.3963f;   // how far off the pic
 inline float head_yaw(Q q) { return sphere(pointer::rotate(q, {0, 0, -1})).yaw; }
 
 // The same picture, placed from the head as it is now.
-inline Placement placed_from(V3 pos, Pose head) {
+inline Placement placed_from(V3 pos, Pose head, float size = 1) {
     const Sphere s = sphere({pos.x - head.p.x, pos.y - head.p.y, pos.z - head.p.z});
-    return {head.p, s.yaw, s.pitch, s.r, head_yaw(head.q)};
+    return {head.p, s.yaw, s.pitch, s.r, head_yaw(head.q), size};
 }
 
 // Where a ray meets the overlay sheet, in its units (1440 x 1080). on: it meets its plane, from its front.
@@ -58,6 +59,8 @@ inline Aim aim_at(Pose sheet, float w_m, V3 from, V3 dir) {
     const float t = o.z / -d.z, k = 1440 / w_m;
     return {true, 720 + (o.x + t * d.x) * k, 540 - (o.y + t * d.y) * k};
 }
+
+inline Sphere from(V3 v, V3 eye) { return sphere({v.x - eye.x, v.y - eye.y, v.z - eye.z}); }
 
 // One pinched hand: its direction from the head turns the picture, its reach moves it nearer or farther.
 class Drag {
@@ -80,19 +83,49 @@ class Drag {
         const float l = std::log(std::max(h.r, 0.05f) / std::max(hand0_.r, 0.05f));
         const float past = std::copysign(std::max(std::fabs(l) - kReachDead, 0.f), l);
         if (past != 0)   // it may start outside the limits: walked up to, or away from, since it was hung
-            p.dist = std::clamp(place0_.dist * std::exp(past * kReachGain), std::min(distance_for(kWidest), place0_.dist),
-                                std::max(distance_for(kNarrowest), place0_.dist));
+            p.dist = std::clamp(place0_.dist * std::exp(past * kReachGain), std::min(nearest(p.size), place0_.dist),
+                                std::max(farthest(p.size), place0_.dist));
         return p;
     }
 
   private:
-    static Sphere from(V3 v, V3 eye) { return sphere({v.x - eye.x, v.y - eye.y, v.z - eye.z}); }
     Sphere hand0_;
     Placement place0_;
 };
 
-// What is saved of a place: the angles off where the head faces, and the distance.
-struct Spot { float yaw = 0, pitch = 0, dist = kScreenM; };
+// One pinched hand on a corner: the corner goes with the hand as the eye sees it, the middle stays.
+class Resize {
+  public:
+    // right, top: which corner. wide: the picture is 16:9.
+    void start(V3 hand, const Placement& p, bool right, bool top, bool wide) {
+        const Quads q = quads(kScreenDeg, kScreenM * p.size, wide);
+        hand0_ = from(hand, p.eye);
+        place0_ = p;
+        x_ = right ? q.pic_w / 2 : -q.pic_w / 2;
+        y_ = top ? q.pic_h / 2 : -q.pic_h / 2;
+    }
+
+    // The place it began with, its size alone changed.
+    Placement move(V3 hand, V3 eye) const {
+        const Sphere h = from(hand, eye);
+        Placement p = place0_;
+        // the hand's way in the picture's plane, along the line from the middle to the corner
+        const float right = -p.dist * std::remainder(h.yaw - hand0_.yaw, 6.2831853f), up = p.dist * (h.pitch - hand0_.pitch);
+        const float to = p.size * (1 + (right * x_ + up * y_) / (x_ * x_ + y_ * y_));
+        // (it may start outside the limits, as in Drag)
+        p.size = std::clamp(to, std::min(std::max(kSmallest, p.dist / distance_for(kNarrowest)), p.size),
+                            std::max(std::min(kBiggest, p.dist / distance_for(kWidest)), p.size));
+        return p;
+    }
+
+  private:
+    Sphere hand0_;
+    Placement place0_;
+    float x_ = 1, y_ = 1;   // the corner from the middle, m
+};
+
+// What is saved of a place: the angles off where the head faces, the distance and the size.
+struct Spot { float yaw = 0, pitch = 0, dist = kScreenM, size = 1; };
 struct Spots { bool follow = true; Spot head, room; };   // one for each mode
 
 // A saved spot brought inside the limits.
@@ -100,8 +133,9 @@ inline Spot usable(Spot s, bool follow) {
     const auto in = [](float v, float low, float high, float otherwise) { return std::isfinite(v) ? std::clamp(v, low, high) : otherwise; };
     const float limit = follow ? kOffAhead : kUpDown;
     if (!follow) s.yaw = std::remainder(s.yaw, 6.2831853f);
+    const float size = in(s.size, kSmallest, kBiggest, 1);
     return {in(s.yaw, follow ? -limit : -3.1415927f, follow ? limit : 3.1415927f, 0), in(s.pitch, -limit, limit, 0),
-            in(s.dist, distance_for(kWidest), distance_for(kNarrowest), kScreenM)};
+            in(s.dist, nearest(size), farthest(size), std::clamp(kScreenM, nearest(size), farthest(size))), size};
 }
 
 // Where the picture hangs in each mode.
@@ -116,33 +150,33 @@ class Hang {
     void see(Pose head) {   // each frame the head's place is known
         if (follow_ || hung_) return;
         const float yaw = head_yaw(head.q);
-        room_ = {head.p, room_.yaw - room_.eye_yaw + yaw, room_.pitch, room_.dist, yaw};
+        room_ = {head.p, room_.yaw - room_.eye_yaw + yaw, room_.pitch, room_.dist, yaw, room_.size};
         hung_ = true;
     }
     void toggle(Pose head) {   // into the room: where it is seen now
         if (follow_) {
             const V3 p = pointer::rotate(head.q, head_.pos());
-            room_ = placed_from({head.p.x + p.x, head.p.y + p.y, head.p.z + p.z}, head);
+            room_ = placed_from({head.p.x + p.x, head.p.y + p.y, head.p.z + p.z}, head, head_.size);
             room_.pitch = std::clamp(room_.pitch, -kUpDown, kUpDown);
             hung_ = true;
         }
         follow_ = !follow_;
     }
-    void recentre(Pose head) {   // straight ahead, as far as it was; in the room level
+    void recentre(Pose head) {   // straight ahead, as far and as big as it was; in the room level
         const float yaw = head_yaw(head.q);
-        if (follow_) head_ = placed({0, 0, head_.dist});
-        else room_ = {head.p, yaw, 0, room_.dist, yaw};
+        if (follow_) head_ = placed({0, 0, head_.dist, head_.size});
+        else room_ = {head.p, yaw, 0, room_.dist, yaw, room_.size};
     }
     void room_moved() {   // the headset made the head, level, the room's origin: the same angles from it
-        room_ = placed({room_.yaw - room_.eye_yaw, room_.pitch, room_.dist});
+        room_ = placed({room_.yaw - room_.eye_yaw, room_.pitch, room_.dist, room_.size});
     }
     void put(const Placement& p) { (follow_ ? head_ : room_) = p; }
 
     Spots spots() const { return {follow_, spot(head_, true), spot(room_, false)}; }
 
   private:
-    static Placement placed(Spot s) { return {{}, s.yaw, s.pitch, s.dist, 0}; }
-    static Spot spot(const Placement& p, bool follow) { return usable({p.yaw - p.eye_yaw, p.pitch, p.dist}, follow); }
+    static Placement placed(Spot s) { return {{}, s.yaw, s.pitch, s.dist, 0, s.size}; }
+    static Spot spot(const Placement& p, bool follow) { return usable({p.yaw - p.eye_yaw, p.pitch, p.dist, p.size}, follow); }
 
     bool follow_, hung_ = false;   // hung_: room_ is a place in the room
     Placement head_, room_;

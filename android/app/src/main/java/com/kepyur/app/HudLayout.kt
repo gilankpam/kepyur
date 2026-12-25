@@ -9,7 +9,7 @@ import kotlin.math.tan
 const val SHEET_W = 1440f
 const val SHEET_H = 1080f
 const val FOCAL = 879f
-private const val PICTURE_DEG = 34   // the picture's width on the sheet at 4:3: the screen has one size, seen nearer or farther
+private const val PICTURE_DEG = 34   // the picture's width on the sheet at 4:3: the sheet has the screen's size and distance
 
 data class Box(val l: Float, val t: Float, val r: Float, val b: Float) {
     val w get() = r - l

@@ -87,7 +87,7 @@ void StripHands::drop() {
 
 StripOut StripHands::update(const HandIn hands[2], const Pose* known, Hang& hang, const StripIn& in, int64_t t) {
     const Pose head = known ? *known : Pose{};
-    const float sheet_w = quads(kScreenDeg, kScreenM).ov_w;
+    const auto sheet_w = [&] { return quads(kScreenDeg, kScreenM * hang.place().size).ov_w; };
     const int64_t dt = t - t_;
     t_ = t;
     StripOut out;
@@ -119,7 +119,7 @@ StripOut StripHands::update(const HandIn hands[2], const Pose* known, Hang& hang
         const bool points = h.ray && up.points;
         p = {up.up || held_by_ == i, h.ray && (points || held_by_ == i), false, h.from, plus(h.from, times(h.dir, 0.6f)), {}};
         const Pose sheet{hang.place().facing(), hang.place().pos()};
-        const Aim aim = points || (held_by_ == i && h.ray) ? aim_at(sheet, sheet_w, here(h.from), with_head ? rotate(back(head.q), h.dir) : h.dir) : Aim{};
+        const Aim aim = points || (held_by_ == i && h.ray) ? aim_at(sheet, sheet_w(), here(h.from), with_head ? rotate(back(head.q), h.dir) : h.dir) : Aim{};
         const Zone now = zone_at(aim, in, sliders_);
         if (now != kNowhere) s.last = now, s.last_t = t;
         const Zone zone = t - s.last_t > kZoneKept ? now : s.last;   // the ray swings as the fingers close
@@ -142,7 +142,7 @@ StripOut StripHands::update(const HandIn hands[2], const Pose* known, Hang& hang
                     held_by_ = i;
                     took_ = zone;
                     palm_ = palm;   // the palm: the fingertips move when the pinch opens
-                    if (!with_head) hang.put(placed_from(hang.place().pos(), head));
+                    if (!with_head) hang.put(placed_from(hang.place().pos(), head, hang.place().size));
                     drag_.start(palm_, hang.place());
                     break;
                 case kOpacity:
@@ -208,7 +208,7 @@ StripOut StripHands::update(const HandIn hands[2], const Pose* known, Hang& hang
     if (dotted_) {
         shown_until_ = t + kShownAfter;
         const Pose at{hang.place().facing(), hang.place().pos()};
-        const float m = sheet_w / 1440;
+        const float m = sheet_w() / 1440;
         const V3 to = plus(at.p, rotate(at.q, {(dot_x_ - 720) * m, (540 - dot_y_) * m, 0}));
         Pointing& p = pointing_[pointer];
         p.dot = true;

@@ -27,7 +27,7 @@ struct Rig {
     V3 in_room(V3 p) const { return add(head.p, pointer::rotate(head.q, p)); }
     V3 place() const { return hang.with_head() ? in_room(hang.place().pos()) : hang.place().pos(); }
     V3 unit(float x, float y) const {   // a unit of the sheet, in the room
-        const float m = quads(kScreenDeg, kScreenM).ov_w / 1440;
+        const float m = quads(kScreenDeg, kScreenM * hang.place().size).ov_w / 1440;
         const V3 p = add(hang.place().pos(), pointer::rotate(hang.place().facing(), {(x - 720) * m, (540 - y) * m, 0}));
         return hang.with_head() ? in_room(p) : p;
     }

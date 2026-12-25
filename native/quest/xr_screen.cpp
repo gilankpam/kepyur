@@ -518,7 +518,7 @@ void XrScreen::Impl::strip_frame(XrTime t, const Pose* head) {
     else if (had_slider && !strip_hands.holding()) LOG("strip: brightness %d, contrast %d, saturation %d", now.look[0], now.look[1], now.look[2]);
     else if (held && !strip_hands.holding()) {
         const Spot& at = s.follow ? s.head : s.room;
-        LOG("strip: let go, the picture %.0f° left, %.0f° up, %.2f m", double(at.yaw * 57.3f), double(at.pitch * 57.3f), double(at.dist));
+        LOG("strip: let go, the picture %.0f° left, %.0f° up, %.2f m, size %.2f", double(at.yaw * 57.3f), double(at.pitch * 57.3f), double(at.dist), double(at.size));
     }
 }
 
@@ -592,7 +592,7 @@ bool XrScreen::frame() {
 
     d.place_frame(fs.predictedDisplayTime);
     const Placement& place = d.hang.place();
-    const Quads q = quads(kScreenDeg, kScreenM, d.strip_as_set().wide);
+    const Quads q = quads(kScreenDeg, kScreenM * place.size, d.strip_as_set().wide);
     const Q turn = place.facing();
     const V3 at = place.pos();
     const XrPosef pose{{turn.x, turn.y, turn.z, turn.w}, {at.x, at.y, at.z}};

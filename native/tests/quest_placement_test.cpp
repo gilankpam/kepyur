@@ -49,7 +49,7 @@ static void drag_goes_with_the_hand() {
     const Placement down = d.move({0, -.3f, -.33f}, {}, true);   // the arm's arc: a little farther or nearer is no zoom
     assert(down.pitch < -.2f && near(down.dist, 5) && near(down.yaw, 0));
     assert(d.move({.2f, -.2f, -.35f}, {}, true).pos().x > 0);
-    assert(near(d.move({0, -.4f, -.8f}, {}, true).dist, distance_for(kNarrowest)));
+    assert(near(d.move({0, -.4f, -.8f}, {}, true).dist, farthest(1)));
     assert(near(d.move({0, -.1f, -.2f}, {}, true).dist, distance_for(kWidest)));
     puts("ok drag_goes_with_the_hand");
 }
@@ -70,19 +70,90 @@ static void pulled_from_nearer_than_the_limit() {   // walked up to since it was
     assert(near(d.move({0, -.1f, -.2f}, {}, false).dist, 1));    // pulled: no nearer, and not thrown out to the limit
     const float pushed = d.move({0, -.3f, -.6f}, {}, false).dist;
     assert(pushed > 1 && pushed < distance_for(kWidest));
-    d.start({0, -.2f, -.4f}, screen(0, 0, 9));                   // walked away from
-    assert(near(d.move({0, -.4f, -.8f}, {}, false).dist, 9));
+    d.start({0, -.2f, -.4f}, screen(0, 0, 12));                  // walked away from
+    assert(near(d.move({0, -.4f, -.8f}, {}, false).dist, 12));
     puts("ok pulled_from_nearer_than_the_limit");
+}
+
+static void drag_limits_go_with_the_size() {
+    Drag d;
+    Placement half = screen(0, 0, 2);
+    half.size = .5f;
+    d.start({0, -.2f, -.4f}, half);
+    Placement p = d.move({0, -.1f, -.2f}, {}, true);
+    assert(near(p.dist, nearest(.5f)) && near(p.size, .5f));
+    half.dist = 4;
+    d.start({0, -.2f, -.4f}, half);
+    p = d.move({0, -.4f, -.8f}, {}, true);
+    assert(near(p.dist, farthest(.5f)) && near(p.size, .5f));
+    puts("ok drag_limits_go_with_the_size");
+}
+
+static V3 hand_at(float yaw, float pitch) {
+    return {-.4f * std::sin(yaw) * std::cos(pitch), .4f * std::sin(pitch), -.4f * std::cos(yaw) * std::cos(pitch)};
+}
+
+static void corner_goes_with_the_hand() {
+    for (bool right : {true, false}) for (bool top : {true, false}) for (bool wide : {true, false}) {
+        const Quads q = quads(kScreenDeg, kScreenM, wide);
+        const float yaw = (right ? -1 : 1) * q.pic_w / 2 / 5, pitch = (top ? 1 : -1) * q.pic_h / 2 / 5;   // the corner's way from the middle
+        const Placement was = screen(.2f, -.1f, 5);
+        Resize r;
+        r.start(hand_at(0, 0), was, right, top, wide);
+        assert(near(r.move(hand_at(0, 0), {}).size, 1));
+        const Placement now = r.move(hand_at(yaw / 2, pitch / 2), {});   // half as far again
+        assert(std::fabs(now.size - 1.5f) < .02f && same(now.pos(), was.pos()) && near(now.dist, 5));
+        assert(r.move(hand_at(-yaw / 4, -pitch / 4), {}).size < .8f);
+        assert(near(r.move(hand_at(yaw, pitch), {}).size, 5 / distance_for(kWidest)));        // 60 degrees wide
+        assert(near(r.move(hand_at(-yaw, -pitch), {}).size, 5 / distance_for(kNarrowest)));   // 15
+    }
+    puts("ok corner_goes_with_the_hand");
+}
+
+static void resized_from_outside_the_limits() {   // walked up to: it looks far wider than 60 degrees
+    Resize r;
+    r.start(hand_at(0, 0), screen(0, 0, 1), true, true, false);
+    assert(near(r.move(hand_at(0, 0), {}).size, 1));
+    assert(near(r.move(hand_at(-.3f, .3f), {}).size, 1));   // no bigger
+    assert(r.move(hand_at(.1f, -.1f), {}).size < 1);
+    puts("ok resized_from_outside_the_limits");
+}
+
+static void each_mode_has_its_size() {
+    const Pose head{turned_left(1), {1, 1.5f, 2}};
+    const Spots saved{true, {.2f, -.1f, 4, .5f}, {0, 0, 5, 1.5f}};
+    Hang h(saved);
+    assert(near(h.spots().head.size, .5f) && near(h.spots().room.size, 1.5f));
+    h.recentre(head);
+    assert(near(h.place().size, .5f));
+    h.toggle(head);   // into the room: as it is seen
+    assert(near(h.place().size, .5f) && near(h.spots().room.size, .5f));
+    h.toggle(head);
+    assert(near(h.place().size, .5f));
+    Hang r({false, saved.head, saved.room});
+    assert(near(r.place().size, 1.5f));
+    r.see(head);
+    assert(near(r.place().size, 1.5f));
+    r.recentre(head);
+    assert(near(r.place().size, 1.5f));
+    r.room_moved();
+    assert(near(r.place().size, 1.5f));
+    r.toggle(head);
+    assert(near(r.place().size, .5f));   // with the head: its own
+    puts("ok each_mode_has_its_size");
 }
 
 static void usable_spots() {
     const float bad = std::nanf("");
     Spot s = usable({2, -2, 50}, true);
-    assert(near(s.yaw, .5236f) && near(s.pitch, -.5236f) && near(s.dist, distance_for(kNarrowest)));
+    assert(near(s.yaw, .5236f) && near(s.pitch, -.5236f) && near(s.dist, farthest(1)));
     s = usable({2, -2, .1f}, false);
     assert(near(s.yaw, 2) && near(s.pitch, -1.3963f) && near(s.dist, distance_for(kWidest)));
     s = usable({bad, bad, bad}, true);
     assert(s.yaw == 0 && s.pitch == 0 && s.dist == kScreenM);
+    assert(s.size == 1 && usable({0, 0, 5, bad}, true).size == 1);
+    assert(usable({0, 0, 5, 9}, true).size == kBiggest && usable({0, 0, 1, 0}, true).size == kSmallest);
+    assert(near(usable({0, 0, 9, .3f}, true).dist, farthest(.3f)) && near(usable({0, 0, 1, 2}, true).dist, nearest(2)));
     const Hang h({true, {bad, 9, 1}, {}});
     assert(h.place().yaw == 0 && near(h.place().pitch, .5236f));
     puts("ok usable_spots");
@@ -150,6 +221,10 @@ int main() {
     drag_goes_with_the_hand();
     drag_stops_at_the_limits();
     pulled_from_nearer_than_the_limit();
+    drag_limits_go_with_the_size();
+    corner_goes_with_the_hand();
+    resized_from_outside_the_limits();
+    each_mode_has_its_size();
     usable_spots();
     pins_where_it_is_seen();
     pinned_overhead_stays_when_grabbed();
