@@ -547,6 +547,54 @@ static void the_rhythm_on_line_numbers() {
   }
 }
 
+// A wrong rhythm learnt in a fade is dropped once the source shows the standard's. Every rhythm that can be learnt (a
+// step within 3 lines of the standard's, to either kind of field), from every place in the fields it can be taken up at;
+// then a good PAL signal, its field starts found both ways, as the decoder asks for them (close_line). Fields then begin
+// where the source's do and nowhere else. (Before, 28 of these 9408 never came right: four fields drawn for
+// three, a fault seen on the Quest, or every other field some lines off its place.)
+static void a_wrong_rhythm_is_unlearnt() {
+  constexpr int64_t kField = 312, kFrame = 2 * kField + 1, kSettled = 20 * kFrame, kEnd = 24 * kFrame;
+  int tried = 0, wrong = 0;
+  for (int64_t len0 = kField - 3; len0 <= kField + 3; len0++)
+    for (int64_t len1 = kField - 3; len1 <= kField + 3; len1++)
+      for (int next = 0; next < 4; next++)
+        for (int64_t phase = 1; phase < kFrame; phase += 13) {
+          FieldRhythm r;
+          FieldStart hand{-1, 0};
+          const auto at = [&](int kind, int64_t line) {
+            if (const auto f = r.found(hand, FieldStart{kind, line}, kField)) hand = *f;
+          };
+          // the standard's is given up for three starts far off it, and then each step is seen twice
+          int64_t n = -20000;
+          at(0, n);
+          for (int i = 0; i < 3; i++) at(0, n += 100);
+          const int64_t len[2] = {len0, len1};
+          const int to[2] = {next & 1, next >> 1};
+          for (int i = 0; i < 6; i++) at(to[hand.kind], hand.line + len[hand.kind]);
+          hand.line = 0;  // (taken up at line 0; the source's fields begin at `phase`)
+          const auto source = [&](int64_t line) -> std::optional<FieldStart> {
+            const int64_t q = ((line - phase) % kFrame + kFrame) % kFrame;
+            if (q != 0 && q != kField) return std::nullopt;
+            return FieldStart{q == 0 ? 0 : 1, line};
+          };
+          bool ok = true;
+          for (int64_t line = 1; line < kEnd; line++) {
+            const auto begin = [&](const std::optional<FieldStart> &f) {
+              if (!f) return;
+              hand = *f;
+              if (line >= kSettled) ok &= source(f->line) == f;
+            };
+            if (const auto s = source(line - 3)) begin(r.seen(hand, *s, kField, FieldRhythm::Signal::steady));
+            const auto run = source(line - 1);  // (a run is looked at with the line after it: pending_start)
+            if (run) begin(r.found(hand, *run, kField));
+            if (!source(line)) begin(r.overdue(hand, line));
+          }
+          tried++, wrong += !ok;
+        }
+  CHECK(wrong == 0);
+  if (shown(wrong == 0)) std::fprintf(stderr, "  %d of %d wrong rhythms stay\n", wrong, tried);
+}
+
 // The signal with the vertical sync of some fields damaged: of its 6 half lines of broad pulses, the first
 // gone(field) are blanked. 6: the field has no vertical sync; 2 or 3: it shows a line late; 1: it shows as the
 // other kind of field's.
@@ -719,38 +767,6 @@ static void smooth_lines_stay_between_their_neighbours() {
 
 // ---------------------------------------------------------------------------------------- the comb filter
 
-// A stretch of a picture (of the standard std), from the place `from` to the place `to` microseconds after the
-// hsync's edge, rows 100 to 380: its mean red, green and blue; how far its green ripples along the rows (rms about
-// each row's mean); and how far its pixels are from grey (the mean of each one's red or blue against its green,
-// whichever is further).
-struct Stretch {
-  double r = 0, g = 0, b = 0, ripple = 0, tint = 0;
-};
-static Stretch stretch(const Picture &p, double from, double to, const VideoStd &std) {
-  constexpr int kWidth = 720, kRow0 = 100, kRow1 = 380;
-  const auto px = [&](double us) {
-    return static_cast<int>(std::lround((us - std.window.start_us) / std.window.width_us * kWidth));
-  };
-  const int x0 = px(from), x1 = px(to);
-  const double across = x1 - x0, n = across * (kRow1 - kRow0);
-  Stretch m;
-  for (int y = kRow0; y < kRow1; y++) {
-    const uint8_t *row = p.px.data() + static_cast<size_t>(y) * kWidth * 4;
-    double g = 0, gg = 0;
-    for (int x = x0; x < x1; x++) {
-      const int r = row[4 * x], gr = row[4 * x + 1], bl = row[4 * x + 2];
-      m.r += r;
-      m.b += bl;
-      g += gr;
-      gg += gr * gr;
-      m.tint += std::max(std::abs(r - gr), std::abs(bl - gr));
-    }
-    m.g += g;
-    m.ripple += gg / across - (g / across) * (g / across);
-  }
-  return {m.r / n, m.g / n, m.b / n, std::sqrt(m.ripple / (kRow1 - kRow0)), m.tint / n};
-}
-
 constexpr PictureOpts kComb{.comb = true}, kNotch{.comb = false};
 
 // Stripes as fine as the subcarrier, the same on every line, are brightness: colour is the other way round on the
@@ -793,25 +809,6 @@ static const Bars &bars(const Tv &tv) {
   }
   return at->second;
 }
-// ... a bar of a picture of them (its middle, clear of its edges): as drawn, the colour sent, and how far the one's
-// red, green or blue is from the other's, the picture adjusted by o's three values. (Brightness: blanking to white is 2.5 sync depths. Colour: U and V against
-// the burst, which is 0.215 of black to white.)
-struct BarDrawn {
-  Stretch m;
-  double r, g, b, off;
-};
-static BarDrawn bar_drawn(const Picture &p, const Tv &tv, int bar, const PictureOpts &o = {}) {
-  const double depth = kBlank - kTip, white = 2.5 * depth, burst = 0.5 * depth;
-  const double from = kBar0 + kBarUs * bar + 3, to = from + 4;
-  const Stretch m = stretch(p, from, to, tv.std);
-  const Yuv &sent = kBars[bar];
-  const double y = (sent.y - kBlank) / white, u = 0.215 * sent.u / burst, v = 0.215 * sent.v / burst;
-  const double gain = 1 + o.contrast / 100.0, colour = gain * (1 + o.saturation / 100.0);
-  const auto level = [&](double c) { return std::clamp(255 * (gain * y + o.brightness / 200.0 + colour * c), 0.0, 255.0); };
-  const double r = level(1.140 * v), g = level(-0.395 * u - 0.581 * v), b = level(2.032 * u);
-  return {m, r, g, b, std::max({std::fabs(m.r - r), std::fabs(m.g - g), std::fabs(m.b - b)})};
-}
-
 // Flat colours come out at the colours that were sent, flat, with the comb filter and without: the comb is another
 // way to the same picture, not another picture.
 static void flat_colours_come_out_as_sent() {
@@ -1066,6 +1063,7 @@ int main() {
   the_picture_keeps_its_grey_through_a_jump();
   the_levels_slide_down_every_field();
   the_rhythm_on_line_numbers();
+  a_wrong_rhythm_is_unlearnt();
   fields_coast_through_a_missing_vertical_sync();
   a_field_start_found_off_is_put_right();
   a_new_rhythm_is_believed();

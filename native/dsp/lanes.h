@@ -1,4 +1,4 @@
-// kepyur: fpvDROID's (its native/dsp/lanes.h, a03c0bb), taken as it is, with its .cpp where it has one.
+// kepyur: fpvDROID's (its native/dsp/lanes.h, ac388bc), but for what only its demodulator uses.
 // fpvDROID decoder: the arithmetic a pass over a line is done in, so that the pass is written once for both: four
 // 32-bit floats to a vector (Lanes32: any machine, vec.h), or eight 16-bit ones (Lanes16: an arm64 core that has
 // ARMv8.2's FP16, half.h). A pass takes one of the two as its template argument N and goes N::kN entries at a time, in
@@ -10,8 +10,10 @@
 // reference every pointer and constant would be loaded again after every store.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <cstring>
+#include <utility>
 
 #include "half.h"
 #include "pixels.h"
@@ -24,6 +26,12 @@ namespace kp {
 template <typename V> KP_LANE_FN inline V vmin(V a, V b) { return a < b ? a : b; }
 template <typename V> KP_LANE_FN inline V vmax(V a, V b) { return a > b ? a : b; }
 template <typename V> KP_LANE_FN inline V vabs(V a) { return vmax(a, -a); }
+// f(0), f(1) ... f(n - 1), each number a constant of its own type: for loops whose steps want it at compile time
+template <int n, typename F> KP_LANE_FN inline void each_of(F f) {
+  [&]<int... I>(std::integer_sequence<int, I...>) KP_LANE_FN {
+    (f(std::integral_constant<int, I>()), ...);
+  }(std::make_integer_sequence<int, n>());
+}
 
 // p[0 .. n) with its ends held for k entries either side: p has that much room before and after it
 template <typename T> inline void hold_ends(T *p, int n, int k) {
@@ -50,10 +58,25 @@ struct Lanes32 {
   KP_LANE_FN static void store_wide(T *p, v4f v) { store4(p, v); }
   KP_LANE_FN static V all(float x) { return all4(x); }
   KP_LANE_FN static V over(V v) { return all4(1.f) / v; }
-  // of kN vectors, each one's lanes added up, side by side
-  KP_LANE_FN static V sums(const V *a) { return fours(a); }
+  // 3 kN 32-bit floats from p on: every third from the first on, from the second, from the third
+  KP_LANE_FN static std::array<V, 3> thirds(const float *p) {
+#if defined(__aarch64__)
+    const float32x4x3_t t = vld3q_f32(p);
+    return {t.val[0], t.val[1], t.val[2]};
+#else
+    const V a = load4(p), b = load4(p + 4), c = load4(p + 8);
+    const V ab = __builtin_shufflevector(a, b, 1, 2, 4, 5), bc = __builtin_shufflevector(b, c, 2, 3, 5, 6);
+    return {__builtin_shufflevector(a, bc, 0, 3, 4, 6), __builtin_shufflevector(ab, bc, 0, 2, 5, 7),
+            __builtin_shufflevector(ab, c, 1, 3, 4, 7)};
+#endif
+  }
   // of 4 vectors, each four entries added up, one four after the other
   KP_LANE_FN static V fours(const V *a) { return pairs(pairs(a[0], a[1]), pairs(a[2], a[3])); }
+  // a's and b's entries by turns, the first kN of them and the rest
+  KP_LANE_FN static V turns(V a, V b) { return __builtin_shufflevector(a, b, 0, 4, 1, 5); }
+  KP_LANE_FN static V turns_on(V a, V b) { return __builtin_shufflevector(a, b, 2, 6, 3, 7); }
+  // entry I of v, kN times
+  template <int I> KP_LANE_FN static V splat(V v) { return __builtin_shufflevector(v, v, I, I, I, I); }
   // kN pixels, 0 to kFull
   KP_LANE_FN static Px rgb(V r, V g, V b) { return rgb_px(r, g, b); }
   KP_LANE_FN static Px grey(V y) { return grey_px(y); }
@@ -77,7 +100,6 @@ struct Lanes32 {
     for (; x < n; x += 4) put(x, get(x));
   }
 
-private:
   // a's neighbours added, then b's (arm64 has an instruction for it, which clang does not make of the shuffles)
   KP_LANE_FN static V pairs(V a, V b) {
 #if defined(__aarch64__)
@@ -127,10 +149,17 @@ struct Lanes16 {
     const float16x8_t x = reinterpret_cast<float16x8_t>(v), e = vrecpeq_f16(x);
     return reinterpret_cast<V>(vmulq_f16(e, vrecpsq_f16(x, e)));
   }
-  KP_LANE_FN static V sums(const V *a) {
-    return pairs(fours(a), fours(a + 4));
+  KP_LANE_FN static std::array<V, 3> thirds(const float *p) {
+    const float32x4x3_t a = vld3q_f32(p), b = vld3q_f32(p + 12);
+    const auto half = [=](int i) KP_LANE_FN {
+      return reinterpret_cast<V>(vcvt_high_f16_f32(vcvt_f16_f32(a.val[i]), b.val[i]));
+    };
+    return {half(0), half(1), half(2)};
   }
   KP_LANE_FN static V fours(const V *a) { return pairs(pairs(a[0], a[1]), pairs(a[2], a[3])); }
+  KP_LANE_FN static V turns(V a, V b) { return __builtin_shufflevector(a, b, 0, 8, 1, 9, 2, 10, 3, 11); }
+  KP_LANE_FN static V turns_on(V a, V b) { return __builtin_shufflevector(a, b, 4, 12, 5, 13, 6, 14, 7, 15); }
+  template <int I> KP_LANE_FN static V splat(V v) { return __builtin_shufflevector(v, v, I, I, I, I, I, I, I, I); }
   KP_LANE_FN static Px rgb(V r, V g, V b) { return {{bytes(r), bytes(g), bytes(b), vdup_n_u8(255)}}; }
   KP_LANE_FN static Px grey(V y) {
     const uint8x8_t q = bytes(y);
@@ -149,11 +178,12 @@ struct Lanes16 {
     for (int x = 0; x < n; x += kN) put(x, get(x));
   }
 
-private:
-  typedef _Float16 V4 __attribute__((vector_size(8)));
   KP_HALF_CODE static inline V pairs(V a, V b) {
     return reinterpret_cast<V>(vpaddq_f16(reinterpret_cast<float16x8_t>(a), reinterpret_cast<float16x8_t>(b)));
   }
+
+private:
+  typedef _Float16 V4 __attribute__((vector_size(8)));
   // as bytes, truncated and clamped, as byte_of() (the conversion clamps)
   KP_HALF_CODE static inline uint8x8_t bytes(V v) {
     return vqmovn_u16(vcvtq_u16_f16(reinterpret_cast<float16x8_t>(v)));

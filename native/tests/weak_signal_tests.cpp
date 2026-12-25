@@ -19,7 +19,6 @@
 #include <utility>
 #include <vector>
 
-#include "burst_lock.h"
 #include "cases.h"
 #include "channel_filter.h"
 #include "decoder_tests.h"
@@ -373,50 +372,6 @@ static void a_clean_signal_reads_clean() {
                  b.sync_snr, c.sync_snr, d.sync_snr);
 }
 
-// A moderately noisy signal's colour is still taken line by line, and drawn calm, the more the noisier its sync
-// (BurstLock::calm): as it comes while the sync's snr is not known and at 50 and over, three tenths of each line's
-// own down the field and 2 cells either side along it at 30 and under, half way there at 40. By the snr of the
-// last ten judgements or so: one noisy one does not blur a clean signal's colour. NTSC only.
-static void a_moderately_noisy_signal_has_calm_colour() {
-  const auto at = [](std::initializer_list<float> snrs, bool pal = false) {
-    BurstLock b(true);
-    b.set_std(pal);
-    for (const float snr : snrs) b.sync_snr(snr);
-    return b.calm();
-  };
-  const Calm unknown = at({}), clean = at({57}), mid = at({40}), most = at({30}), under = at({20});
-  CHECK(unknown.share == 0 && clean.share == 0);
-  CHECK(std::fabs(mid.share - 0.65f) < 1e-3f && mid.cells == 1);
-  CHECK(std::fabs(most.share - 0.3f) < 1e-3f && most.cells == 2);
-  CHECK(under.share == most.share && under.cells == most.cells);
-  CHECK(at({57, 30}).share == 0 && at({57, 30, 30, 30, 30}).share > 0.5f);
-  CHECK(at({30}, true).share == 0);
-}
-
-// Line by line wants the bursts themselves clean too, not only the sync (BurstLock: behind the channel filter the
-// sync's snr rises much more than the colour's). A sync clean enough for line by line, and bursts of 0.25 MHz: with
-// a thirtieth of their power as the colour path's noise over them, line by line; as much noise as burst, averaged;
-// 2.5 times the noise, line by line still, having begun so (it goes under 2). PAL keeps line by line: it averages
-// nothing.
-static void the_colour_goes_by_its_bursts_as_well() {
-  const auto averaged = [](float noise, bool pal) {
-    BurstLock b(true);
-    b.set_std(pal);
-    for (int k = 0; k < 20; k++) b.sync_snr(40);
-    bool pal_v = false;
-    for (int64_t li = 0; li < 200; li++) b.line(Burst{std::polar(0.25f, 0.f), noise}, li, 1.5f, pal_v);
-    return b.averaging();
-  };
-  const bool clean = averaged(0.002f, false), snowy = averaged(0.0625f, false), between = averaged(0.025f, false),
-             pal = averaged(0.0625f, true);
-  const bool ok = !clean && snowy && !between && !pal;
-  CHECK(ok);
-  if (shown(ok))
-    std::fprintf(stderr, "  bursts 31 times the noise: %s; as much as the noise: %s; 2.5 times: %s; PAL as much: %s\n",
-                 clean ? "averaged" : "line by line", snowy ? "averaged" : "line by line",
-                 between ? "averaged" : "line by line", pal ? "averaged" : "line by line");
-}
-
 // A noisy signal keeps its colour. One line's burst is mostly noise then, and the decoder used to show no colour
 // (with the hold), or bands of wrong colour (without): now the bursts are averaged over many lines, and the
 // picture's colour is the clean signal's: the same hue, and the paler the larger the noise (a tenth of the clean
@@ -716,6 +671,55 @@ static void the_ridge_takes_over_under_the_follower() {
       std::fprintf(stderr, "  %.0f dB: ridge %s, the follower reads %.1f dB; a picture differs from the one before by "
                    "%.1f of 255, %.1f with the follower alone (%zu pictures, %zu)\n", cnr, w.st.ridge ? "in" : "out",
                    w.st.carrier_db, a, b, w.pics.size(), f.pics.size());
+  }
+}
+
+// The noise filter takes as much of the grain out of a flat colour in PAL as in NTSC: PAL's brightness has more noise
+// for the noise its bursts show (NoiseFilter::kDetailNoisePal; with NTSC's number a quarter more of the grain was left).
+static void the_noise_filter_takes_pals_grain_as_ntscs() {
+  const double above = 1.5;
+  double left[2] = {};
+  for (int k = 0; k < 2; k++) {
+    const std::vector<cf> x = on_a_carrier(colour_video(*kBothTv[k], 0.5, [](double) { return Yuv{2.5, 0.3, 0.2}; }), 20, above);
+    const Watched as_is = watch(x, above), filtered = watch(x, above, DecoderOpts{}, PictureOpts{.noise_filter = true});
+    CHECK(as_is.pics.size() >= 10 && as_is.st.colour && filtered.st.colour);
+    left[k] = change(filtered.pics) / change(as_is.pics);
+  }
+  const bool ok = left[0] < 0.7 && std::fabs(left[1] / left[0] - 1) < 0.1;
+  CHECK(ok);
+  if (shown(ok)) std::fprintf(stderr, "  20 dB: %.3f of the grain left in NTSC, %.3f in PAL\n", left[0], left[1]);
+}
+
+// A signal that reaches the antenna by two ways, so that its sync comes in stronger than its picture, fades to 4 dB under
+// the noise and is back. The filter and the levels can be beside it by then, each holding the other there, and it was
+// not locked again a second later in 5 of 6 such fades (stuck_lock.h). In a fade that lasts nothing starts over.
+static void a_fade_leaves_no_lock_beside_the_signal() {
+  DecoderOpts boost;
+  boost.follow_carrier = boost.ridge = true;
+  const PictureOpts three{.hold_torn = true, .noise_filter = true};
+  const double above = 1.5, from = 0.4;
+  const std::vector<cf> direct = on_a_carrier(bar_video(kPalTv, 1.9), 99, above);
+  std::vector<cf> clean(direct.size());
+  double power = 0;
+  for (size_t i = 2; i < clean.size(); i++) {
+    clean[i] = direct[i] - 0.85f * direct[i - 2];  // (the way round 30 m longer, and turned)
+    power += std::norm(clean[i]) / static_cast<double>(clean.size());
+  }
+  for (const auto &[to, seed] : {std::pair{0.8, 0}, std::pair{0.85, 1}, std::pair{0.9, 2}, std::pair{1.9, 3}}) {
+    std::vector<cf> x = clean;
+    Noise noise{0x1234567ull + static_cast<uint64_t>(seed) * 7919};
+    const double sd = std::sqrt(power * std::pow(10, 0.4) / 2);
+    for (size_t i = static_cast<size_t>(from * kFs); i < std::min(x.size(), static_cast<size_t>(to * kFs)); i++) {
+      const auto [r, q] = noise.normal2(sd);
+      x[i] += cf(static_cast<float>(r), static_cast<float>(q));
+    }
+    const Watched w = watch(x, above, boost, three);
+    const bool back = to < 1.5, ok = back ? w.st.lock_recent > 0.9f : w.st.losses == 0;
+    CHECK(ok);
+    if (shown(ok))
+      std::fprintf(stderr, "  faded from %.2f to %.2f s of 1.90: lock %.2f at the end, %llu losses, the filter %.0f MHz at "
+                   "%+.2f\n", from, to, w.st.lock_recent, (unsigned long long)w.st.losses, w.st.filter_mhz,
+                   w.st.filter_centre);
   }
 }
 
@@ -1147,13 +1151,13 @@ static const TestCase kCases[] = {
     KP_CASE(a_dropout_is_coasted_through),
     KP_CASE(a_block_missing_from_a_weak_signal),
     KP_CASE(a_clean_signal_reads_clean),
-    KP_CASE(a_moderately_noisy_signal_has_calm_colour),
-    KP_CASE(the_colour_goes_by_its_bursts_as_well),
     KP_CASE(a_noisy_signal_keeps_its_colour),
     KP_CASE(a_noisy_signals_brightness_with_the_comb_off),
     KP_CASE(a_noisy_signal_gets_a_channel_filter),
     KP_CASE(a_weak_signal_is_cleaner_with_fpvdroids_three),
     KP_CASE(the_ridge_takes_over_under_the_follower),
+    KP_CASE(the_noise_filter_takes_pals_grain_as_ntscs),
+    KP_CASE(a_fade_leaves_no_lock_beside_the_signal),
     KP_CASE(a_weak_signal_under_its_tuning_is_acquired),
     KP_CASE(the_filter_takes_of_a_colour_by_its_brightness),
     KP_CASE(the_colour_is_evened_out_behind_the_filter),

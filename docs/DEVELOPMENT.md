@@ -672,6 +672,43 @@ pictures are the ones before to a level (98 to 102 dB PSNR on `ab-still`, `ab-mo
 `gone-for-good-20`, boost off and on) and decode takes 12 to 27 % less (`ab-still` 162 -> 137 ms, `home-20` with
 the boost 207 -> 174). Test: ctest `half` (below). Not run live.
 
+**The noise filter on PAL** (2026-12-25). The filter goes by the noise read over the burst, and with PAL's burst read
+right (above) that is less: 0.188 to 0.135 of the burst on `pal-20`, 0.116 to 0.026 on flight 110544, where the burst's end
+had been taken for noise. Two things follow. PAL's brightness has more noise for that reading than NTSC's, so it has a number
+of its own (`kDetailNoisePal`, 1.25; fpvDROID has 0.8 for both): a flat colour at 20 dB keeps 0.41 of its grain in either,
+and flat parts of `pal-20` and `pal-40` are as calm as before the new comb (1.49 to 1.47 and 1.76 to 1.70 of 255; with 0.8
+1.72 and 2.06). And on a clean PAL signal the filter is off, as on NTSC ones that read the same: flight 110544's flat
+parts have a grain of 1.9 of 255 where they had 0.85, which the eye hardly finds in a still.
+
+**A lock beside the signal** (2026-12-25; `stuck_lock.h`, only with Weak signal boost). In a fade the channel filter and the
+decoder's levels can end up beside the signal and hold each other there when it is back: 43 s on a Quest. It takes a signal
+that comes by several ways, its sync stronger than its picture: on `rec/pal-20` 22 of 40 fades made with noise (0.3 to 1.3 s)
+had no good picture 2.5 s after, on `pal-40`, `r3-g15-20` and `ab-still` none, and without the boost none at all. fpvDROID
+3ecd7f4 does it too. Only the filter out and the decoder starting over, both at once, end it every time. So while more than a
+fifth of the lines are missing, for 0.25 s in all, 60 ms of the stream go through a second, plain front end and are scored as
+acquisition would; at 0.8 both are done. All 160 fades on the four recordings are then back within a second. Steady noise of 2
+to 16 dB on five recordings, 40 runs: four resets, each with more lines found after. 25 recordings and five flights, boost off
+and on: the same pictures, bit for bit. How even the carrier's envelope is was tried first and does not do: such a signal's is
+as ragged as noise. Test: `a_fade_leaves_no_lock_beside_the_signal`.
+Flown once (Quest, 20 MS/s, PAL, some five fades to -5 to +3 dB): no long loss, and one reset, locked again in 64 ms, with
+the filter already out, so not this fault. The fault itself has not been seen live with the fix.
+
+**The comb on a grid of 1.5 samples a pixel** (2026-12-25; fpvDROID's ac388bc, `line_separator.h` as of its 3ecd7f4). A line
+of 720 pixels is 54 us, 1080 samples at 20 MS/s, to the digit (54.10 us before). So a line needs two sets of
+resampler weights in place of one a pixel, and the colour and what goes with it are kept at every second pixel, in the
+colour cells and the noise filter too. The grid is right for 20 MS/s and 720 pixels alone, which are constants now
+(`video_std.h`; `DecoderOpts::width` is gone, and `kp_replay` takes 10, 20 and 40 MS/s only). Not taken: the comb over
+frames, PAL's own white, the black edge lines and the new Smooth lines. ARM instructions (qemu, M a second of video, one
+antenna): the comb 643 -> 320 on `rec/pal-40`, 650 -> 330 on `rec/home-40`, its colour cells 208 -> 154. Decode on the PC,
+ms a second, boost off / on: `home-20` 128 -> 87 / 135 -> 95, `ab-still` 127 -> 86 / 130 -> 92, `home-40` 136 -> 93 /
+146 -> 104, `pal-40` 134 -> 93 / 160 -> 115. 90 stretches of 25 recordings and three seconds each of five PAL flights: as
+many pictures, locks and losses as before in all.
+*Where the burst is read* is by the standard. fpvDROID's 5.55 to 7.2 us after the hsync reads every NTSC recording's burst
+right, but the PAL recordings' runs from 6.0 to 7.5 us, and came out at 0.85 of its size: colours a sixth too strong. PAL's
+is read from 6.0 to 7.4 (1.00 on the clean flights; 0.97 before the port). Test: `a_bursts_edges_are_no_noise`.
+On a Quest 3S, ms a second, boost off / on: strong PAL at 40 MS/s 255 -> 179 / 309 -> 233, weak NTSC at 40 336 -> 254 /
+357 -> 277, weak NTSC at 20 297 -> 212 / 328 -> 248. Live there five minutes with PAL; the colours were not compared live.
+
 **The follower's chain and the combiner in 16-bit floats** (2026-12-23). Two more stretches of the stream stay in
 16-bit floats on an arm64 core with FP16, both off with `kp_replay --no-half`:
 
@@ -686,8 +723,8 @@ the boost 207 -> 174). Test: ctest `half` (below). Not run live.
   into 16-bit floats and reach `HalfDemod` as they are (`FrontEnd::demod_halves`). The weights are worked out as
   before, in 32-bit. Only where nothing else wants the samples as 32-bit floats (`Radio::watch_analog`): Combine (not
   Best), the chip tuned 5 MHz or more beside the carrier (the blind spot repair is off there and the gain's pick
-  held), no recording, and not the 12 ms in every 500 that the SNR is read from; a bank that is not a multiple of 8
-  samples goes the 32-bit way. The two kinds take turns freely.
+  held) and no recording (the live SNR takes the few samples it needs of either: `live_snr.h`); a bank that is not a
+  multiple of 8 samples goes the 32-bit way. The two kinds take turns freely.
 
 Quest 3S, `kp_replay` on cpu2 at 1.65 GHz, both antennas, ms a second of signal, b955e37 -> the follower's chain ->
 the combiner too:

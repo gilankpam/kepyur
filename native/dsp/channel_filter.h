@@ -87,6 +87,8 @@ public:
   // After every block (`seconds` of signal): in or out, by how noisy the decoder finds the sync, and how wide and
   // where, by the levels it has. In whole MHz and quarters of one, so that it is not retuned for nothing.
   void steer(const Sync &s, double seconds);
+  // kepyur: out at once, wherever it is: the lock it went by was wrong (stuck_lock.h).
+  void let_go();
 
   // ---- demod()'s side ----
   // The filter as steer() last wanted it. True: it has changed (the caller tunes its mixer again: centre()).

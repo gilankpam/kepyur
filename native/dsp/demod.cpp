@@ -16,6 +16,7 @@
 #include "torn_lines.h"
 #include "ridge.h"
 #include "seam.h"
+#include "stuck_lock.h"
 #include "vec.h"
 #include "video.h"
 
@@ -95,6 +96,10 @@ void FrontEnd::demod_any(const cf *xs, const uint16_t *hr, const uint16_t *hq, s
                          std::vector<uint8_t> *noisy) {
   (void)hr, (void)hq;  // (arm64's alone)
   out.clear();
+  if (_stuck && _stuck->wanted()) {  // (a poor lock: what the stream shows past the filter and the follower)
+    _plain->demod_any(xs, hr, hq, n, _plain_out, nullptr);
+    _stuck->feed(_plain_out.data(), _plain_out.size());
+  }
   if (noisy) noisy->clear();
   if (_interpolate) {
     bring_up(xs, n);

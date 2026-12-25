@@ -273,6 +273,57 @@ inline bool same_pictures(const std::vector<Picture> &a, const std::vector<Pictu
   return true;
 }
 
+// A stretch of a picture (of the standard std), from the place `from` to the place `to` microseconds after the
+// hsync's edge, rows 100 to 380: its mean red, green and blue; how far its green ripples along the rows (rms about
+// each row's mean); and how far its pixels are from grey (the mean of each one's red or blue against its green,
+// whichever is further).
+struct Stretch {
+  double r = 0, g = 0, b = 0, ripple = 0, tint = 0;
+};
+inline Stretch stretch(const Picture &p, double from, double to, const VideoStd &std) {
+  constexpr int kWidth = 720, kRow0 = 100, kRow1 = 380;
+  const auto px = [&](double us) {
+    return static_cast<int>(std::lround((us - std.window.start_us) / std.window.width_us * kWidth));
+  };
+  const int x0 = px(from), x1 = px(to);
+  const double across = x1 - x0, n = across * (kRow1 - kRow0);
+  Stretch m;
+  for (int y = kRow0; y < kRow1; y++) {
+    const uint8_t *row = p.px.data() + static_cast<size_t>(y) * kWidth * 4;
+    double g = 0, gg = 0;
+    for (int x = x0; x < x1; x++) {
+      const int r = row[4 * x], gr = row[4 * x + 1], bl = row[4 * x + 2];
+      m.r += r;
+      m.b += bl;
+      g += gr;
+      gg += gr * gr;
+      m.tint += std::max(std::abs(r - gr), std::abs(bl - gr));
+    }
+    m.g += g;
+    m.ripple += gg / across - (g / across) * (g / across);
+  }
+  return {m.r / n, m.g / n, m.b / n, std::sqrt(m.ripple / (kRow1 - kRow0)), m.tint / n};
+}
+
+// ... a bar of a picture of them (its middle, clear of its edges): as drawn, the colour sent, and how far the one's
+// red, green or blue is from the other's, the picture adjusted by o's three values. (Brightness: blanking to white is 2.5 sync depths. Colour: U and V against
+// the burst, which is 0.215 of black to white.)
+struct BarDrawn {
+  Stretch m;
+  double r, g, b, off;
+};
+inline BarDrawn bar_drawn(const Picture &p, const Tv &tv, int bar, const PictureOpts &o = {}) {
+  const double depth = kBlank - kTip, white = 2.5 * depth, burst = 0.5 * depth;
+  const double from = kBar0 + kBarUs * bar + 3, to = from + 4;
+  const Stretch m = stretch(p, from, to, tv.std);
+  const Yuv &sent = kBars[bar];
+  const double y = (sent.y - kBlank) / white, u = 0.215 * sent.u / burst, v = 0.215 * sent.v / burst;
+  const double gain = 1 + o.contrast / 100.0, colour = gain * (1 + o.saturation / 100.0);
+  const auto level = [&](double c) { return std::clamp(255 * (gain * y + o.brightness / 200.0 + colour * c), 0.0, 255.0); };
+  const double r = level(1.140 * v), g = level(-0.395 * u - 0.581 * v), b = level(2.032 * u);
+  return {m, r, g, b, std::max({std::fabs(m.r - r), std::fabs(m.g - g), std::fabs(m.b - b)})};
+}
+
 // The signal as a receiver far from the transmitter gives it, from t0 to t1 (seconds). The discriminator is
 // captured by the noise part of the time, which pulls every level towards the middle of the band (left: how much
 // of the signal's swing is left), and the noise is on top (sd MHz a sample, white: about a third of it gets through

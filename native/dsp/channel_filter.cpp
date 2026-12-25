@@ -126,6 +126,12 @@ bool ChannelFilter::steer_acquiring(const Sync &s, double seconds, Shape &want) 
   return true;
 }
 
+void ChannelFilter::let_go() {
+  _acq.on = false;
+  Shape want = _want.load(std::memory_order_relaxed);
+  if (want.width > 0) out(want);
+}
+
 // Out; the levels and the sync's noise are measured afresh when it comes in again.
 void ChannelFilter::out(Shape &want) {
   want.width = 0;

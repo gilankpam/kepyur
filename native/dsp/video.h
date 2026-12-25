@@ -13,6 +13,7 @@
 #include <complex>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "carrier_span.h"
@@ -39,7 +40,7 @@ struct LineTimes {
 // the picture (finished()); until then the lines from y1 down are still the picture before's.
 struct Frame {
   const uint8_t *data;  // the whole picture, line 0 first
-  int width, height;    // DecoderOpts::width x PictureWindow::frame_lines(): 720 x 484 (NTSC) / 720 x 576 (PAL)
+  int width, height;    // kPictureWidth x PictureWindow::frame_lines(): 720 x 484 (NTSC) / 720 x 576 (PAL)
   const VideoStd *std;  // the analog standard
   int y0 = 0, y1 = height;  // the lines that are new with this frame (unless said: all of them) ...
   LineTimes times{};    // ... and when they were taken
@@ -85,7 +86,6 @@ struct DecoderStats {
 };
 
 struct DecoderOpts {
-  int width = 720;
   bool fields = true;          // true: every field, line-doubled (60/50 Hz, no combing); false: woven frames
   int std_force = 0;           // 0 auto, 1 NTSC, 2 PAL
   bool force_invert = false;   // only try sync at the high-frequency end
@@ -197,6 +197,7 @@ class ChannelFilter;
 class Ridge;
 class CarrierTrack;
 class Seam;
+class StuckLock;
 
 // IQ (at fs_in) -> [halfband x2 when fs_in < 20e6] -> DC removal -> NCO -> [halfband /2 when fs_in >= 40e6] ->
 // [channel filter, while the sync is noisy] -> FM discriminator -> Decoder. The decoder runs at 20 MS/s either way: the
@@ -286,6 +287,11 @@ private:
   // the ridge looks; no signal at all; the ridge is in; and the follower rests meanwhile
   bool _armed = false, _none = false, _weak = false, _rest = false;
   std::deque<uint8_t> _late_marks;
+  // With the follower or the ridge: a lock beside a signal that is good again (stuck_lock.h), and a front end without
+  // them and the channel filter, for its plain discriminator
+  std::unique_ptr<StuckLock> _stuck;
+  std::unique_ptr<FrontEnd> _plain;
+  std::vector<float> _plain_out;
   ChannelFilter *_chan = nullptr;  // the channel filter (channel_filter.h); null: none (DecoderOpts::channel_filter)
 };
 

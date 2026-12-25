@@ -3,6 +3,12 @@
 
 namespace kp {
 
+// The decoder's video is the discriminator's output, so many samples a second whatever the adapter's stream has
+// (FrontEnd), and it draws a line of it so many pixels wide: a sample and a half to a pixel, to the digit, which is the
+// comb filter's grid (LineSeparator).
+inline constexpr double kDecoderFs = 20e6, kSamplesPerPixel = 1.5;
+inline constexpr int kPictureWidth = 720;
+
 // The part of each field that the decoder draws, which is also the frame's size: the whole picture, with a sliver of
 // blanking round it.
 struct PictureWindow {
@@ -31,10 +37,10 @@ struct VideoStd {
 //  - PAL (pixel7a, pixel8: one quad's OSD on its chip's own grey, with no camera): the grey (the OSD's 30 columns)
 //    9.65-62.85 us, the text 10.0-62.45 us; BT.601's line is 9.78-63.11 us.
 // The sliver ahead keeps the camera's first pixels and begins after the colour burst. The one after ends ahead of
-// the next hsync and of the low-pass's ringing before it.
+// the next hsync and of the low-pass's ringing before it: 54 us in all, as long as the picture's pixels are.
 constexpr PictureWindow bt601_window(int lead, int first_line, int lines) {
-  constexpr double kAheadUs = 0.49, kAfterUs = 0.28;
-  return {lead / 13.5 - kAheadUs, 720 / 13.5 + kAheadUs + kAfterUs, first_line, lines};
+  constexpr double kAheadUs = 0.44, kWidthUs = kPictureWidth * kSamplesPerPixel * 1e6 / kDecoderFs;
+  return {lead / 13.5 - kAheadUs, kWidthUs, first_line, lines};
 }
 
 // Down: NTSC's picture lines were 19-258 and 20-259 (by field) after the line of the first broad pulse, and line

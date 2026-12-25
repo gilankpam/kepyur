@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- **With Weak signal boost on, the picture comes back after a fade** (phone, Quest and web): where the signal reached the
+  antenna by several ways at once (indoors, behind walls), the decoder could stay locked beside it once it was good again,
+  43 seconds in one walk with a Quest. It now looks at the plain signal while lines are missing, and starts over when
+  that is fine. Of 40 fades made on such a recording 22 had no good picture 2.5 seconds later, now all have within one.
+  Tried on recordings; one flight with a Quest went well, but the fault itself did not come up in it.
+- **No more 67 pictures a second from a 50 Hz camera after a fade** (phone, Quest and web): the decoder could learn a wrong
+  rhythm of the fields while the signal was bad and never drop it, and then drew four fields for the camera's three on a
+  perfect signal, until the stream was started again. Three good vertical syncs in a row now put it right. Seen twice on
+  a Quest with PAL. Tried on every rhythm it can learn wrong and on recordings, not live.
+- **The analog picture takes less CPU** (phone, Quest and web): the comb filter, which tells colour from brightness, does
+  the same with half the work. The decoder takes 22 to 30 % less time on a Quest 3S. The picture looks the same; a PAL one's
+  colours are 3 to 4 % paler, which is nearer to what the camera sends. Ported from fpvDROID. With
+  Weak signal boost, a clean PAL picture is no longer smoothed: its noise was read too high before. Run live on a Quest,
+  not on a phone or in the web app.
+- **Reading the signal strength holds the video up less** (phone, Quest and web): twice a second it kept the radio's
+  thread busy for some 30 ms on a Quest 3S at 40 MS/s, while blocks of the video piled up behind it and some were thrown
+  away. It is now a little work in each block, about a twentieth in all, and reads the same to about half a dB. A PAL
+  recording played as a 40 MS/s watch on a Quest 3S: up to 23 blocks lost in five of six runs before, none in six now.
+  Live on the Quest, PAL at 40 MS/s with both antennas: none lost in the decoder in seven minutes. Not tried live on a
+  phone or in the web app.
+- **PAL keeps its colour on a weak signal** (phone, Quest and web): it went grey as soon as the sync got noisy. On the two
+  weakest of five recorded PAL flights a half and two fifths of the picture were grey; now 5 and 7 %. A noisy NTSC picture
+  has less colour noise and fewer bands of wrong colour, and is a little paler at times. Ported from fpvDROID. On a Quest
+  3S the decoder takes half as much CPU again on weak PAL, which was grey before (0.19 to 0.30 of a core), up to 11 % more
+  on weak NTSC, and about 1 % more on strong PAL. Tried on recordings, not flown.
 - **No more false yellow warning** (phone, Quest and web): after a short stall one fps reading could come out above the
   camera's own rate, and a good picture then counted as slow, in yellow, until the next lock. Not yet tried on hardware.
 - **Picture in picture on the phone**: press Home while watching and the video goes on in a small window, with the glow and

@@ -241,6 +241,10 @@ int main(int argc, char **argv) {
   double steady_s = 0;
   int steady_n = 0, steady_none = 0;
   float steady_px = 0, steady_roll = 0;  // the largest corrections
+  if (fs_dec != 10e6 && fs_dec != 20e6 && fs_dec != 40e6) {  // (the decoder works at 20 MS/s: FrontEnd)
+    std::fprintf(stderr, "%.3f MS/s: only 10, 20 and 40 are decoded\n", fs_dec / 1e6);
+    return 1;
+  }
   FrontEnd fe(fs_dec, offset, [&](const Frame &fr) {
     fw = fr.width;
     fh = fr.height;

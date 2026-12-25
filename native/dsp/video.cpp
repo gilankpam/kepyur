@@ -26,6 +26,7 @@
 #include "half_demod.h"
 #include "ridge.h"
 #include "seam.h"
+#include "stuck_lock.h"
 #include "rings.h"
 #include "sync_levels.h"
 #include "sync_noise.h"
@@ -48,9 +49,9 @@ public:
   // picture: the switches, which whoever owns the decoder may change at any time (FrontEnd::set_picture)
   Decoder(double fs, FrameSink sink, const DecoderOpts &o, const std::atomic<PictureOpts> &picture)
       : fs(fs), sink(std::move(sink)), o(o), picture(picture), levels(fs, o.follow_levels), filter_colour(fs),
-        drawer(o.width, fs, filter_colour), sep(LineSeparator::make(fs, o.width, filter_colour, o.half_floats && half::cpu_has_fp16())),
-        comb(picture.load(std::memory_order_relaxed).comb), burst(o.hold), filt(fs, o.colour),
-        flip(fs), torn(fs), spare_row(static_cast<size_t>(o.width)), hold(fs, o.coast ? o.coast_s : 0) {
+        drawer(kPictureWidth, fs, filter_colour), sep(LineSeparator::make(filter_colour, o.half_floats && half::cpu_has_fp16())),
+        comb(picture.load(std::memory_order_relaxed).comb), filt(fs, o.colour),
+        flip(fs), torn(fs), spare_row(static_cast<size_t>(kPictureWidth)), hold(fs, o.coast ? o.coast_s : 0) {
     acq.resize(static_cast<size_t>(fs * kAcqS));
     set_std(o.std_force == 2 ? kPal : kNtsc);
     refresh_switches();
@@ -119,6 +120,7 @@ public:
     line_start -= k - whole * T;
     line_idx += static_cast<int64_t>(whole);
     hold.lost(k);
+    burst.shifted(std::remainder(2 * M_PI * std_->fsc / fs * k, 2 * M_PI));
     stream_epoch++;
     cut = true;
     low = longrun = line_has_longrun = false;
@@ -135,6 +137,16 @@ public:
   void start_over() {
     if (acquiring || static_cast<double>(lines) * T / fs < 0.2) restart_acquisition();
   }
+
+  // The lock is poor: fewer than half of the lines lately found their hsync (256 lines at least since the
+  // acquisition). Not while acquiring.
+  bool poor() const { return recent_n >= 256 && 2 * recent_locked < recent_n; }
+
+  // ... or fewer than four fifths, where a good signal has 19 in 20: enough to ask why (stuck_lock.h).
+  bool wanting() const { return recent_n >= 256 && 5 * recent_locked < 4 * recent_n; }
+
+  // The lock was beside the signal (stuck_lock.h): acquired anew.
+  void let_go() { restart_acquisition(); }
 
   // A block of discriminator output, MHz.
   // Each piece of up to kPiece samples goes through in two passes. First the filters over the whole piece
@@ -404,9 +416,9 @@ private:
     rhythm.reset();
     T = s.T_us * 1e-6 * fs;
     hold.set_std(T);
-    fieldA.assign(static_cast<size_t>(o.width) * s.window.lines * 4, 0);
+    fieldA.assign(static_cast<size_t>(kPictureWidth) * s.window.lines * 4, 0);
     fieldB = fieldA;
-    frame.assign(static_cast<size_t>(o.width) * s.window.frame_lines() * 4, 0);
+    frame.assign(static_cast<size_t>(kPictureWidth) * s.window.frame_lines() * 4, 0);
     row_t.assign(s.window.lines, 0);
     torn.set_std(s);
     part_y = 0;
@@ -459,16 +471,20 @@ private:
     }
   }
 
-  // The lock is poor: fewer than half of the lines lately found their hsync (256 lines at least since the
-  // acquisition). Not while acquiring.
-  bool poor() const { return recent_n >= 256 && 2 * recent_locked < recent_n; }
-
   // The signal is plainly the other way up from how it was acquired (UpsideDown): it is acquired again.
   void upside_down(const UpsideDown::Scores &s) {
     KP_LOGI("video: lost lock (upside down: the signal scores %.2f the other way up, %.2f the way it was acquired), "
             "re-acquiring",
             s.other, s.own);
     restart_acquisition();
+  }
+
+  // The signal may be anywhere now, in time and in its subcarrier's phase: no line is combed with one from before, the
+  // colour's reference looks for it, and a vertical sync under way was cut.
+  void signal_moved() {
+    stream_epoch++;
+    burst.moved();
+    vert.reset();
   }
 
   // The lock is lost: the signal is acquired again.
@@ -489,9 +505,8 @@ private:
     miss_run = stray_run = 0;
     last_stray = -1;
     hs_len = 0;
-    stream_epoch++;
+    signal_moved();
     hold.restart();
-    vert.reset();
     noise.restart();
     snr_now = 0;
   }
@@ -576,13 +591,16 @@ private:
     const bool picture = in_picture(l.k);
     if (picture && locked && !own && !hold.holding()) levels.measure(R, ls);
     if (picture && pic.hold_torn) torn.line(l.k, ls, T, levels.sign, {levels.tip, levels.blank});
-    if (comb) comb_line(l, picture, locked);
-    else if (picture) notch_line(l, locked);
+    // A clean signal's line that ends without an hsync is one that interference has torn. (Not where the levels have
+    // jumped, the line's own being known; nor the picture's last, which may end at an equalising pulse.)
+    const bool torn_line = !locked && !own && clean() && l.k < std_->window.lines - 1;
+    if (comb) comb_line(l, picture, torn_line);
+    else if (picture) notch_line(l, torn_line);
   }
 
   // ... through the notch chain: its burst out of the colour ring, and the line into its row (line_draw.h).
-  void notch_line(LineInfo &l, bool locked) {
-    l.colour = colour(filt.burst(R, l.ls), locked);
+  void notch_line(LineInfo &l, bool torn_line) {
+    l.colour = colour(filt.burst(R, l.ls), torn_line);
     const LevelPair lv = drawn_against(l);
     drawer.draw(row_to_draw(l.k), R, l, DrawParams{levels.sign, lv.tip, lv.blank, filt.cdel(), pic.look()});
     row_drawn(l.k);
@@ -592,27 +610,28 @@ private:
   // there. Then the line it is combed with above it is drawn (the line before it, NTSC; two before it, PAL), now
   // that this one is in. (picture: the line is one of the picture's. The separator is told of the others too: the
   // lines after the picture's last bring its last rows.)
-  void comb_line(const LineInfo &l, bool picture, bool locked) {
-    const LineSeparator::Place at{l.field, l.k, stream_epoch};
-    if (picture) sep->refer(colour(sep->take(R, l.ls, at, levels.sign, drawn_against(l)), locked));
+  void comb_line(const LineInfo &l, bool picture, bool torn_line) {
+    const LineSeparator::Place at{l.field, l.k, stream_epoch, fields_seen};
+    if (picture) sep->refer(colour(sep->take(R, l.ls, at, levels.sign, drawn_against(l)), torn_line));
     else sep->pass(at);
     const int64_t above = l.k - sep->lag();
     if (in_picture(above) && sep->draw(row_to_draw(above), pic.look())) row_drawn(above);
   }
 
+  // Is the signal a clean one, by the last lines' sync? (fpvDROID's kLearnSnr. Without the hold its snr is not measured:
+  // it counts as clean.)
+  bool clean() const { return !hold.holding() && (!o.hold || snr_now >= 36); }
+
   // What the burst lock makes of a line's burst (b; none: it was not there to measure): whether the line is in
-  // colour, and the reference its colour is drawn against.
-  LineColour colour(const std::optional<Burst> &b, bool locked) {
-    // (in colour: a line whose hsync was found, or one the hold has the start of, for a noisy signal's colour)
-    const bool wanted = o.colour && (locked || (hold.holding() && burst.averaging()));
-    LineColour c;
+  // colour, and the reference its colour is drawn against. A torn line is grey: its noise stays out of the reference, and
+  // no line is combed with it. A noisy signal's line has its colour whether its hsync was found or not: the grid has
+  // its start all the same.
+  LineColour colour(const std::optional<Burst> &b, bool torn_line) {
+    if (!b || !o.colour || torn_line) return {};
     // (the burst rides at blanking: the size it is judged by is what the 10 MHz channel leaves of it there)
     const float depth = (levels.blank - levels.tip) * filter_colour.left_by_chip(levels.sign * levels.blank);
-    c.on = wanted && b && burst.line(*b, line_idx, depth, c.v_switched);
-    c.phase = burst.phase();
-    c.size = burst.size();
-    if (c.on) c.calm = burst.calm();
-    if (c.on && pic.noise_filter) c.noise = burst.noise();
+    LineColour c = burst.line(*b, line_idx, depth);
+    if (!pic.noise_filter) c.noise.filter = 0;
     return c;
   }
 
@@ -621,7 +640,7 @@ private:
 
   // Row k of the field being built, as pixels.
   uint32_t *field_row(int64_t k) {
-    return reinterpret_cast<uint32_t *>((cur_field == 0 ? fieldA : fieldB).data()) + static_cast<size_t>(k) * o.width;
+    return reinterpret_cast<uint32_t *>((cur_field == 0 ? fieldA : fieldB).data()) + static_cast<size_t>(k) * kPictureWidth;
   }
 
   // ... or, where the row is held (Hold torn lines, torn_lines.h), a spare row in its place: the field's own row
@@ -646,7 +665,7 @@ private:
   // Frame lines [part_y, y1) of the field being drawn into the frame, interpolated (smooth lines) or each of the
   // field's lines twice (DecoderOpts::fields), and the frame to the sink with those lines new.
   void put_part(int y1) {
-    const int W = o.width, A = std_->window.lines;
+    const int W = kPictureWidth, A = std_->window.lines;
     y1 = std::min(y1, std_->window.frame_lines());
     if (y1 <= part_y) return;
     const bool upper = cur_field == 1;
@@ -680,14 +699,14 @@ private:
   void field_done() { put_part(std_->window.frame_lines()); }
   // A frame woven from two fields (not DecoderOpts::fields)
   void emit(const std::vector<uint8_t> &a, const std::vector<uint8_t> &b) {
-    weave(a.data(), b.data(), o.width, std_->window.lines, frame.data());
+    weave(a.data(), b.data(), kPictureWidth, std_->window.lines, frame.data());
     emit_frame(0, std_->window.frame_lines(), {});
   }
   // The frame to the sink, its lines [y0, y1) new
   void emit_frame(int y0, int y1, const LineTimes &t) {
     const int H = std_->window.frame_lines();
     if (y1 >= H) frames_out++;
-    if (sink) sink(Frame{frame.data(), o.width, H, std_, y0, y1, t});
+    if (sink) sink(Frame{frame.data(), kPictureWidth, H, std_, y0, y1, t});
   }
 
   // The line in hand is closed, and the next begins at next_start. moved: its sync was at other levels than the
@@ -786,9 +805,8 @@ private:
     if (v.rephased) {  // the signal had moved, and the grid is on it again
       calm_n = 0;
       rephases++;
-      stream_epoch++;
+      signal_moved();
       rhythm.doubt();
-      vert.reset();
     }
     return v.next;
   }
@@ -881,7 +899,7 @@ private:
     last_stray = edge;
     if (stray_run >= 6 && miss_run >= 4) {
       rephases++;
-      stream_epoch++;
+      signal_moved();
       if (faint()) rhythm.doubt();
       else rhythm.forget();
       // In the log every time, with how far the grid moved (the shorter way round), because that says why. A
@@ -898,7 +916,6 @@ private:
       stray_run = 0;
       miss_run = 0;
       hold.jumped();
-      vert.reset();
     }
   }
 };
@@ -931,6 +948,11 @@ FrontEnd::FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderO
 #if defined(__aarch64__)
   if (in16 && _decimate && (!_ridge || _track)) _half_demod = new HalfDemod(_h, _chan, _track);
 #endif
+  if (_ridge || _track) {
+    _stuck = std::make_unique<StuckLock>(_fs_out);
+    _plain = std::make_unique<FrontEnd>(fs_in, shift_hz, FrameSink{}, DecoderOpts{.channel_filter = false});
+    delete std::exchange(_plain->_dec, nullptr);  // (only its demod() is used, and a decoder is 9 MB)
+  }
   if (_interpolate) _seam = new Seam(fs_in, shift_hz);
   if (_interpolate) _dec->chip_filter(static_cast<float>(-shift_hz / 1e6));  // (10 MS/s: the 10 MHz channel)
   set_shift(shift_hz);
@@ -968,7 +990,15 @@ void FrontEnd::decode(const std::vector<float> &d, double t_end, const uint8_t *
   // a moment after it, which matters to a few lines' colour when the filter changes)
   if (_chan) _dec->filtered_by(_chan->in_use());
   _dec->push_block(d.data(), d.size(), t_end, noisy);
-  if (_chan) _chan->steer(_dec->sync(), static_cast<double>(d.size()) / _fs_out);
+  const double seconds = static_cast<double>(d.size()) / _fs_out;
+  if (_stuck && _stuck->stuck(_dec->wanting(), seconds)) {
+    KP_LOGI("video: lost lock (the signal scores %.2f without the filter, which was at %+.2f MHz), re-acquiring without it",
+            _stuck->score(), _chan->in_use().centre);
+    _chan->let_go();
+    _dec->let_go();
+  } else if (_chan) {
+    _chan->steer(_dec->sync(), seconds);
+  }
   if (_ridge && _dec->line_samples() > 0) _ridge->set_line(_dec->line_samples(), _dec->field_lines());
   _period.store(static_cast<float>(_dec->period()), std::memory_order_relaxed);
 }
