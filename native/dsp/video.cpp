@@ -80,6 +80,7 @@ public:
     s.burst_err = burst.err();
     s.holding = hold.holding();
     s.holds = hold.holds();
+    s.rows_drawn = torn.rows();
     s.rows_torn = torn.rows_torn();
     s.rows_held = torn.rows_held();
     s.sync_snr = sync_snr();
@@ -165,7 +166,7 @@ public:
     while (cnt > 0) {
       const size_t pn = std::min(cnt, kPiece);
       lp[0] = med_b, lp[1] = med_a;
-      if (pic.hold_torn) torn.keep(n, d0, marks, static_cast<size_t>(d - d0), pn);
+      torn.keep(n, d0, marks, static_cast<size_t>(d - d0), pn);
       filt.run(R, d, pn, lp + 2, comb);
       // (the middle one of three, by value: through std::min and max on the array itself the compilers made
       // branches of it, taken by the noise, and it cost more than the filters)
@@ -590,7 +591,7 @@ private:
     l.own = own;
     const bool picture = in_picture(l.k);
     if (picture && locked && !own && !hold.holding()) levels.measure(R, ls);
-    if (picture && pic.hold_torn) torn.line(l.k, ls, T, levels.sign, {levels.tip, levels.blank});
+    if (picture) torn.line(l.k, ls, T, levels.sign, {levels.tip, levels.blank});
     // A clean signal's line that ends without an hsync is one that interference has torn. (Not where the levels have
     // jumped, the line's own being known; nor the picture's last, which may end at an equalising pulse.)
     const bool torn_line = !locked && !own && clean() && l.k < std_->window.lines - 1;
@@ -647,7 +648,7 @@ private:
   // keeps what the frame before had. The line is drawn all the same, for what the drawers carry on from one row
   // into the next (PAL's mean with the line before, a noisy signal's calm colour).
   uint32_t *row_to_draw(int64_t k) {
-    const bool held = pic.hold_torn && torn.hold_row(cur_field, k, comb ? sep->lag() : 0);
+    const bool held = torn.hold_row(cur_field, k, comb ? sep->lag() : 0, pic.hold_torn);
     return held ? spare_row.data() : field_row(k);
   }
 

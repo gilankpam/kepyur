@@ -384,9 +384,9 @@ fpvDROID syncs take only its analog and shared changes; its HDZero code is left 
 
 ## Picture grade
 
-The glow turns amber when the watch's status says `"picture":"poor"` (`radio/picture_grade.h`): a half second's
-mean of the sync's depth over its noise under a line, ok again past a second one. Lines in `radio/radio.h`, set on
-recordings (2026-12-17) by where a frame turns hard to fly on; not yet checked in the air.
+The glow turns amber when the watch's status says `"picture":"poor"` (`radio/picture_grade.h`): by either of two
+measures, each over half a second, poor past one line and ok again past a second one. The Stabilizer lets its roll
+correction go by the same word. Lines set on recordings by where a frame turns hard to fly on; not yet checked in the air.
 
 - **Analog, `sync_snr`** (the sync's depth over its noise): poor under 7, ok over 9. `kp_replay` prints it.
 
@@ -400,6 +400,22 @@ recordings (2026-12-17) by where a frame turns hard to fly on; not yet checked i
   | `snow20`, `snow40` (held) | 1.6-3.5 | snow |
 
   (`bench1m-*`, `edge1-4-*`, `far-*`: no analog carrier found, read 0, left out.)
+
+- **Torn lines** (`TornGrade`, 2026-12-25): poor over 15 % of the rows drawn, ok under 7 %; a lock's first half second
+  does not count, the channel filter comes in then. The rows are those Hold torn lines finds (`dsp/torn_lines.h`), counted
+  with it off too. Weak signal boost quiets the sync and not all of the picture: with it on the sync read 8 to 45 on the
+  two worst Quest takes, whose picture was torn, and never went under 7. `kp_replay` prints the share per second, the
+  app's status line the counts. Seconds with the grade poor, boost on / off:
+
+  | recording | before | now |
+  |---|---|---|
+  | Quest take `110559` (torn from 5 to 9 s) | none / none | 5.3-9.4 / 5.3-10 |
+  | Quest take `110613` (torn from 1.5 to 4 s) | none / 2.4-4.1 | 2.3-4.0 / 1.8-5.8 |
+  | the other three Quest takes | none / none | none / none |
+  | `home-20`, `home-40` (first 10 s: short fades) | none / none | 5.9-7.6, 5.3-5.8 / the same, and `home-40` from 9.5 (snow) |
+  | `edge-gone`, `snow20` | none / all | none, all / all |
+
+  The antennas' dB is no measure of it: with the boost `edge-gone` has a fair picture at -4 dB.
 
 ## Speed
 

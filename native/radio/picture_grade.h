@@ -35,4 +35,32 @@ class PictureGrade {
   int64_t t0_ = 0, last_ms_ = -1;
 };
 
+// The picture's torn lines (dsp/torn_lines.h), for the same edges: a weak signal's sync can read clean where its picture
+// is torn (Weak signal boost quiets the one and not the other). Poor once more than kPoor of a window's rows were torn,
+// ok again once fewer than kOk were. A lock's first kSettleMs do not count: the channel filter comes in, and a good
+// picture's rows are torn until it has.
+class TornGrade {
+ public:
+  // Set on recordings by where the picture is torn (docs/DEVELOPMENT.md, "Picture grade").
+  // shortcut: first guess from recordings, confirm in the air
+  static constexpr float kPoor = 0.15f, kOk = 0.07f;
+  static constexpr int64_t kSettleMs = 500;
+
+  // The decoder's counts as they stand (DecoderStats): rows torn, rows drawn, acquisitions.
+  void add(uint64_t torn, uint64_t drawn, uint64_t acquisitions, int64_t now_ms) {
+    if (acquisitions != acquisitions_) acquisitions_ = acquisitions, lock_ms_ = now_ms;
+    const uint64_t t = torn - torn_, d = drawn - drawn_;
+    torn_ = torn, drawn_ = drawn;
+    if (d == 0 || now_ms - lock_ms_ < kSettleMs) return;
+    clean_.add(1 - static_cast<float>(t) / static_cast<float>(d), static_cast<double>(d), now_ms);
+  }
+  bool poor() const { return clean_.poor(); }
+  void reset() { *this = {}; }  // another decoder: its counts begin at 0
+
+ private:
+  PictureGrade clean_{1 - kPoor, 1 - kOk};  // the share of rows that are not torn
+  uint64_t torn_ = 0, drawn_ = 0, acquisitions_ = 0;
+  int64_t lock_ms_ = 0;
+};
+
 }  // namespace kp

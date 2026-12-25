@@ -433,6 +433,7 @@ void Radio::decode_analog_loop() {
   double busy = 0, cpu_t0 = thread_cpu_s();
   int64_t t0 = now_ms(), graded_ms = 0;
   PictureGrade grade(kPoorSyncSnr, kOkSyncSnr);
+  TornGrade torn;
   while (!_stop) {
     DBlock blk;
     {
@@ -449,7 +450,7 @@ void Radio::decode_analog_loop() {
       _fps_t0_ms = now_ms();
       for (auto &s : _lat_sum) s = 0;
       _lat_n = 0;
-      grade.reset(), _picture_poor = false;
+      grade.reset(), torn.reset(), _picture_poor = false;
       _steady_on = false;  // another stream: the stabilizer starts over
     }
     _lat_blk[0] = blk.usb_q_ms, _lat_blk[1] = blk.demod_ms;
@@ -460,9 +461,12 @@ void Radio::decode_analog_loop() {
     cur->cut_at(blk.cuts);
     cur->decode(blk.d, 0, blk.noisy.empty() ? nullptr : blk.noisy.data());
     busy += std::chrono::duration<double>(Clock::now() - ta).count();
-    if (const int64_t now = now_ms(); now - graded_ms >= 100) {  // the sync's noise, 10 times a second (0: not known)
+    if (const int64_t now = now_ms(); now - graded_ms >= 100) {  // 10 times a second
       graded_ms = now;
-      if (const float snr = cur->stats().sync_snr; snr > 0) grade.add(snr, 1, now), _picture_poor = grade.poor();
+      const DecoderStats s = cur->stats();
+      if (s.sync_snr > 0) grade.add(s.sync_snr, 1, now);  // (0: not known)
+      torn.add(s.rows_torn, s.rows_drawn, s.acquisitions, now);
+      _picture_poor = grade.poor() || torn.poor();
     }
     {
       std::lock_guard<std::mutex> l(_dqm);
@@ -615,7 +619,7 @@ void Radio::log_status_analog() {
   KP_LOGI("status: watch %.1f MHz, antennas %d (a %.0f b %.0f dB), cpu dsp %.0f%% demod %.0f%% decode %.0f%%, dropped usb "
           "%llu demod %llu decode %llu, restarts %llu, dropped banks %llu, "
           "reopens %llu, gain retries %u, %s %s%s lock %.2f fps %.0f, acq %llu lost %llu rephase %llu, holds %llu, fields "
-          "coasted %llu, sync snr %.0f, filter %.0f MHz at %+.2f (levels %.0f spectrum %.0f, %llu changes), cpu time: dsp %.0f%% "
+          "coasted %llu, sync snr %.0f, rows torn %llu of %llu, filter %.0f MHz at %+.2f (levels %.0f spectrum %.0f, %llu changes), cpu time: dsp %.0f%% "
           "demod %.0f%% decode %.0f%%, usb gaps 2/5/8 ms: %llu/%llu/%llu, latency usb queue %.1f demod %.1f decode queue %.1f "
           "decode %.1f field %.1f display %.1f screen %.1f = %.1f ms", _watch_hz / 1e6, _ants.load(), _ant_snr[0],
           _ant_snr[1], _load * 100, _mload * 100, _dload * 100,
@@ -625,7 +629,8 @@ void Radio::log_status_analog() {
           (unsigned long long)_reopens.load(), _rx ? _rx->status().gain_retries : 0u, _vstats.std_name, _vstats.colour ? "colour" : "grey", _vstats.holding ? " held" : _vstats.ridge ? " ridge" : "", _vstats.lock_recent, _fps,
           (unsigned long long)_vstats.acquisitions, (unsigned long long)_vstats.losses,
           (unsigned long long)_vstats.rephases, (unsigned long long)_vstats.holds,
-          (unsigned long long)_vstats.fields_coasted, _vstats.sync_snr, _vstats.filter_mhz,
+          (unsigned long long)_vstats.fields_coasted, _vstats.sync_snr,
+          (unsigned long long)_vstats.rows_torn, (unsigned long long)_vstats.rows_drawn, _vstats.filter_mhz,
           _vstats.filter_centre, _vstats.filter_levels, _vstats.filter_spectrum,
           (unsigned long long)_vstats.filter_changes, _cpu * 100, _mcpu * 100, _dcpu * 100,
           (unsigned long long)_usb_gaps[0].load(), (unsigned long long)_usb_gaps[1].load(),

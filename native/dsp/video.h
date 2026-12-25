@@ -81,8 +81,9 @@ struct DecoderStats {
   float filter_centre = 0;                // ... its middle as the samples now coming went through it (MHz) ...
   float filter_levels = 0, filter_spectrum = 0;  // ... the width each rule last asked for (ChannelFilter::by_levels) ...
   uint64_t filter_changes = 0;            // ... and how often it has come in, gone out or been retuned
-  // Hold torn lines (PictureOpts::hold_torn): rows drawn torn, and rows shown as they were a frame ago
-  uint64_t rows_torn = 0, rows_held = 0;
+  // The picture's rows (torn_lines.h): drawn, those of them that were torn, and shown as they were a frame ago
+  // instead (PictureOpts::hold_torn)
+  uint64_t rows_drawn = 0, rows_torn = 0, rows_held = 0;
 };
 
 struct DecoderOpts {

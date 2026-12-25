@@ -299,6 +299,40 @@ static void test_picture_grade() {
   assert(!g.poor());
 }
 
+// The share of torn lines: poor past one line, ok again under the other, by the half second. The first half second of
+// a lock does not count, and the grade there was before it stays. The counts only grow: what they grew by counts.
+static void test_torn_grade() {
+  TornGrade g;
+  uint64_t torn = 0, drawn = 0, locks = 1;
+  int64_t now = 0;
+  const auto run = [&](int percent, int ms) {  // 10 readings a second, 1000 rows in each
+    for (int k = 0; k < ms; k += 100) torn += static_cast<uint64_t>(10 * percent), drawn += 1000, now += 100, g.add(torn, drawn, locks, now);
+  };
+  run(90, 500);
+  assert(!g.poor());  // the lock's start
+  run(0, 1200);
+  assert(!g.poor());
+  run(25, 1200);
+  assert(g.poor());
+  run(10, 1200);
+  assert(g.poor());   // between the two lines: as it was
+  locks++, run(0, 500);
+  assert(g.poor());   // locked anew: not judged yet
+  run(0, 1200);
+  assert(!g.poor());
+  run(10, 1200);
+  assert(!g.poor());
+  run(25, 1200);
+  assert(g.poor());
+  g.reset(), torn = drawn = 0;  // another decoder, its counts from 0
+  assert(!g.poor());
+  run(90, 500), run(0, 1200);
+  assert(!g.poor());
+  // no rows drawn (no picture): nothing to judge
+  for (int k = 0; k < 20; k++) now += 100, g.add(torn, drawn, locks, now);
+  assert(!g.poor());
+}
+
 // A carrier of `size` counts turning through every phase, cut off at +-limit as the chip's converter does.
 static std::vector<std::complex<float>> carrier(float size, float limit) {
   std::vector<std::complex<float>> v(8192);
@@ -426,6 +460,7 @@ int main() {
   test_levels_trusted_only_when_clean();
   test_seen_span_runs_past_an_edge();
   test_picture_grade();
+  test_torn_grade();
   std::puts("radio_unit: ok");
   return 0;
 }

@@ -285,7 +285,7 @@ int main(int argc, char **argv) {
   size_t n_half = 0;
   double t_demod = 0, t_decode = 0, t_combine = 0;
   size_t done = 0, next_report = static_cast<size_t>(fs);
-  uint64_t last_frames = 0;
+  uint64_t last_frames = 0, last_drawn = 0, last_torn = 0;
   const auto t0 = std::chrono::steady_clock::now();
   std::mt19937 burst_rng(burst_seed);
   double burst_at = 0.5 + 0.1 * (burst_rng() % 1000) / 1000, hole = 0;
@@ -354,14 +354,15 @@ int main(int argc, char **argv) {
     if (done >= next_report) {
       next_report += static_cast<size_t>(fs);
       const auto s = fe.stats();
-      std::fprintf(stderr, "t=%5.1fs %s %s lock(recent) %.2f lines %llu/%llu fields %llu frames +%llu acq %llu lost %llu tip %.2f blank %.2f sync snr %.1f filter %.0f MHz%s%s peak %.0f colour %s (burst err %.2f)\n",
+      std::fprintf(stderr, "t=%5.1fs %s %s lock(recent) %.2f lines %llu/%llu fields %llu frames +%llu acq %llu lost %llu tip %.2f blank %.2f sync snr %.1f torn %.0f%% filter %.0f MHz%s%s peak %.0f colour %s (burst err %.2f)\n",
                    done / fs, s.acquiring ? "ACQ " : "LOCK", s.std_name, s.lock_recent, (unsigned long long)s.lines_locked,
                    (unsigned long long)s.lines, (unsigned long long)s.fields, (unsigned long long)(s.frames - last_frames),
-                   (unsigned long long)s.acquisitions, (unsigned long long)s.losses, s.tip, s.blank, s.sync_snr, s.filter_mhz,
+                   (unsigned long long)s.acquisitions, (unsigned long long)s.losses, s.tip, s.blank, s.sync_snr,
+                   100.0 * (s.rows_torn - last_torn) / std::max<uint64_t>(1, s.rows_drawn - last_drawn), s.filter_mhz,
                    s.holding ? " held" : "", s.ridge ? " ridge" : "", s.ridge_peak, s.colour ? "on" : "off", s.burst_err);
       if (both) std::fprintf(stderr, "         antennas: a %.1f dB, b %.1f dB\n", combiner.snr_db(0), combiner.snr_db(1));
       if (o.ridge && o.follow_carrier) std::fprintf(stderr, "         the follower reads %.1f dB\n", s.carrier_db);
-      last_frames = s.frames;
+      last_frames = s.frames, last_drawn = s.rows_drawn, last_torn = s.rows_torn;
     }
   }
   const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
