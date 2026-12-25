@@ -26,6 +26,7 @@
 #include "half_demod.h"
 #include "ridge.h"
 #include "seam.h"
+#include "stuck_lock.h"
 #include "rings.h"
 #include "sync_levels.h"
 #include "sync_noise.h"
@@ -136,6 +137,16 @@ public:
   void start_over() {
     if (acquiring || static_cast<double>(lines) * T / fs < 0.2) restart_acquisition();
   }
+
+  // The lock is poor: fewer than half of the lines lately found their hsync (256 lines at least since the
+  // acquisition). Not while acquiring.
+  bool poor() const { return recent_n >= 256 && 2 * recent_locked < recent_n; }
+
+  // ... or fewer than four fifths, where a good signal has 19 in 20: enough to ask why (stuck_lock.h).
+  bool wanting() const { return recent_n >= 256 && 5 * recent_locked < 4 * recent_n; }
+
+  // The lock was beside the signal (stuck_lock.h): acquired anew.
+  void let_go() { restart_acquisition(); }
 
   // A block of discriminator output, MHz.
   // Each piece of up to kPiece samples goes through in two passes. First the filters over the whole piece
@@ -459,10 +470,6 @@ private:
       restart_acquisition();
     }
   }
-
-  // The lock is poor: fewer than half of the lines lately found their hsync (256 lines at least since the
-  // acquisition). Not while acquiring.
-  bool poor() const { return recent_n >= 256 && 2 * recent_locked < recent_n; }
 
   // The signal is plainly the other way up from how it was acquired (UpsideDown): it is acquired again.
   void upside_down(const UpsideDown::Scores &s) {
@@ -941,6 +948,10 @@ FrontEnd::FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderO
 #if defined(__aarch64__)
   if (in16 && _decimate && (!_ridge || _track)) _half_demod = new HalfDemod(_h, _chan, _track);
 #endif
+  if (_ridge || _track) {
+    _stuck = std::make_unique<StuckLock>(_fs_out);
+    _plain = std::make_unique<FrontEnd>(fs_in, shift_hz, FrameSink{}, DecoderOpts{.channel_filter = false});
+  }
   if (_interpolate) _seam = new Seam(fs_in, shift_hz);
   if (_interpolate) _dec->chip_filter(static_cast<float>(-shift_hz / 1e6));  // (10 MS/s: the 10 MHz channel)
   set_shift(shift_hz);
@@ -978,7 +989,15 @@ void FrontEnd::decode(const std::vector<float> &d, double t_end, const uint8_t *
   // a moment after it, which matters to a few lines' colour when the filter changes)
   if (_chan) _dec->filtered_by(_chan->in_use());
   _dec->push_block(d.data(), d.size(), t_end, noisy);
-  if (_chan) _chan->steer(_dec->sync(), static_cast<double>(d.size()) / _fs_out);
+  const double seconds = static_cast<double>(d.size()) / _fs_out;
+  if (_stuck && _stuck->stuck(_dec->wanting(), seconds)) {
+    KP_LOGI("video: lost lock (the signal scores %.2f without the filter, which was at %+.2f MHz), re-acquiring without it",
+            _stuck->score(), _chan->in_use().centre);
+    _chan->let_go();
+    _dec->let_go();
+  } else if (_chan) {
+    _chan->steer(_dec->sync(), seconds);
+  }
   if (_ridge && _dec->line_samples() > 0) _ridge->set_line(_dec->line_samples(), _dec->field_lines());
   _period.store(static_cast<float>(_dec->period()), std::memory_order_relaxed);
 }

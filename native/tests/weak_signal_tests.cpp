@@ -674,6 +674,39 @@ static void the_ridge_takes_over_under_the_follower() {
   }
 }
 
+// A signal that reaches the antenna by two ways, so that its sync comes in stronger than its picture, fades to 4 dB under
+// the noise and is back. The filter and the levels can be beside it by then, each holding the other there, and it was
+// not locked again a second later in 5 of 6 such fades (stuck_lock.h). In a fade that lasts nothing starts over.
+static void a_fade_leaves_no_lock_beside_the_signal() {
+  DecoderOpts boost;
+  boost.follow_carrier = boost.ridge = true;
+  const PictureOpts three{.hold_torn = true, .noise_filter = true};
+  const double above = 1.5, from = 0.4;
+  const std::vector<cf> direct = on_a_carrier(bar_video(kPalTv, 1.9), 99, above);
+  std::vector<cf> clean(direct.size());
+  double power = 0;
+  for (size_t i = 2; i < clean.size(); i++) {
+    clean[i] = direct[i] - 0.85f * direct[i - 2];  // (the way round 30 m longer, and turned)
+    power += std::norm(clean[i]) / static_cast<double>(clean.size());
+  }
+  for (const auto &[to, seed] : {std::pair{0.8, 0}, std::pair{0.85, 1}, std::pair{0.9, 2}, std::pair{1.9, 3}}) {
+    std::vector<cf> x = clean;
+    Noise noise{0x1234567ull + static_cast<uint64_t>(seed) * 7919};
+    const double sd = std::sqrt(power * std::pow(10, 0.4) / 2);
+    for (size_t i = static_cast<size_t>(from * kFs); i < std::min(x.size(), static_cast<size_t>(to * kFs)); i++) {
+      const auto [r, q] = noise.normal2(sd);
+      x[i] += cf(static_cast<float>(r), static_cast<float>(q));
+    }
+    const Watched w = watch(x, above, boost, three);
+    const bool back = to < 1.5, ok = back ? w.st.lock_recent > 0.9f : w.st.losses == 0;
+    CHECK(ok);
+    if (shown(ok))
+      std::fprintf(stderr, "  faded from %.2f to %.2f s of 1.90: lock %.2f at the end, %llu losses, the filter %.0f MHz at "
+                   "%+.2f\n", from, to, w.st.lock_recent, (unsigned long long)w.st.losses, w.st.filter_mhz,
+                   w.st.filter_centre);
+  }
+}
+
 // ---------------------------------------------------------------------------------------- the colour behind it
 
 // What the channel filter takes of a colour (filter_colour.h), measured here on the filter itself: a carrier at one
@@ -1107,6 +1140,7 @@ static const TestCase kCases[] = {
     KP_CASE(a_noisy_signal_gets_a_channel_filter),
     KP_CASE(a_weak_signal_is_cleaner_with_fpvdroids_three),
     KP_CASE(the_ridge_takes_over_under_the_follower),
+    KP_CASE(a_fade_leaves_no_lock_beside_the_signal),
     KP_CASE(a_weak_signal_under_its_tuning_is_acquired),
     KP_CASE(the_filter_takes_of_a_colour_by_its_brightness),
     KP_CASE(the_colour_is_evened_out_behind_the_filter),

@@ -672,6 +672,19 @@ pictures are the ones before to a level (98 to 102 dB PSNR on `ab-still`, `ab-mo
 `gone-for-good-20`, boost off and on) and decode takes 12 to 27 % less (`ab-still` 162 -> 137 ms, `home-20` with
 the boost 207 -> 174). Test: ctest `half` (below). Not run live.
 
+**A lock beside the signal** (2026-12-25; `stuck_lock.h`, only with Weak signal boost). In a fade the channel filter and the
+decoder's levels can end up beside the signal and hold each other there when it is back: 43 s on a Quest. It takes a signal
+that comes by several ways, its sync stronger than its picture: on `rec/pal-20` 22 of 40 fades made with noise (0.3 to 1.3 s)
+had no good picture 2.5 s after, on `pal-40`, `r3-g15-20` and `ab-still` none, and without the boost none at all. fpvDROID
+3ecd7f4 does it too. Only the filter out and the decoder starting over, both at once, end it every time. So while more than a
+fifth of the lines are missing, for 0.25 s in all, 60 ms of the stream go through a second, plain front end and are scored as
+acquisition would; at 0.8 both are done. All 160 fades on the four recordings are then back within a second. Steady noise of 2
+to 16 dB on five recordings, 40 runs: four resets, each with more lines found after. 25 recordings and five flights, boost off
+and on: the same pictures, bit for bit. How even the carrier's envelope is was tried first and does not do: such a signal's is
+as ragged as noise. Test: `a_fade_leaves_no_lock_beside_the_signal`.
+Flown once (Quest, 20 MS/s, PAL, some five fades to -5 to +3 dB): no long loss, and one reset, locked again in 64 ms, with
+the filter already out, so not this fault. The fault itself has not been seen live with the fix.
+
 **The comb on a grid of 1.5 samples a pixel** (2026-12-25; fpvDROID's ac388bc, `line_separator.h` as of its 3ecd7f4). A line
 of 720 pixels is 54 us, 1080 samples at 20 MS/s, to the digit (54.10 us before). So a line needs two sets of
 resampler weights in place of one a pixel, and the colour and what goes with it are kept at every second pixel, in the
