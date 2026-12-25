@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **No more 67 pictures a second from a 50 Hz camera after a fade** (phone, Quest and web): the decoder could learn a wrong
+  rhythm of the fields while the signal was bad and never drop it, and then drew four fields for the camera's three on a
+  perfect signal, until the stream was started again. Three good vertical syncs in a row now put it right. Seen twice on
+  a Quest with PAL. Tried on every rhythm it can learn wrong and on recordings, not live.
 - **The analog picture takes less CPU** (phone, Quest and web): the comb filter, which tells colour from brightness, does
   the same with half the work. The decoder takes 22 to 30 % less time on a Quest 3S. The picture looks the same; a PAL one's
   colours are 3 to 4 % paler, which is nearer to what the camera sends. Ported from fpvDROID. Run live on a
