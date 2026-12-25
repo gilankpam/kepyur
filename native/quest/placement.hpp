@@ -72,35 +72,50 @@ inline Aim aim_at(Pose sheet, float w_m, V3 from, V3 dir) {
 
 inline Sphere from(V3 v, V3 eye) { return sphere({v.x - eye.x, v.y - eye.y, v.z - eye.z}); }
 
-// One pinched hand: its direction from the head turns the picture, its reach moves it nearer or farther.
+// One pinched hand: going across it turns the picture, going out or in it pushes it farther or pulls it nearer. How it
+// sets off tells which, until it lets go: an arm's swing also brings the palm 20 to 50 cm nearer the head or farther.
 class Drag {
   public:
-    static constexpr float kReachDead = 0.18f;   // ln of the reach's change that is only the arm's swing
-    static constexpr float kReachGain = 1.5f;
+    static constexpr float kPush = 4;   // ln of the distance for each metre of the hand: 17 cm doubles it
+    static constexpr float kTells = 0.04f;   // the hand's way that tells which it is
 
-    void start(V3 hand, const Placement& p) { hand0_ = from(hand, p.eye); place0_ = p; }
+    void start(V3 hand, const Placement& p) {
+        const V3 v{hand.x - p.eye.x, hand.y - p.eye.y, hand.z - p.eye.z};
+        was_ = start_ = v;
+        place_ = p;
+        near_ = std::min(nearest(p.size), p.dist);   // it may start outside the limits: walked up to, or away from, since it was hung
+        far_ = std::max(farthest(p.size), p.dist);
+        told_ = pushes_ = false;
+    }
 
     // `eye`: the head now; `follow`: the picture goes with the head, and only so far off straight ahead
-    Placement move(V3 hand, V3 eye, bool follow) const {
-        const Sphere h = from(hand, eye);
-        Placement p = place0_;
-        p.eye = eye;
-        p.yaw += std::remainder(h.yaw - hand0_.yaw, 6.2831853f);
-        p.pitch += h.pitch - hand0_.pitch;
+    Placement move(V3 hand, V3 eye, bool follow) {
+        const V3 v{hand.x - eye.x, hand.y - eye.y, hand.z - eye.z};
+        const Sphere h = sphere(v), was = sphere(was_);
+        const float way = std::hypot(v.x - start_.x, v.y - start_.y, v.z - start_.z);
+        if (!told_ && way >= kTells) {
+            told_ = true;
+            pushes_ = std::fabs(h.r - sphere(start_).r) > way * 0.7071f;
+        }
+        place_.eye = eye;
+        if (pushes_) place_.dist = std::clamp(place_.dist * std::exp(kPush * (h.r - was.r)), near_, far_);
+        else {
+            place_.yaw += std::remainder(h.yaw - was.yaw, 6.2831853f);
+            place_.pitch += h.pitch - was.pitch;
+        }
+        was_ = v;
+        Placement p = place_;   // (place_ keeps what the hand went past the limit: the picture stays under the hand)
         const float limit = follow ? kOffAhead : kUpDown;
         p.pitch = std::clamp(p.pitch, -limit, limit);
         if (follow) p.yaw = std::clamp(p.yaw, -limit, limit);
-        const float l = std::log(std::max(h.r, 0.05f) / std::max(hand0_.r, 0.05f));
-        const float past = std::copysign(std::max(std::fabs(l) - kReachDead, 0.f), l);
-        if (past != 0)   // it may start outside the limits: walked up to, or away from, since it was hung
-            p.dist = std::clamp(place0_.dist * std::exp(past * kReachGain), std::min(nearest(p.size), place0_.dist),
-                                std::max(farthest(p.size), place0_.dist));
         return p;
     }
 
   private:
-    Sphere hand0_;
-    Placement place0_;
+    V3 was_, start_;   // the hand from the eye: at the last move, and at the pinch
+    Placement place_;
+    float near_ = 0, far_ = 0;
+    bool told_ = false, pushes_ = false;
 };
 
 // One pinched hand on a corner: the corner goes with the hand as the eye sees it, the middle stays.
@@ -176,7 +191,18 @@ class Hang {
         if (follow_) head_ = placed({0, 0, head_.dist, head_.size});
         else room_ = {head.p, yaw, 0, room_.dist, yaw, room_.size};
     }
-    void room_moved() {   // the headset made the head, level, the room's origin: the same angles from it
+    // The headset moved the room's origin (level), to there in the old room: the picture stays where it is. Null: it did
+    // not say where to, and the picture keeps its angles from it.
+    void room_moved(const Pose* origin) {
+        if (origin) {
+            if (!hung_) return;
+            const Q back{-origin->q.x, -origin->q.y, -origin->q.z, origin->q.w};
+            const float yaw = head_yaw(origin->q);
+            room_.eye = pointer::rotate(back, {room_.eye.x - origin->p.x, room_.eye.y - origin->p.y, room_.eye.z - origin->p.z});
+            room_.yaw -= yaw;
+            room_.eye_yaw -= yaw;
+            return;
+        }
         room_ = placed({room_.yaw - room_.eye_yaw, room_.pitch, room_.dist, room_.size});
     }
     void put(const Placement& p) { (follow_ ? head_ : room_) = p; }

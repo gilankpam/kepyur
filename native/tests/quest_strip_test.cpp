@@ -161,7 +161,7 @@ static void room_moved_in_a_drag() {
     Rig r({false, {}, {.3f, .1f, 4}});
     r.grab();
     for (int i = 0; i < 20; ++i) r.step(r.at(720, 775, kShut, {.2f, -.25f, -.36f}));
-    r.hang.room_moved();
+    r.hang.room_moved(nullptr);
     r.hands.drop();
     r.head = {};
     const V3 there = r.place();

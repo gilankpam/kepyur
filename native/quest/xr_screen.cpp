@@ -14,6 +14,7 @@
 #include <atomic>
 #include <climits>
 #include <mutex>
+#include <optional>
 #include <cstdio>
 #include <cstring>
 #include <utility>
@@ -79,6 +80,7 @@ struct XrScreen::Impl {
     Hang hang;
     bool moved = false;
     XrTime recentre_at = 0;   // the room's origin moves then; 0: it does not
+    std::optional<Pose> recentre_to;   // to there in the old room, if the headset said
     // The hands (XR_EXT_hand_tracking): the strip, and the left one's gesture that opens the menu window.
     PFN_xrCreateHandTrackerEXT create_hand = nullptr;
     PFN_xrLocateHandJointsEXT locate_hand = nullptr;
@@ -430,7 +432,11 @@ void XrScreen::Impl::handle_events() {
             }
         } else if (e.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) {
             const auto& c = reinterpret_cast<XrEventDataReferenceSpaceChangePending&>(e);
-            if (c.referenceSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL) recentre_at = std::max<XrTime>(c.changeTime, 1);
+            if (c.referenceSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL) {
+                recentre_at = std::max<XrTime>(c.changeTime, 1);
+                recentre_to.reset();
+                if (c.poseValid) recentre_to = Pose{q4(c.poseInPreviousSpace.orientation), v3(c.poseInPreviousSpace.position)};
+            }
         } else if (e.type == XR_TYPE_EVENT_DATA_BOUNDARY_VISIBILITY_CHANGED_META) {
             const auto& c = reinterpret_cast<XrEventDataBoundaryVisibilityChangedMETA&>(e);
             boundary.hidden = c.boundaryVisibility == XR_BOUNDARY_VISIBILITY_SUPPRESSED_META;
@@ -534,9 +540,9 @@ bool XrScreen::Impl::head_in_room(XrTime t, Pose& head) {
 void XrScreen::Impl::place_frame(XrTime t) {
     if (recentre_at && t >= recentre_at) {
         recentre_at = 0;
-        hang.room_moved();
+        hang.room_moved(recentre_to ? &*recentre_to : nullptr);
         strip_hands.drop();
-        LOG("xr: the headset recentred the room");
+        LOG("xr: the headset recentred the room%s", recentre_to ? ", the picture stays" : "");
     }
     Pose head;
     const bool seen = head_in_room(t, head);
