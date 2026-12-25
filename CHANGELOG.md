@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The yellow warning sees a torn picture** (phone, Quest and web): with Weak signal boost on it did not come however bad
+  the picture was, as it went by the sync alone, which the boost cleans up. It now also comes when more than 15 % of the
+  picture's lines are torn for half a second. Set on recordings, not flown.
 - **Walk around with the room on** (Quest): leaving the headset's boundary no longer minimizes the app while your room
   shows, however faint: get up, change the battery and come back. With the room off the boundary works as before. Tried
   on a Quest 3S.
