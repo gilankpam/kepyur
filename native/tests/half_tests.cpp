@@ -92,7 +92,7 @@ static void front_end(double fs, double cnr_db, bool boost, double most, const S
   const std::vector<int16_t> x = adc(s, fs, cnr_db, above, 3, 0);
   look.hold_torn = look.noise_filter = boost;
   DecoderOpts o;
-  o.follow_carrier = o.ridge = boost;
+  o.follow_carrier = o.ridge = o.clicks = boost;
   o.channel_filter_in = true;  // (in from the start, not once the sync has shown its noise)
   std::vector<std::vector<uint8_t>> pics[2];
   const auto make = [&](bool half) {

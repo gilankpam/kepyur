@@ -75,6 +75,7 @@ int main(int argc, char **argv) {
     else if (k == "--no-coast") o.coast = false;
     else if (k == "--no-filter") o.channel_filter = false;
     else if (k == "--ridge") o.ridge = true;  // the ridge demodulator while the signal is weak (dsp/ridge.h)
+    else if (k == "--clicks") o.clicks = true;  // clicks taken out (dsp/clicks.h)
     else if (k == "--hold-torn") pic.hold_torn = true;  // Hold torn lines (dsp/torn_lines.h)
     else if (k == "--noise-filter") pic.noise_filter = true;  // Noise filter (dsp/noise_filter.h)
     else if (k == "--brightness") pic.brightness = percent(v());

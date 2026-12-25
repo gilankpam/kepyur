@@ -219,6 +219,7 @@ void Radio::watch_analog(Bank &b) {
     // picture there (the follower's filters are made for a 20 MS/s stream's signal)
     opts.ridge = ridge;
     opts.follow_carrier = ridge && b.fs >= 20e6;
+    opts.clicks = ridge;
     _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, [this](const Frame &f) { on_frame(f); }, opts,
                                      picture_opts(ridge));
     _fe_fs = b.fs;

@@ -10,6 +10,7 @@
 
 #include "carrier_track.h"
 #include "channel_filter.h"
+#include "clicks.h"
 #include "discriminator.h"
 #include "half_demod.h"
 #include "log.h"
@@ -149,18 +150,25 @@ void FrontEnd::demod_any(const cf *xs, const uint16_t *hr, const uint16_t *hq, s
     for (size_t g = o0 / kMark; _follow > 0 && g * kMark + kMark / 2 < o0 + ny; g++)
       if (const size_t i = g * kMark + kMark / 2; i >= o0) (*noisy)[g] = _track->noisy()[i - o0];
   };
-  // The ridge makes the stream Ridge::kDelay later than the follower's marks were made for: so are they, and where the
-  // ridge's output goes out there are none (it is not the stream they tell of).
+  // The ridge makes the stream Ridge::kDelay later than the follower's marks were made for, and the clicks' repair
+  // Clicks::kDelay: so are they, and where the ridge's output goes out there are none (it is not the stream they tell of).
   // shortcut: by whole marks and for the whole call, so up to 31 samples a call out; by the sample if Hold torn lines
   // is seen to hold the wrong rows at a hand-over
   const auto late_marks = [&] {
-    if (!_ridge || !_track || !noisy) return;
-    _late_marks.resize(std::max<size_t>(_late_marks.size(), Ridge::kDelay / TornLines::kMark), 0);
+    if ((!_ridge && !_clicks) || !_track || !noisy) return;
+    static_assert(Clicks::kDelay % TornLines::kMark == 0);
+    const size_t then = _clicks ? Clicks::kDelay / TornLines::kMark : 0;  // (after the ridge)
+    _late_marks.resize(std::max(_late_marks.size(), then + (_ridge ? Ridge::kDelay / TornLines::kMark : 0)), 0);
     for (uint8_t &g : *noisy) {
       _late_marks.push_back(g);
-      g = _ridge->in() ? 0 : _late_marks.front();
+      if (_ridge && _ridge->in()) _late_marks[then] = 0;
+      g = _late_marks.front();
       _late_marks.pop_front();
     }
+  };
+  const auto finish = [&] {
+    if (_clicks) _clicks->run(out.data(), out.size(), _period.load(std::memory_order_relaxed));
+    late_marks();
   };
 #if defined(__aarch64__)
   if (_half_demod) {  // 40 MS/s in 16-bit floats (half_demod.h): the same steps, and the same _dc, _rot and _phase
@@ -184,7 +192,7 @@ void FrontEnd::demod_any(const cf *xs, const uint16_t *hr, const uint16_t *hq, s
       else xs += m;
       n -= m;
     }
-    late_marks();
+    finish();
     return;
   }
 #endif
@@ -275,7 +283,7 @@ void FrontEnd::demod_any(const cf *xs, const uint16_t *hr, const uint16_t *hq, s
     xs += m;
     n -= m;
   }
-  late_marks();
+  finish();
 }
 
 // With the follower and the ridge both: n samples of the stream as the follower was given it and as late as its

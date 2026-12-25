@@ -125,6 +125,9 @@ struct DecoderOpts {
   // ridge is in by the follower's reading of the carrier, under where the follower has a picture and over where
   // there is no signal at all (FrontEnd::hand_over, demod.cpp).
   bool follow_carrier = false;
+  // Clicks taken out of the discriminator's output (clicks.h): a weak signal's black dots in bright parts of the
+  // picture, and white ones in dark. With it the stream reaches the decoder a line later, always.
+  bool clicks = false;
   // On an arm64 core with ARMv8.2's 16-bit float arithmetic (half.h: a Quest, most phones since 2018), fpvDROID's
   // filters in 16-bit floats, eight to a register where 32-bit ones are four: the channel filter and the carrier
   // follower's, at 40 MS/s the mixer, the halfband and the discriminator (not with the ridge without the follower),
@@ -197,6 +200,7 @@ class Decoder;
 class ChannelFilter;
 class Ridge;
 class CarrierTrack;
+class Clicks;
 class Seam;
 class StuckLock;
 
@@ -265,6 +269,7 @@ private:
   void tune(double hz);
   Decoder *_dec;
   Ridge *_ridge = nullptr;         // the ridge demodulator (ridge.h); null: none (DecoderOpts::ridge)
+  std::unique_ptr<Clicks> _clicks;  // clicks taken out (clicks.h); null: not (DecoderOpts::clicks)
   void hand_over(const float *r, const float *q, float *d, int n, float centre, bool look);
   // The carrier followed, behind the channel filter (DecoderOpts::follow_carrier; null: not); that filter's output
   // with the samples before it in front, which the follower reads back over and the discriminator reads as late;
@@ -283,7 +288,7 @@ private:
   std::vector<uint8_t> _noisy;  // feed()'s
   // The hand-over from the follower to the ridge, with both (demod.cpp): the carrier over the noise in 10 MHz as the
   // follower reads it, a ratio, lately; the ridge is in by it; and the follower's marks on their way to being as
-  // late as the ridge makes the stream
+  // late as the ridge and the clicks' repair make the stream
   std::atomic<float> _over{4};
   // the ridge looks; no signal at all; the ridge is in; and the follower rests meanwhile
   bool _armed = false, _none = false, _weak = false, _rest = false;

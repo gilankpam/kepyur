@@ -659,6 +659,23 @@ picture to picture with the ridge in, 122 with the follower alone; on a fair sig
 Not taken from fpvDROID: its levels from the camera's own range, its colour that holds, its line clock, its running on
 over lost samples (the follower is not told of a dropped block), its demod thread. Not run live.
 
+**Clicks taken out** (2026-12-26; `clicks.h`; `DecoderOpts::clicks`; `kp_replay --clicks`; on with the boost at every
+rate). Where noise is for a moment as large as the carrier, the phase goes once round and the discriminator makes a
+pulse: a black dot in a bright part, a white one in a dark part. Most came in dips of a few milliseconds, before the
+channel filter and the follower are in. Two samples next to each other more than 0.6 of a turn out of line with those
+either side are a click, unless the line above and the line below both have it too (a post, by multipath); its six
+samples get the middle one of the line above, the line below and what is either side. The stream is 1312 samples late
+for it, always. First tried by the envelope, which has to vanish at a click: on carriers with known clicks that found
+46 to 80 % of them, two samples 85 to 100 % (52 % behind a +-3.5 MHz filter, 12 % behind +-2.8).
+Five PAL takes at 20 MS/s, one antenna, lines that find their hsync (and re-phases), boost without → with: 91.05 → 92.95
+% (2 → 0), 91.74 → 93.01 (4 → 3), 94.51 → 96.21 (3 → 0), 95.65 → 96.82 (3 → 0), the strong one 97.55 both. Against
+the picture without the noise that was added: 21.8 → 23.2 dB and 24.6 → 24.4 (two ways, two depths of fade), 29.9 →
+30.8 at 8 dB, 34.4 → 34.5 at 12. `home-` and `pal-` at 10, 20 and 40 MS/s: within 0.1 dB with noise added, 70 dB and more
+or the same without. Dense clicks (a sky in a deep dip) are thinned out, not gone: the lines they would be filled from
+have them too. In the test's fade that leaves the lock beside the signal (`a_fade_leaves_no_lock_beside_the_signal`)
+the picture is back after 1.0 to 1.4 s and not 0.7 to 0.9; in 48 fades made on two recordings there was no difference.
+PC, demod: 11 to 13 ms more a second of signal. Not run on a Quest or a phone, nor live.
+
 **The front end's filters in 16-bit floats** (2026-12-23; `DecoderOpts::half_floats`, on; `kp_replay --no-half` for
 32-bit). On an arm64 core with ARMv8.2's FP16 (`half::cpu_has_fp16`; a Quest 3S has it) fpvDROID's 16-bit code runs,
 eight values to a register where 32-bit floats are four: the channel filter and the follower's narrower filter at

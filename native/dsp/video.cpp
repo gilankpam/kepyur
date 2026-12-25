@@ -13,6 +13,7 @@
 #include "biquad.h"
 #include "burst_lock.h"
 #include "channel_filter.h"
+#include "clicks.h"
 #include "deinterlace.h"
 #include "field_rhythm.h"
 #include "filter_colour.h"
@@ -946,6 +947,7 @@ FrontEnd::FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderO
     static_assert(kTab <= CarrierTrack::kMost && kPast >= CarrierTrack::kKept);
     for (auto *v : {&_past_r, &_past_q}) *v = WithHistory<float, kPast>(kTab);
   }
+  if (o.clicks) _clicks = std::make_unique<Clicks>(_fs_out);
 #if defined(__aarch64__)
   if (in16 && _decimate && (!_ridge || _track)) _half_demod = new HalfDemod(_h, _chan, _track);
 #endif
