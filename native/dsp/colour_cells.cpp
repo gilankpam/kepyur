@@ -1,4 +1,4 @@
-// kepyur: fpvDROID's (its native/dsp/colour_cells.cpp, ac388bc), taken as it is.
+// kepyur: fpvDROID's (its native/dsp/colour_cells.cpp, ac388bc), taken as it is but for look() and what measure() has of it.
 // fpvDROID decoder: a noisy signal's colour, in cells of the picture. See colour_cells.h.
 #include "colour_cells.h"
 
@@ -13,8 +13,45 @@ template <typename N> void ColourCells<N>::set_width(int width) {
   _rows.clear();
   _at.assign(kRows, 0);
   // (room for the vector and the neighbours past the last cell)
-  for (auto *a : {&_mu, &_mv, &_noise, &_detail, &_du, &_dv, &_doubt}) a->assign(_m + kChangedCells, 0.f);
+  for (auto *a : {&_mu, &_mv, &_noise, &_detail, &_du, &_dv, &_doubt, &_place, &_excess}) a->assign(_m + kChangedCells, 0.f);
   _sum.assign(3 * (_m + 8), 0.f);
+  _place_known = _noisy = false;
+}
+
+template <typename N> bool ColourCells<N>::look_at_none(bool goes_on) {
+  if (goes_on) return _noisy;
+  _place_known = _noisy = false;
+  std::fill(_excess.begin(), _excess.end(), 0.f);
+  return false;
+}
+
+template <typename N> bool ColourCells<N>::look(Band above, Band row, Band below, float scale, bool goes_on) {
+  look_at_none(goes_on);
+  // the mean of each kCell entries, from the kCell before the first cell on: a cell's window is three of them
+  static_assert(kCell == 4 && kWindow == 3 * kCell);
+  float *e = _sum.data();
+  for (int c = 0; c < _cells + 2; c++) {
+    const int x = c * kCell - kWindow / 2;
+    const v4f au = N::load_wide(above.u + x), av = N::load_wide(above.v + x), bu = N::load_wide(below.u + x),
+              bv = N::load_wide(below.v + x);
+    const v4f du = au - bu, dv = av - bv;
+    const v4f ou = N::load_wide(row.u + x) - 0.5f * (au + bu), ov = N::load_wide(row.v + x) - 0.5f * (av + bv);
+    // (of noise alone either is twice its power, so scaled, and the lesser of the two about once)
+    const v4f n = vmin(du * du + dv * dv, (4.f / 3) * (ou * ou + ov * ov));
+    e[c] = ((n[0] + n[1]) + (n[2] + n[3])) * (1.f / kCell);
+  }
+  std::fill(e + _cells + 2, e + _m + 8, 0.f);
+  const float share = _place_known ? kPlaceRows : 1.f, to_uv = scale * scale / 3;
+  _place_known = true;
+  v4f most{};
+  for (size_t c = 0; c < _m; c += 4) {
+    const v4f n = vmin((load4(e + c) + load4(e + c + 1) + load4(e + c + 2)) * to_uv, all4(kMostPlace));
+    const v4f p = load4(&_place[c]) + share * (n - load4(&_place[c])), over = vmax(p - kPictureNoise, all4(0.f));
+    store4(&_place[c], p);
+    store4(&_excess[c], over);
+    most = vmax(most, over);
+  }
+  return _noisy = std::max(std::max(most[0], most[1]), std::max(most[2], most[3])) > kPictureNoise;
 }
 
 // Each cell's mean, U and V in the row's own units; the noise in that, and the share of the pixels' spread that is the
@@ -32,17 +69,18 @@ template <typename N> void ColourCells<N>::measure(const T *u, const T *v, float
     sq[c] = (q[0] + q[1]) + (q[2] + q[3]);
   }
   constexpr float kOne = 1.f / kWindow;
-  const float scale2 = scale * scale, less = 1 + kDetailLess * noise;
+  const float scale2 = scale * scale;
   float *mu = _mu.data(), *mv = _mv.data(), *n = _noise.data(), *det = _detail.data();
   const auto three = [](const float *s) { return (load4(s) + load4(s + 1) + load4(s + 2)) * kOne; };
   for (size_t c = 0; c < m; c += 4) {
     const v4f a = three(su + c), b = three(sv + c);
     const v4f spread = scale2 * vmax(all4(0.f), three(sq + c) - a * a - b * b);
-    const v4f d = vmax(all4(0.f), spread - noise) / ((spread + 1e-9f) * less);
+    const v4f own = vmax(all4(noise), load4(&_excess[c]));  // (by the bursts, or by the picture there)
+    const v4f d = vmax(all4(0.f), spread - own) / ((spread + 1e-9f) * (1.f + kDetailLess * own));
     store4(mu + c, a);
     store4(mv + c, b);
     store4(det + c, d);
-    store4(n + c, kUsualNoise * noise + kOwnNoise * spread * (1.f - d) + 1e-7f);
+    store4(n + c, kUsualNoise * own + kOwnNoise * spread * (1.f - d) + 1e-7f);
   }
 }
 

@@ -696,6 +696,22 @@ and flat parts of `pal-20` and `pal-40` are as calm as before the new comb (1.49
 1.72 and 2.06). And on a clean PAL signal the filter is off, as on NTSC ones that read the same: flight 110544's flat
 parts have a grain of 1.9 of 255 where they had 0.85, which the eye hardly finds in a still.
 
+**Colour noise by place** (2026-12-26; `ColourCells::look`). Weak PAL flights (110613, 110628) had bands of rainbow snow in
+short dips. Whether a row's colour is smoothed went by the noise over the burst alone, and there the burst read 0.16 where
+the picture had up to 0.4: a signal that comes by several ways is noisy at some brightnesses and clean at others, blanking
+among them. So the noise is now also measured in the picture, cell by cell: the lines the comb takes above and below have
+the subcarrier the same way round, so that colour cancels in their difference and noise does not. Over 0.1 of black to white
+the cells go by the larger of the two readings. No number in it is a camera's: U and V are in the burst's measure.
+Checked against each scene's own clean decode, with noise and with a made second path, on takes of PAL and NTSC at 10, 20
+and 40 MS/s, some of them (`pal-10`, `pal-40`, `home-10`, `home-40`, `r3-g15-20`, `r4-g15-20`, `indoor-night`) not looked at
+while it was made: with the second path the pixels of plainly wrong colour from one to the next are down by a fifth to three
+fifths on PAL and by 7 to 60 % on NTSC. Plain noise: about the same. Clean takes at 20 and 40 MS/s: the same but for busy detail.
+The price is colour up to 8 points paler on a noisy signal (11 to 16 at worst, 10 and 40 MS/s PAL by several ways).
+`pal-10` is noisy as it is: 9.6 to 7.3 levels off the mean of its pictures, colour at 0.94. Locks and pictures are as many as
+before, decode on the PC 0 to 3 % more; not measured on a Quest or a phone. The green tint of 110544's clouds and the last
+faint rings around bright sky are not this: the first is the camera's (both kinds of PAL line agree on it), the second the
+adapter's tone at its centre frequency. Test: `noise_at_one_brightness_is_calmed_there_alone`.
+
 **A lock beside the signal** (2026-12-25; `stuck_lock.h`, only with Weak signal boost). In a fade the channel filter and the
 decoder's levels can end up beside the signal and hold each other there when it is back: 43 s on a Quest. It takes a signal
 that comes by several ways, its sync stronger than its picture: on `rec/pal-20` 22 of 40 fades made with noise (0.3 to 1.3 s)

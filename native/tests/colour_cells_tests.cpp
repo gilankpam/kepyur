@@ -1,4 +1,4 @@
-// kepyur: fpvDROID's (its native/tests/colour_cells_tests.cpp, 20dc7eb, PAL's two cases of 10fafe2, and one of kepyur's).
+// kepyur: fpvDROID's (its native/tests/colour_cells_tests.cpp, 20dc7eb, PAL's two cases of 10fafe2, and two of kepyur's).
 // kp_colour_cells_tests: a noisy signal's colour in cells of the picture, by themselves (colour_cells.h; ctest:
 // "colour_cells.*"), on rows made here; as the notch chain draws it, calm (line_draw.h); and PAL's in the whole decoder.
 // (NTSC's there: weak_signal_tests.cpp, a_noisy_signal_keeps_its_colour.)
@@ -279,6 +279,57 @@ static void missing_samples_leave_a_noisy_signals_colours() {
   }
 }
 
+// kepyur: a signal that is noisy at one brightness alone, as one that comes by two ways is (at that brightness its carrier
+// falls out with itself): the bar of that brightness, its burst and the other bars clean. The bar's colour is calm all the
+// same, and as strong as its neighbours', and those are what they are without the noise.
+static void noise_at_one_brightness_is_calmed_there_alone() {
+  constexpr double kSeconds = 0.6;
+  constexpr int kNoisyBar = 2;
+  for (const Tv *tv : kBothTv) {
+    const Signal clean = bar_video(*tv, kSeconds);
+    Signal s = clean;
+    Noise noise{0x9e3779b97f4a7c15ull};
+    for (size_t i = 8; i + 8 < s.d.size(); i++) {
+      float level = 0;  // (over about three turns of the subcarrier)
+      for (size_t j = i - 6; j <= i + 6; j++) level += clean.d[j] / 13;
+      if (std::fabs(level - kBars[kNoisyBar].y) < 0.25) s.d[i] += static_cast<float>(noise.normal2(1.5).first);
+    }
+    const Watched w = watched(s, PictureOpts{.comb = true}), c = watched(clean, PictureOpts{.comb = true});
+    const auto spread = [&](const Watched &of, int bar) {  // of red and blue over green, about the row's mean, rms
+      const double from = kBar0 + kBarUs * bar + 3;
+      const auto px = [&](double us) {
+        return static_cast<int>(std::lround((us - tv->std.window.start_us) / tv->std.window.width_us * kWidth));
+      };
+      const Picture &p = of.pics.back();
+      double sum = 0;
+      int n = 0;
+      for (int y = 100; y < 380; y++) {
+        std::complex<double> m{};
+        double q = 0;
+        const int x0 = px(from), x1 = px(from + 4);
+        for (int x = x0; x < x1; x++) {
+          const uint8_t *at = p.px.data() + 4 * (static_cast<size_t>(y) * kWidth + x);
+          const std::complex<double> z(at[0] - at[1], at[2] - at[1]);
+          m += z / static_cast<double>(x1 - x0), q += std::norm(z) / (x1 - x0);
+        }
+        sum += q - std::norm(m), n++;
+      }
+      return std::sqrt(sum / n);
+    };
+    const auto strength = [&](int bar) {
+      const BarDrawn d = bar_drawn(w.pics.back(), *tv, bar), e = bar_drawn(c.pics.back(), *tv, bar);
+      const std::complex<double> a(d.m.r - d.m.g, d.m.b - d.m.g), b(e.m.r - e.m.g, e.m.b - e.m.g);
+      return (a * std::conj(b)).real() / std::norm(b);
+    };
+    const double left = spread(w, kNoisyBar), kept = strength(kNoisyBar), beside = spread(w, 1) - spread(c, 1);
+    const bool ok = left < 12 && kept > 0.7 && beside < 1 && std::fabs(strength(1) - 1) < 0.05;
+    CHECK(ok);
+    if (shown(ok))
+      std::fprintf(stderr, "  %s, noisy at one brightness: its colour spread by %.1f levels, at %.2f of its strength; the bar "
+                   "beside it %.1f levels more than clean, at %.2f\n", tv->std.name, left, kept, beside, strength(1));
+  }
+}
+
 // Every case, in the order they are run in (cases.h; ctest has an entry for each: native/CMakeLists.txt).
 static const TestCase kCases[] = {
     KP_CASE(a_noisy_picture_keeps_its_colours),
@@ -288,6 +339,7 @@ static const TestCase kCases[] = {
     KP_CASE(a_row_takes_colour_from_the_one_above_alone),
     KP_CASE(a_noisy_pal_signal_keeps_its_colours),
     KP_CASE(missing_samples_leave_a_noisy_signals_colours),
+    KP_CASE(noise_at_one_brightness_is_calmed_there_alone),
 };
 
 int main(int argc, char **argv) {

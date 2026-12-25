@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **No more rainbow snow on a weak signal** (phone, Quest and web): in short dips parts of the picture filled with specks of
+  every colour, because the decoder judged the colour's noise at the edge of each line only. It now looks in the picture
+  itself, and smooths the colour just where it is noisy. PAL and NTSC, all sample rates. Colours are a little paler there.
+  Tried on recordings of several cameras, not live.
 - **Walk around with the room on** (Quest): leaving the headset's boundary no longer minimizes the app while your room
   shows, however faint: get up, change the battery and come back. With the room off the boundary works as before. Tried
   on a Quest 3S.

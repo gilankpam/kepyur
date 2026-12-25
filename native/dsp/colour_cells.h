@@ -1,5 +1,5 @@
 // kepyur: fpvDROID's (its native/dsp/colour_cells.h, ac388bc), taken as it is but for how noisy a cell is taken to be
-// (kOwnNoise, kPaler).
+// (kOwnNoise, kPaler), and for the noise measured in the picture (look).
 // fpvDROID decoder: a noisy signal's colour, in cells of the picture (with the comb filter: LineSeparator::draw
 // has it done to each row BurstLock::calm says is noisy).
 //
@@ -31,6 +31,20 @@ template <typename N> class ColourCells {
 public:
   // width: the picture's pixels. Everything is forgotten.
   void set_width(int width);
+  // kepyur: how noisy the colour is from place to place, by the picture itself. The burst does not tell: a signal that
+  // comes by two ways falls out with itself at some brightnesses and not at others, and its colour was coloured snow there
+  // while the burst, on blanking, was clean (up to 0.4 of black to white on a flight that read 0.16 over the burst). And
+  // what is read over the bursts takes half a field to follow a dip that lasts some tens of lines.
+  // The colour band of a row, on the reference, and of the lines it is combed with above and below it. Those two have the
+  // subcarrier the same way round against each other: a colour is the same in both and so is the brightness's fine detail,
+  // and what they differ by is noise. (Or an edge: so it is no more than this row is off the mean of the two.)
+  // goes_on: the row above in the field was drawn last; else what is known of the noise is forgotten.
+  // True: some of the row is noisy, and smooth() is to have it, which goes by this from there on.
+  struct Band {
+    const T *u, *v;  // as smooth() has them
+  };
+  bool look(Band above, Band row, Band below, float scale, bool goes_on);
+  bool look_at_none(bool goes_on);  // ... a row without both of them: as noisy as the row above was
   // Row k of a field, in its turn: its colour u, v, in place, an entry for every second pixel from the picture's first
   // on. There are to be kWindow / 2 of the line's before that one, and kWindow after the last. scale: from the row's
   // units to U and V's, black to white; noise: the colour path's noise, a pixel (the row's units, mean square). field:
@@ -76,6 +90,15 @@ private:
     float *u, *v, *p;
   };
   Row row(size_t k) { return {&_rows[3 * k * _m], &_rows[(3 * k + 1) * _m], &_rows[(3 * k + 2) * _m]}; }
+  // What the picture itself shows is noise from this on (U and V, black to white, squared). Under it is what grass and
+  // leaves leave of themselves: MEASURED at 20 and 40 MS/s, PAL and NTSC, 99 of 100 rows of the clean takes are at most
+  // 0.03 to 0.1, noisy ones 0.15 and over. Against the mean of a still camera's pictures (rec/pal-10, pal-40, ab-still)
+  // the colour is off by the least with this one of 0.1, 0.13, 0.16 and 0.2, and by more the larger it is. rec/pal-10 is
+  // over it with no noise added: 9.6 levels off without look(), 7.3 with it, at 0.94 of the strength.
+  static constexpr float kPictureNoise = 0.1f * 0.1f;
+  static constexpr float kPlaceRows = 0.25f;  // how fast that follows a row
+  static constexpr float kMostPlace = 1;      // ... and no more than this: a number, whatever the row is
+
   void measure(const T *u, const T *v, float scale, float noise);
   void compare(const Row &last, bool known, float walk);
 
@@ -85,6 +108,8 @@ private:
   std::vector<uint64_t> _at;   // in which field that was (0: never)
   // the row in hand, by cells: its mean, the noise in that, how much of its spread is detail; what it is drawn as
   std::vector<float> _mu, _mv, _noise, _detail, _du, _dv;
+  std::vector<float> _place, _excess;  // the noise by the picture (look), and what of it is over kPictureNoise
+  bool _place_known = false, _noisy = false;  // (_noisy: what look() said)
   std::vector<float> _doubt;  // ... how much less sure the last field's is, for being off this row's (compare)
   std::vector<float> _sum;    // (scratch)
 };
