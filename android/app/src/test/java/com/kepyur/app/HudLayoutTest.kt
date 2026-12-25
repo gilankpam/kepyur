@@ -84,6 +84,13 @@ class HudLayoutTest {
     }
     @Test fun phone_left_is_in_the_black_bar() =
         assertTrue(phoneFit(880f, 400f, false).let { hudLayout(Pos.LEFT, 2, false, fit = it).readout.r < pictureBox().l })
+    @Test fun a_picture_in_picture_windows_pill_can_be_read_and_is_in_it() {   // 240 x 180 dp, 320 x 180 dp
+        for ((w, h, wide) in listOf(Triple(240f, 180f, false), Triple(320f, 180f, true))) {
+            val f = phoneFit(w, h, wide, PIP_HUD); val l = hudLayout(Pos.LEFT, 0, false, wide, f)
+            assertTrue(l.pillTop >= f.visible.t && l.pillTop + l.pillH <= f.visible.b)
+            assertTrue(24 * l.scale * f.px >= 12f)   // its words, dp
+        }
+    }
     @Test fun a_tiny_window_does_not_crash() { for (pos in Pos.values()) hudLayout(pos, 2, false, true, phoneFit(90f, 300f, true)) }
     @Test fun a_box_larger_than_the_screen_is_at_its_corner() =
         assertEquals(Box(9f, 9f, 309f, 309f), Box(50f, 50f, 350f, 350f).within(Box(0f, 0f, 100f, 100f)))
