@@ -9,9 +9,12 @@ export { Tone };
 export const WEAK_DB_ANALOG = 15; // the 2-bar line
 export const BAR_FULL_DB = 40;
 export const LAT_RISE_MS = 30; // over the lowest latency since this lock
-export const FPS_DROP = 0.9; // of the highest fps since this lock
+export const FPS_DROP = 0.9; // of the highest fps since this lock, but no more than the video standard has
 export const BACK_MS = 1500;
 export const TUNING_MS = 2000;
+
+// a camera's own rate: after a stall the fields that waited come at once, and one reading is higher
+const fpsOf = (std) => (std === 'PAL' ? 50 : std === 'NTSC' ? 59.94 : Infinity);
 
 const row = (letter, text, fraction, tone, active = false) => ({ letter, text, fraction, tone, active });
 
@@ -67,7 +70,7 @@ export class SignalTracker {
         if (w.latencyMs > this.#minLat + LAT_RISE_MS) latTone = Tone.CAUTION;
         this.#minLat = Math.min(this.#minLat, w.latencyMs);
       }
-      const fpsDrop = w.fps < FPS_DROP * this.#maxFps;
+      const fpsDrop = w.fps < FPS_DROP * Math.min(this.#maxFps, fpsOf(w.std));
       if (fpsDrop || w.dropped > this.#lastDropped) fpsTone = Tone.CAUTION; // a dropped frame alone: the readout, not the edges
       this.#maxFps = Math.max(this.#maxFps, w.fps); this.#lastDropped = w.dropped;
       if (fpsDrop || latTone === Tone.CAUTION) both(Tone.CAUTION);

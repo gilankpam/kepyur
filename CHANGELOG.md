@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **No more false yellow warning** (phone, Quest and web): after a short stall one fps reading could come out above the
+  camera's own rate, and a good picture then counted as slow, in yellow, until the next lock. Not yet tried on hardware.
 - **Picture in picture on the phone**: press Home while watching and the video goes on in a small window, with the glow and
   short messages. Tap it to go back; plugging the adapter in also does. Tried once on a phone.
 - **The phone has the Quest's HUD**: antenna bars beside the picture with the dB at their end, larger channel, fps and

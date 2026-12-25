@@ -7,8 +7,8 @@ class SignalTest {
     private fun st(mode: String = "watch", locked: Boolean = true,
                    ant: List<Double> = listOf(24.0, 18.0), snr: Double? = null, fps: Double = 59.9, lat: Double = 38.0,
                    dropped: Long = 0, usb: String = "ok", step: Int = 0, steps: Int = 0,
-                   pilots: List<Pilot> = emptyList(), active: Int? = null, poor: Boolean = false): RadioStatus {
-        val w = if (mode == "watch") Watch(5695.0, "R2", locked, fps, 4, ant.size.coerceAtLeast(1), lat, dropped, usb, poor) else null
+                   pilots: List<Pilot> = emptyList(), active: Int? = null, poor: Boolean = false, std: String = "NTSC"): RadioStatus {
+        val w = if (mode == "watch") Watch(5695.0, "R2", locked, fps, 4, ant.size.coerceAtLeast(1), lat, dropped, usb, poor, std) else null
         return RadioStatus(mode, 5695e6, step, steps, w, ant, snr, pilots, 0.4, 0, 0, 30.0, emptyMap(), "x", true,
                            antActive = active)
     }
@@ -81,6 +81,24 @@ class SignalTest {
         t.update(st(fps = 59.9), 0, false)
         val v = t.update(st(fps = 41.8), 500, false)
         assertEquals(Tone.CAUTION, v.fpsTone); assertEquals(Tone.CAUTION, v.edge)
+    }
+
+    @Test fun one_fps_reading_over_the_cameras_rate_is_no_measure() {
+        // a stall, then the fields that waited: 58 in one second of a PAL camera's 50
+        val t = SignalTracker()
+        for (fps in listOf(50.0, 43.0, 58.0)) t.update(st(fps = fps, std = "PAL"), 0, false)
+        val v = t.update(st(fps = 50.0, std = "PAL"), 500, false)
+        assertEquals(Tone.TEXT, v.fpsTone); assertEquals(Tone.NONE, v.edge)
+        assertEquals(Tone.CAUTION, t.update(st(fps = 44.0, std = "PAL"), 1000, false).edge)   // a real drop still shows
+        // NTSC's 60 against a burst of 70
+        val n = SignalTracker()
+        n.update(st(fps = 70.0), 0, false)
+        assertEquals(Tone.NONE, n.update(st(fps = 59.9), 500, false).edge)
+    }
+
+    @Test fun the_first_second_of_a_lock_is_no_drop() {
+        val t = SignalTracker()
+        for (fps in listOf(0.0, 7.0, 46.0, 50.0)) assertEquals(Tone.NONE, t.update(st(fps = fps, std = "PAL"), 0, false).edge)
     }
 
     @Test fun dropped_frame_alone_no_edge() {

@@ -24,6 +24,11 @@ test('picture_missing_reads_ok', () => {
   expect(parseStatus('{"mode":"watch","watch":{"locked":true},"pilots":[]}').watch.poor).toBe(false);
 });
 
+test('video_standard_parsed', () => {
+  expect(parseStatus('{"mode":"watch","watch":{"locked":true},"video":{"std":"PAL"},"pilots":[]}').watch.std).toBe('PAL');
+  expect(parseStatus('{"mode":"watch","watch":{"locked":true},"pilots":[]}').watch.std).toBe('');
+});
+
 test('parse_ant_active', () => {
   expect(parseStatus('{"mode":"watch","ant_snr_db":[24,17],"ant_active":1}').antActive).toBe(1);
   expect(parseStatus('{"mode":"watch","ant_snr_db":[24,17],"ant_active":0}').antActive).toBe(0);

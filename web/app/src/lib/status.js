@@ -9,6 +9,7 @@ export function parseStatus(json) {
     mhz: num(w.mhz), name: w.name ?? '', locked: w.locked === true, fps: num(w.fps),
     bars: num(w.bars), antennas: num(w.antennas, 1), latencyMs: num(w.latency_ms), dropped: num(w.dropped), usb: w.usb ?? 'ok',
     poor: w.picture === 'poor', // the decoder calls the picture hard to fly on; missing (an older radio): no
+    std: o.video?.std ?? '', // 'PAL', 'NTSC'; else not known
   } : null;
   return {
     mode: o.mode ?? 'idle', freqHz: num(o.freq_hz), scanStep: num(o.scan_step), scanSteps: num(o.scan_steps), watch,
