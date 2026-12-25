@@ -34,8 +34,9 @@ public:
   // (The switch has gone on or off: what was kept until then is not the picture's that comes.)
   void forget();
   // The discriminator's output as it came, the next cnt samples of it (no more than the ring holds): those of the
-  // block d from `from` on, the first being sample `at` of the stream. Every one, for line() to measure. marks: for every kMark of the block, are they noise more than signal (1) or not (0), as the carrier
-  // follower knows it (carrier_strength.h); null: not known.
+  // block d from `from` on, the first being sample `at` of the stream. Every one, for line() to measure. marks: for
+  // every kMark of the block, are they noise more than signal (1) or not (0), as the carrier follower knows it
+  // (carrier_strength.h); null: not known.
   static constexpr size_t kMark = 32;
   void keep(uint64_t at, const float *d, const uint8_t *marks, size_t from, size_t cnt);
   // A field begins: none of its lines is measured yet.

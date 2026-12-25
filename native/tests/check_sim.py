@@ -146,11 +146,24 @@ def analog(sim):
           % (st['reopens'], v['fps']), st)
 
 
+def weak_analog(sim):
+    # Weak signal boost where there is no signal left to speak of: the sync reads clean and the picture is torn, and the
+    # apps are told so (radio/picture_grade.h: TornGrade)
+    name = 'snow40'  # (one of 40 MS/s: kp_sim plays every recording as that)
+    meta = json.load(open(os.path.join(AREC, name + '.json')))
+    st, _ = run(sim, ['--watch', '5769', '--rate', '40', '--ridge'], 6,
+                KP_SIM_FILE=os.path.join(AREC, name + '.cs16'), KP_SIM_CENTRE='%d' % meta['centre_hz'])
+    said = [s.get('watch', {}).get('picture') for s in LINES]
+    check(said[-1] == 'poor', '%s with the boost: the picture is called poor (%s)' % (name, said), st)
+
+
 def main():
     if os.path.exists(os.path.join(AREC, 'ab-still.cs16')):
         analog(sys.argv[1])
     else:
         print('skip: no', AREC)
+    if os.path.exists(os.path.join(AREC, 'snow40.cs16')):
+        weak_analog(sys.argv[1])
 
 
 if __name__ == '__main__':

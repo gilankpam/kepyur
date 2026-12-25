@@ -291,7 +291,7 @@ int main(int argc, char **argv) {
   double burst_at = 0.5 + 0.1 * (burst_rng() % 1000) / 1000, hole = 0;
   int burst_i = 0;
   while (done < total) {
-    const size_t n = read_block(std::min<size_t>(burst ? 8192 : 65536, total - done));
+    const size_t n = read_block(std::min<size_t>(8192, total - done));  // (a bank, as the radio has them: the combiner goes by the block)
     if (!n) break;
     if (burst && done / fs >= burst_at) {
       const bool gone = burst_i % (burst_keep + 1) == 0;
