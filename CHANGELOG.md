@@ -6,8 +6,8 @@
   shows, however faint: get up, change the battery and come back. With the room off the boundary works as before. Tried
   on a Quest 3S.
 - **Resize the picture by its corner** (Quest): point at a corner, pinch and drag. It grows and shrinks from its middle,
-  with the HUD around it; the strip's handle still sets the distance. The size is kept for each mode, so it can be big in
-  the room and small while it follows your head. It can look smaller than before (15° wide, was 25°) and go farther away
+  with the HUD around it; the strip's handle still sets the distance. The size is kept for the next start.
+  It can look smaller than before (15° wide, was 25°) and go farther away
   (10 m, was 7). Tried on a Quest 3S.
 - **The bottom of the picture is easier to point at** (Quest): the line from your hand points 10° lower, so the hand can
   stay higher. Tried on a Quest 3S.
@@ -15,6 +15,8 @@
   pinched and the picture goes straight away; it used to climb at an angle. Pull in and it comes back, sideways, up or
   down it moves with your hand, and it can do both in one go. The distance answers at once and evenly, near and far.
   Tried on a Quest 3S.
+- **The picture stays where you see it when it starts to follow your head** (Quest): the strip's button used to put it back
+  where it was the last time it followed. If you look away from it, it comes to that side of your view.
 - **A picture kept in place stays there** (Quest) when you cross the boundary with the room off and come back. Holding the
   Meta button no longer brings it in front of you: use the strip's button. Not yet tried on a headset.
 - **With Weak signal boost on, the picture comes back after a fade** (phone, Quest and web): where the signal reached the

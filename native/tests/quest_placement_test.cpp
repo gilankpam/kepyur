@@ -242,7 +242,7 @@ static void each_mode_has_its_size() {
     r.room_moved(nullptr);
     assert(near(r.place().size, 1.5f));
     r.toggle(head);
-    assert(near(r.place().size, .5f));   // with the head: its own
+    assert(near(r.place().size, 1.5f));   // with the head: as it is seen
     puts("ok each_mode_has_its_size");
 }
 
@@ -271,6 +271,21 @@ static void pins_where_it_is_seen() {
     h.toggle(head);
     assert(h.with_head() && near(h.place().yaw, .2f) && near(h.place().pitch, -.1f) && near(h.place().dist, 4) && h.spots().follow);
     puts("ok pins_where_it_is_seen");
+}
+
+static void follows_from_where_it_is_seen() {
+    Hang h({false, {.4f, .3f, 7, .5f}, {.2f, -.1f, 4, 1.5f}});
+    h.see({turned_left(1), {1, 1.5f, 2}});
+    const Pose now{turned_left(1.3f), {1.5f, 1.4f, 1}};   // walked and turned since
+    const V3 seen = h.place().pos();
+    h.toggle(now);
+    assert(h.with_head() && h.spots().follow && near(h.place().size, 1.5f));
+    assert(same(add(now.p, pointer::rotate(now.q, h.place().pos())), seen));
+    h.toggle(now);
+    assert(!h.with_head() && same(h.place().pos(), seen));   // and back
+    h.toggle({turned_left(3), {1, 1.5f, 2}});                // looking away from it: at the side it is on
+    assert(near(h.place().yaw, -.5236f) && near(h.place().dist, 4));
+    puts("ok follows_from_where_it_is_seen");
 }
 
 static void pinned_overhead_stays_when_grabbed() {   // lying back: 60 degrees up, the picture 30 above that
@@ -354,6 +369,7 @@ int main() {
     each_mode_has_its_size();
     usable_spots();
     pins_where_it_is_seen();
+    follows_from_where_it_is_seen();
     pinned_overhead_stays_when_grabbed();
     fixed_start_waits_for_the_head();
     recentres();

@@ -188,12 +188,18 @@ class Hang {
         room_ = {head.p, room_.yaw - room_.eye_yaw + yaw, room_.pitch, room_.dist, yaw, room_.size};
         hung_ = true;
     }
-    void toggle(Pose head) {   // into the room: where it is seen now
+    void toggle(Pose head) {   // either way: where it is seen now
         if (follow_) {
             const V3 p = pointer::rotate(head.q, head_.pos());
             room_ = placed_from({head.p.x + p.x, head.p.y + p.y, head.p.z + p.z}, head, head_.size);
             room_.pitch = std::clamp(room_.pitch, -kUpDown, kUpDown);
             hung_ = true;
+        } else {
+            const V3 p = room_.pos();
+            const Q back{-head.q.x, -head.q.y, -head.q.z, head.q.w};
+            head_ = placed_from(pointer::rotate(back, {p.x - head.p.x, p.y - head.p.y, p.z - head.p.z}), {}, room_.size);
+            head_.yaw = std::clamp(head_.yaw, -kOffAhead, kOffAhead);   // it may be out of sight
+            head_.pitch = std::clamp(head_.pitch, -kOffAhead, kOffAhead);
         }
         follow_ = !follow_;
     }
