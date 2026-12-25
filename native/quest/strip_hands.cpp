@@ -152,7 +152,7 @@ StripOut StripHands::update(const HandIn hands[2], const Pose* known, Hang& hang
                     took_ = zone;
                     palm_ = palm;   // the palm: the fingertips move when the pinch opens
                     if (!with_head) hang.put(placed_from(hang.place().pos(), head, hang.place().size));
-                    drag_.start(palm_, hang.place());
+                    drag_.start(palm_, hang.place(), double(t) * 1e-9);
                     break;
                 case kCorner: case kCorner2: case kCorner3: case kCorner4: {
                     held_by_ = i;
@@ -208,7 +208,7 @@ StripOut StripHands::update(const HandIn hands[2], const Pose* known, Hang& hang
                 place.size = resize_.move(palm_, eye.p);
                 hang.put(place);
             } else {
-                Placement place = drag_.move(palm_, eye.p, with_head);
+                Placement place = drag_.move(palm_, eye.p, with_head, double(t) * 1e-9);
                 place.eye_yaw = head_yaw(eye.q);
                 hang.put(place);
             }

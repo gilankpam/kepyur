@@ -73,15 +73,18 @@ inline Aim aim_at(Pose sheet, float w_m, V3 from, V3 dir) {
 inline Sphere from(V3 v, V3 eye) { return sphere({v.x - eye.x, v.y - eye.y, v.z - eye.z}); }
 
 // One pinched hand: going across it turns the picture, going out or in it pushes it farther or pulls it nearer. How it
-// sets off tells which, until it lets go: an arm's swing also brings the palm 20 to 50 cm nearer the head or farther.
+// sets off tells which, until it rests or lets go: an arm's swing also brings the palm 20 to 50 cm nearer the head or farther.
 class Drag {
   public:
     static constexpr float kPush = 4;   // ln of the distance for each metre of the hand: 17 cm doubles it
     static constexpr float kTells = 0.04f;   // the hand's way that tells which it is
+    static constexpr float kStill = 0.02f;   // it rests: no farther than this for kRest seconds
+    static constexpr double kRest = 0.3;
 
-    void start(V3 hand, const Placement& p) {
+    void start(V3 hand, const Placement& p, double now) {
         const V3 v{hand.x - p.eye.x, hand.y - p.eye.y, hand.z - p.eye.z};
-        was_ = start_ = v;
+        was_ = start_ = rest_ = v;
+        rest_t_ = now;
         place_ = p;
         near_ = std::min(nearest(p.size), p.dist);   // it may start outside the limits: walked up to, or away from, since it was hung
         far_ = std::max(farthest(p.size), p.dist);
@@ -89,9 +92,16 @@ class Drag {
     }
 
     // `eye`: the head now; `follow`: the picture goes with the head, and only so far off straight ahead
-    Placement move(V3 hand, V3 eye, bool follow) {
+    Placement move(V3 hand, V3 eye, bool follow, double now) {
         const V3 v{hand.x - eye.x, hand.y - eye.y, hand.z - eye.z};
         const Sphere h = sphere(v), was = sphere(was_);
+        if (std::hypot(v.x - rest_.x, v.y - rest_.y, v.z - rest_.z) > kStill) {
+            rest_ = v;
+            rest_t_ = now;
+        } else if (now - rest_t_ >= kRest) {   // where it goes from here tells anew; until then it goes on as it was
+            start_ = v;
+            told_ = false;
+        }
         const float way = std::hypot(v.x - start_.x, v.y - start_.y, v.z - start_.z);
         if (!told_ && way >= kTells) {
             told_ = true;
@@ -112,7 +122,8 @@ class Drag {
     }
 
   private:
-    V3 was_, start_;   // the hand from the eye: at the last move, and at the pinch
+    V3 was_, start_, rest_;   // the hand from the eye: at the last move, where its way is measured from, and where it may rest
+    double rest_t_ = 0;
     Placement place_;
     float near_ = 0, far_ = 0;
     bool told_ = false, pushes_ = false;

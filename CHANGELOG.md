@@ -12,7 +12,7 @@
 - **The bottom of the picture is easier to point at** (Quest): the line from your hand points 10° lower, so the hand can
   stay higher. Tried on a Quest 3S.
 - **The picture's distance is easier to set** (Quest): a drag of the handle now either moves the picture or, when your
-  hand sets off straight out or in, changes its distance: one of the two until you let go. The distance answers after
+  hand sets off straight out or in, changes its distance. Hold still for a moment to go on with the other in the same pinch. The distance answers after
   4 cm and evenly, near and far.
   Not yet tried on a headset.
 - **A picture kept in place stays there** (Quest) when you cross the boundary with the room off and come back. Holding the
