@@ -3,9 +3,9 @@ import { test, expect } from 'vitest';
 import { SignalTracker, Tone, AppState, Sheet, sheetFor } from './signal.js';
 
 function st({ mode = 'watch', locked = true, ant = [24.0, 18.0], snr = null, fps = 59.9, lat = 38.0, dropped = 0,
-  usb = 'ok', step = 0, steps = 0, pilots = [], active = null, poor = false } = {}) {
+  usb = 'ok', step = 0, steps = 0, pilots = [], active = null, poor = false, std = 'NTSC' } = {}) {
   const watch = mode === 'watch'
-    ? { mhz: 5695.0, name: 'R2', locked, fps, bars: 4, antennas: Math.max(ant.length, 1), latencyMs: lat, dropped, usb, poor } : null;
+    ? { mhz: 5695.0, name: 'R2', locked, fps, bars: 4, antennas: Math.max(ant.length, 1), latencyMs: lat, dropped, usb, poor, std } : null;
   return { mode, freqHz: 5695e6, scanStep: step, scanSteps: steps, watch, antSnrDb: ant, snrDb: snr, pilots,
     dspLoad: 0.4, dropped: 0, decodeDropped: 0, gainDb: 30, latency: {}, chip: 'x', usb3: true, antActive: active };
 }
@@ -80,6 +80,24 @@ test('frames_dropping', () => {
   t.update(st({ fps: 59.9 }), 0, false);
   const v = t.update(st({ fps: 41.8 }), 500, false);
   expect(v.fpsTone).toBe(Tone.CAUTION); expect(v.edge).toBe(Tone.CAUTION);
+});
+
+test('one_fps_reading_over_the_cameras_rate_is_no_measure', () => {
+  // a stall, then the fields that waited: 58 in one second of a PAL camera's 50
+  const t = new SignalTracker();
+  for (const fps of [50, 43, 58]) t.update(st({ fps, std: 'PAL' }), 0, false);
+  const v = t.update(st({ fps: 50, std: 'PAL' }), 500, false);
+  expect(v.fpsTone).toBe(Tone.TEXT); expect(v.edge).toBe(Tone.NONE);
+  expect(t.update(st({ fps: 44, std: 'PAL' }), 1000, false).edge).toBe(Tone.CAUTION); // a real drop still shows
+  // NTSC's 60 against a burst of 70
+  const n = new SignalTracker();
+  n.update(st({ fps: 70 }), 0, false);
+  expect(n.update(st({ fps: 59.9 }), 500, false).edge).toBe(Tone.NONE);
+});
+
+test('the_first_second_of_a_lock_is_no_drop', () => {
+  const t = new SignalTracker();
+  for (const fps of [0, 7, 46, 50]) expect(t.update(st({ fps, std: 'PAL' }), 0, false).edge).toBe(Tone.NONE);
 });
 
 test('dropped_frame_alone_no_edge', () => {

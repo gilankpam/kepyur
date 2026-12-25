@@ -8,7 +8,7 @@ import kotlin.math.min
 const val WEAK_DB_ANALOG = 15f    // the 2-bar line
 const val BAR_FULL_DB = 40f
 const val LAT_RISE_MS = 30.0      // over the lowest latency since this lock
-const val FPS_DROP = 0.9          // of the highest fps since this lock
+const val FPS_DROP = 0.9          // of the highest fps since this lock, but no more than the video standard has
 const val BACK_MS = 1500L
 const val TUNING_MS = 2000L
 
@@ -19,6 +19,9 @@ data class Pill(val title: String, val detail: String, val tone: Tone)
 data class VideoState(val channel: String, val antennas: List<AntennaRow>, val fps: String, val fpsTone: Tone,
                       val lat: String, val latTone: Tone, val edge: Tone, val pulse: Boolean,  // edge: all four sides
                       val pill: Pill?, val showStatic: Boolean)
+
+/** A camera's own rate, pictures a second: after a stall the fields that waited come at once, and one reading is higher. */
+private fun fpsOf(std: String) = when (std) { "PAL" -> 50.0; "NTSC" -> 59.94; else -> Double.POSITIVE_INFINITY }
 
 class SignalTracker {
     private var tunedAt: Long? = null
@@ -74,7 +77,7 @@ class SignalTracker {
                 if (w.latencyMs > minLat + LAT_RISE_MS) latTone = Tone.CAUTION
                 minLat = min(minLat, w.latencyMs)
             }
-            val fpsDrop = w.fps < FPS_DROP * maxFps
+            val fpsDrop = w.fps < FPS_DROP * min(maxFps, fpsOf(w.std))
             if (fpsDrop || w.dropped > lastDropped) fpsTone = Tone.CAUTION   // a dropped frame alone: the readout, not the edges
             maxFps = max(maxFps, w.fps); lastDropped = w.dropped
             if (fpsDrop || latTone == Tone.CAUTION) both(Tone.CAUTION)

@@ -33,6 +33,11 @@ class StatusTest {
         assertFalse(parseStatus("""{"mode":"watch","watch":{"locked":true},"pilots":[]}""").watch!!.poor)
     }
 
+    @Test fun video_standard_parsed() {
+        assertEquals("PAL", parseStatus("""{"mode":"watch","watch":{"locked":true},"video":{"std":"PAL"},"pilots":[]}""").watch!!.std)
+        assertEquals("", parseStatus("""{"mode":"watch","watch":{"locked":true},"pilots":[]}""").watch!!.std)
+    }
+
     @Test fun parse_ant_active() {  // Diversity "Best": the antenna receiving now
         assertEquals(1, parseStatus("""{"mode":"watch","ant_snr_db":[24,17],"ant_active":1}""").antActive)
         assertEquals(0, parseStatus("""{"mode":"watch","ant_snr_db":[24,17],"ant_active":0}""").antActive)
