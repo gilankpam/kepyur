@@ -96,7 +96,7 @@ class Drag {
 // One pinched hand on a corner: the corner goes with the hand as the eye sees it, the middle stays.
 class Resize {
   public:
-    // right, top: which corner. wide: the picture is 16:9.
+    // p: as seen from the eye now. right, top: which corner. wide: the picture is 16:9.
     void start(V3 hand, const Placement& p, bool right, bool top, bool wide) {
         const Quads q = quads(kScreenDeg, kScreenM * p.size, wide);
         hand0_ = from(hand, p.eye);
@@ -105,17 +105,16 @@ class Resize {
         y_ = top ? q.pic_h / 2 : -q.pic_h / 2;
     }
 
-    // The place it began with, its size alone changed.
-    Placement move(V3 hand, V3 eye) const {
+    // The size it has now.
+    float move(V3 hand, V3 eye) const {
         const Sphere h = from(hand, eye);
-        Placement p = place0_;
+        const Placement& p = place0_;
         // the hand's way in the picture's plane, along the line from the middle to the corner
         const float right = -p.dist * std::remainder(h.yaw - hand0_.yaw, 6.2831853f), up = p.dist * (h.pitch - hand0_.pitch);
         const float to = p.size * (1 + (right * x_ + up * y_) / (x_ * x_ + y_ * y_));
         // (it may start outside the limits, as in Drag)
-        p.size = std::clamp(to, std::min(std::max(kSmallest, p.dist / distance_for(kNarrowest)), p.size),
-                            std::max(std::min(kBiggest, p.dist / distance_for(kWidest)), p.size));
-        return p;
+        return std::clamp(to, std::min(std::max(kSmallest, p.dist / distance_for(kNarrowest)), p.size),
+                          std::max(std::min(kBiggest, p.dist / distance_for(kWidest)), p.size));
     }
 
   private:

@@ -63,12 +63,13 @@ Newer releases install over older ones. See what changed in the [changelog](CHAN
 
 On the Quest, open the channel list and settings by pinching with your left hand, palm toward you, or by
 pressing the left controller's ≡ button. To move the picture, raise a hand and point at it: a strip shows by
-the picture. Pinch its handle and drag; push or pull for the distance. To resize it, pinch a corner of
-the picture and drag. The strip's buttons set how strongly your room shows, keep the picture in place or have it follow your head, and bring it back in front. Pinch
-the HUD itself to drag it to another side of the picture. Pinch the video, or the strip's sliders button, to set
-brightness, contrast, saturation and 4:3 or 16:9 over the picture; pinch again to close them. All of this needs
-hand tracking. While your room shows, at any strength, you can walk anywhere: the headset's boundary stays away. With
-the room off it is there as usual.
+the picture. Pinch its handle and drag; push or pull for the distance. To resize it, pinch a corner of the
+picture and drag. The strip's buttons set how strongly your room shows, keep the picture in place or have it
+follow your head, and bring it back in front. Pinch the HUD itself to drag it to another side of the
+picture. Pinch the video, or the strip's sliders button, to set brightness, contrast, saturation and 4:3 or
+16:9 over the picture; pinch again to close them. All of this needs hand tracking. While your room shows, at
+any strength, you can walk anywhere: the headset's boundary stays away. With the room off it is there as
+usual.
 
 ## Web version
 

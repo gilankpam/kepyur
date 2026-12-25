@@ -486,6 +486,32 @@ static void small_picture_can_grow() {   // the ray trembles more, for its size
     puts("ok small_picture_can_grow");
 }
 
+static void resized_from_elsewhere_in_the_room() {   // only its size changes: it does not turn to the hand's owner
+    struct { V3 walked; bool grows; } to[] = {{{1.5f, .4f, -1}, true}, {{0, 0, -4.2f}, false}};   // off to the side; close up, where it is too wide already
+    for (auto& w : to) {
+        Rig r({false, {}, {.1f, .05f, 5}});
+        const Placement hung = r.hang.place();
+        r.head.p = add(hung.eye, pointer::rotate(r.head.q, w.walked));
+        r.step(r.at(kRight, kBottom, kOpen));
+        r.step(r.at(kRight, kBottom, kShut));
+        assert(r.hands.holding() && near(r.hang.place().size, 1));
+        const V3 out = turned(kRaised, 4, 3);
+        for (int i = 0; i < 40; ++i) r.step(r.at(200, 200, kShut, out));
+        assert(r.step(r.at(200, 200, kOpen, out)).moved);
+        const Placement now = r.hang.place();
+        assert(same(now.pos(), hung.pos()) && near(now.yaw, hung.yaw) && near(now.pitch, hung.pitch) && near(now.dist, hung.dist) && near(now.eye_yaw, hung.eye_yaw));
+        assert(w.grows ? now.size > 1.1f : near(now.size, 1));
+    }
+    puts("ok resized_from_elsewhere_in_the_room");
+}
+
+static void corner_is_found_from_far_away() {   // it looks small from there
+    Rig r({false, {}, {0, 0, 5}});
+    r.head.p = add(r.head.p, pointer::rotate(r.head.q, {0, 0, 5}));   // 10 m from it
+    assert(r.step(r.at(kRight + 45, kBottom + 45, kOpen)).zone == kCorner + 3);
+    puts("ok corner_is_found_from_far_away");
+}
+
 int main() {
     shows_and_goes();
     low_or_facing_hands_do_nothing();
@@ -514,4 +540,6 @@ int main() {
     corner_closes_the_sliders();
     corner_ends_early();
     small_picture_can_grow();
+    corner_is_found_from_far_away();
+    resized_from_elsewhere_in_the_room();
 }

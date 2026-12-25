@@ -56,7 +56,7 @@ At corner_at(int i, const StripIn& in) {   // kCorner + i
     return {720 + (i & 1 ? h.w : -h.w), 540 + (i & 2 ? h.h : -h.h)};
 }
 // How near a corner counts: more on a picture that looks small, where the ray trembles over more of it.
-float corner_reach(const Placement& p) { return std::clamp(30 * p.dist / (kScreenM * p.size), 30.f, 60.f); }
+float corner_reach(const Placement& p, V3 eye) { return std::clamp(30 * length(minus(p.pos(), eye)) / (kScreenM * p.size), 30.f, 60.f); }
 Zone zone_at(Aim a, const StripIn& in, bool sliders, float reach) {
     if (!a.on) return kNowhere;
     if (sliders && a.x > 490 && a.x < 950) for (int i = 0; i < 4; ++i)
@@ -129,7 +129,7 @@ StripOut StripHands::update(const HandIn hands[2], const Pose* known, Hang& hang
         p = {up.up || held_by_ == i, h.ray && (points || held_by_ == i), false, h.from, plus(h.from, times(h.dir, 0.6f)), {}};
         const Pose sheet{hang.place().facing(), hang.place().pos()};
         const Aim aim = points || (held_by_ == i && h.ray) ? aim_at(sheet, sheet_w(), here(h.from), with_head ? rotate(back(head.q), h.dir) : h.dir) : Aim{};
-        const Zone now = zone_at(aim, in, sliders_, corner_reach(hang.place()));
+        const Zone now = zone_at(aim, in, sliders_, corner_reach(hang.place(), eye.p));
         if (now != kNowhere) s.last = now, s.last_t = t;
         const Zone zone = t - s.last_t > kZoneKept ? now : s.last;   // the ray swings as the fingers close
 
@@ -147,14 +147,21 @@ StripOut StripHands::update(const HandIn hands[2], const Pose* known, Hang& hang
             // a pinch on the video or on their button opens the sliders or closes them, one anywhere else closes them
             if (held_by_ < 0 && up.points && !on_slider(zone) && zone != kNarrow && zone != kWide) sliders_ = !sliders_ && (zone == kPicture || (zone == kNowhere && on_video(aim, in)));
             if (held_by_ < 0) switch (zone) {
-                case kHandle: case kCorner: case kCorner2: case kCorner3: case kCorner4:
+                case kHandle:
                     held_by_ = i;
                     took_ = zone;
                     palm_ = palm;   // the palm: the fingertips move when the pinch opens
                     if (!with_head) hang.put(placed_from(hang.place().pos(), head, hang.place().size));
-                    if (const int n = zone - kCorner; on_corner(zone)) resize_.start(palm_, hang.place(), n & 1, !(n & 2), in.wide);
-                    else drag_.start(palm_, hang.place());
+                    drag_.start(palm_, hang.place());
                     break;
+                case kCorner: case kCorner2: case kCorner3: case kCorner4: {
+                    held_by_ = i;
+                    took_ = zone;
+                    palm_ = palm;
+                    const int n = zone - kCorner;   // as it is seen from here, while it hangs as it did
+                    resize_.start(palm_, placed_from(hang.place().pos(), eye, hang.place().size), n & 1, !(n & 2), in.wide);
+                    break;
+                }
                 case kOpacity:
                     held_by_ = i;
                     took_ = zone;
@@ -197,7 +204,9 @@ StripOut StripHands::update(const HandIn hands[2], const Pose* known, Hang& hang
                 const int to = slider_at(dim_from_ + 100 * std::remainder(dim_yaw_ - sphere(minus(palm_, eye.p)).yaw, 6.2831853f) / kDimTurn);
                 if (to != dim_at_) dim_at_ = out.look_to = to, out.look = took_ - kSlider;
             } else if (on_corner(took_)) {
-                hang.put(resize_.move(palm_, eye.p));
+                Placement place = hang.place();
+                place.size = resize_.move(palm_, eye.p);
+                hang.put(place);
             } else {
                 Placement place = drag_.move(palm_, eye.p, with_head);
                 place.eye_yaw = head_yaw(eye.q);

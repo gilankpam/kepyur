@@ -97,15 +97,13 @@ static void corner_goes_with_the_hand() {
     for (bool right : {true, false}) for (bool top : {true, false}) for (bool wide : {true, false}) {
         const Quads q = quads(kScreenDeg, kScreenM, wide);
         const float yaw = (right ? -1 : 1) * q.pic_w / 2 / 5, pitch = (top ? 1 : -1) * q.pic_h / 2 / 5;   // the corner's way from the middle
-        const Placement was = screen(.2f, -.1f, 5);
         Resize r;
-        r.start(hand_at(0, 0), was, right, top, wide);
-        assert(near(r.move(hand_at(0, 0), {}).size, 1));
-        const Placement now = r.move(hand_at(yaw / 2, pitch / 2), {});   // half as far again
-        assert(std::fabs(now.size - 1.5f) < .02f && same(now.pos(), was.pos()) && near(now.dist, 5));
-        assert(r.move(hand_at(-yaw / 4, -pitch / 4), {}).size < .8f);
-        assert(near(r.move(hand_at(yaw, pitch), {}).size, 5 / distance_for(kWidest)));        // 60 degrees wide
-        assert(near(r.move(hand_at(-yaw, -pitch), {}).size, 5 / distance_for(kNarrowest)));   // 15
+        r.start(hand_at(0, 0), screen(.2f, -.1f, 5), right, top, wide);
+        assert(near(r.move(hand_at(0, 0), {}), 1));
+        assert(std::fabs(r.move(hand_at(yaw / 2, pitch / 2), {}) - 1.5f) < .02f);   // half as far again
+        assert(r.move(hand_at(-yaw / 4, -pitch / 4), {}) < .8f);
+        assert(near(r.move(hand_at(yaw, pitch), {}), 5 / distance_for(kWidest)));        // 60 degrees wide
+        assert(near(r.move(hand_at(-yaw, -pitch), {}), 5 / distance_for(kNarrowest)));   // 15
     }
     puts("ok corner_goes_with_the_hand");
 }
@@ -113,9 +111,9 @@ static void corner_goes_with_the_hand() {
 static void resized_from_outside_the_limits() {   // walked up to: it looks far wider than 60 degrees
     Resize r;
     r.start(hand_at(0, 0), screen(0, 0, 1), true, true, false);
-    assert(near(r.move(hand_at(0, 0), {}).size, 1));
-    assert(near(r.move(hand_at(-.3f, .3f), {}).size, 1));   // no bigger
-    assert(r.move(hand_at(.1f, -.1f), {}).size < 1);
+    assert(near(r.move(hand_at(0, 0), {}), 1));
+    assert(near(r.move(hand_at(-.3f, .3f), {}), 1));   // no bigger
+    assert(r.move(hand_at(.1f, -.1f), {}) < 1);
     puts("ok resized_from_outside_the_limits");
 }
 
