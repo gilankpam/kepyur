@@ -7,7 +7,7 @@
 #include <optional>
 #include <vector>
 
-#include "burst_lock.h"
+#include "line_colour.h"
 #include "filter_colour.h"
 #include "rings.h"
 #include "sync_levels.h"
@@ -53,9 +53,9 @@ private:
   // nothing
   void draw_grey(uint32_t *row, const SampleRings &R, double base, float yscale, int x0, int x1, const DrawParams &p);
   void draw_colour(uint32_t *row, const SampleRings &R, double base, float yscale, std::complex<float> rot, float k_uv,
-                   const float *sized, bool pal_v, int x0, int x1, const DrawParams &p);
+                   const float *sized, bool pal_v, float above, int x0, int x1, const DrawParams &p);
   void draw_colour_calm(uint32_t *row, const SampleRings &R, double base, float yscale, std::complex<float> rot,
-                        float k_uv, const float *sized, Calm calm, int x0, int x1, const DrawParams &p);
+                        float k_uv, const float *sized, Calm calm, bool pal_v, int x0, int x1, const DrawParams &p);
   const float *size_by_brightness(const SampleRings &R, double base, int x0, int x1, const DrawParams &p);
 
   static constexpr int kPad = 3;  // entries past the row's end in what the draw loops read per pixel (set_std)
@@ -69,16 +69,15 @@ private:
   double _a0 = 0, _aw = 0;  // the picture's start after the line's, and its width, in samples
   bool _pal = false;
   std::vector<double> _px_off;  // pixel x is _px_off[x] samples into the line's picture
-  std::vector<float> _prev_u, _prev_v;  // PAL-D: the previous line's U/V
+  DrawnRow _drawn;              // the row drawn last
+  std::vector<float> _prev_u, _prev_v;  // PAL-D: the U/V of the last one drawn in colour as it comes
   // size_by_brightness: where a stretch's samples of brightness lie after its first pixel's, and what the colour
   // of the line in hand is to be multiplied by: an entry for every four pixels (a stretch's are all alike)
   int _sized_at[kSizedTaps] = {};
   std::vector<float> _sized;
   // draw_colour_calm: the line's U and V summed up to each cell; what the lines above it in the field had at each
-  // cell (smoothed); and the last line drawn that way, its row and field
+  // cell (smoothed)
   std::vector<float> _sum_u, _sum_v, _calm_u, _calm_v;
-  int64_t _calm_k = -2;
-  int _calm_field = -1;
 };
 
 }  // namespace kp

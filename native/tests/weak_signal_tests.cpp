@@ -19,7 +19,6 @@
 #include <utility>
 #include <vector>
 
-#include "burst_lock.h"
 #include "cases.h"
 #include "channel_filter.h"
 #include "decoder_tests.h"
@@ -371,50 +370,6 @@ static void a_clean_signal_reads_clean() {
     std::fprintf(stderr, "  sync snr of a clean signal in colour %.0f, with a bright picture from 8.7 us %.0f, with a "
                  "ripple on a quarter of the sync tips %.0f, on all of them and with that picture %.0f\n", a.sync_snr,
                  b.sync_snr, c.sync_snr, d.sync_snr);
-}
-
-// A moderately noisy signal's colour is still taken line by line, and drawn calm, the more the noisier its sync
-// (BurstLock::calm): as it comes while the sync's snr is not known and at 50 and over, three tenths of each line's
-// own down the field and 2 cells either side along it at 30 and under, half way there at 40. By the snr of the
-// last ten judgements or so: one noisy one does not blur a clean signal's colour. NTSC only.
-static void a_moderately_noisy_signal_has_calm_colour() {
-  const auto at = [](std::initializer_list<float> snrs, bool pal = false) {
-    BurstLock b(true);
-    b.set_std(pal);
-    for (const float snr : snrs) b.sync_snr(snr);
-    return b.calm();
-  };
-  const Calm unknown = at({}), clean = at({57}), mid = at({40}), most = at({30}), under = at({20});
-  CHECK(unknown.share == 0 && clean.share == 0);
-  CHECK(std::fabs(mid.share - 0.65f) < 1e-3f && mid.cells == 1);
-  CHECK(std::fabs(most.share - 0.3f) < 1e-3f && most.cells == 2);
-  CHECK(under.share == most.share && under.cells == most.cells);
-  CHECK(at({57, 30}).share == 0 && at({57, 30, 30, 30, 30}).share > 0.5f);
-  CHECK(at({30}, true).share == 0);
-}
-
-// Line by line wants the bursts themselves clean too, not only the sync (BurstLock: behind the channel filter the
-// sync's snr rises much more than the colour's). A sync clean enough for line by line, and bursts of 0.25 MHz: with
-// a thirtieth of their power as the colour path's noise over them, line by line; as much noise as burst, averaged;
-// 2.5 times the noise, line by line still, having begun so (it goes under 2). PAL keeps line by line: it averages
-// nothing.
-static void the_colour_goes_by_its_bursts_as_well() {
-  const auto averaged = [](float noise, bool pal) {
-    BurstLock b(true);
-    b.set_std(pal);
-    for (int k = 0; k < 20; k++) b.sync_snr(40);
-    bool pal_v = false;
-    for (int64_t li = 0; li < 200; li++) b.line(Burst{std::polar(0.25f, 0.f), noise}, li, 1.5f, pal_v);
-    return b.averaging();
-  };
-  const bool clean = averaged(0.002f, false), snowy = averaged(0.0625f, false), between = averaged(0.025f, false),
-             pal = averaged(0.0625f, true);
-  const bool ok = !clean && snowy && !between && !pal;
-  CHECK(ok);
-  if (shown(ok))
-    std::fprintf(stderr, "  bursts 31 times the noise: %s; as much as the noise: %s; 2.5 times: %s; PAL as much: %s\n",
-                 clean ? "averaged" : "line by line", snowy ? "averaged" : "line by line",
-                 between ? "averaged" : "line by line", pal ? "averaged" : "line by line");
 }
 
 // A noisy signal keeps its colour. One line's burst is mostly noise then, and the decoder used to show no colour
@@ -1147,8 +1102,6 @@ static const TestCase kCases[] = {
     KP_CASE(a_dropout_is_coasted_through),
     KP_CASE(a_block_missing_from_a_weak_signal),
     KP_CASE(a_clean_signal_reads_clean),
-    KP_CASE(a_moderately_noisy_signal_has_calm_colour),
-    KP_CASE(the_colour_goes_by_its_bursts_as_well),
     KP_CASE(a_noisy_signal_keeps_its_colour),
     KP_CASE(a_noisy_signals_brightness_with_the_comb_off),
     KP_CASE(a_noisy_signal_gets_a_channel_filter),

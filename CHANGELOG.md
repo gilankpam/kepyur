@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **PAL keeps its colour on a weak signal** (phone, Quest and web): it went grey as soon as the sync got noisy. On the two
+  weakest of five recorded PAL flights a half and two fifths of the picture were grey; now 5 and 7 %. A noisy NTSC picture
+  has less colour noise and fewer bands of wrong colour, and is a little paler at times. Ported from fpvDROID. On a Quest
+  3S the decoder takes half as much CPU again on weak PAL, which was grey before (0.19 to 0.30 of a core), up to 11 % more
+  on weak NTSC, and about 1 % more on strong PAL. Tried on recordings, not flown.
 - **No more false yellow warning** (phone, Quest and web): after a short stall one fps reading could come out above the
   camera's own rate, and a good picture then counted as slow, in yellow, until the next lock. Not yet tried on hardware.
 - **Picture in picture on the phone**: press Home while watching and the video goes on in a small window, with the glow and

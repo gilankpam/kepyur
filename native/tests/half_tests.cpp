@@ -139,6 +139,10 @@ static void at_40_strong() { front_end(40e6, 20, false, 0.0023); }
 static void at_40_weak_with_the_boost() { front_end(40e6, 1, true, 0.005); }
 static void at_20_strong() { front_end(20e6, 20, false, 0.0012); }
 static void at_20_weak_with_the_boost() { front_end(20e6, 4, true, 0.0014); }
+// ... and in colour, which is a noisy signal's, drawn in cells (colour_cells.h).
+static void at_20_weak_in_colour() {
+  for (const Tv *tv : kBothTv) front_end(20e6, 4, true, 0.0014, bar_video(*tv, 0.3), {}, 0.5);
+}
 // The picture adjusted: the same in both, in colour and without, and with all the colour there can be asked for (4 times
 // what was sent) no 16-bit float overflows.
 static void adjusted_colour() {
@@ -154,6 +158,7 @@ static const TestCase kCases[] = {
     KP_CASE(at_40_weak_with_the_boost),
     KP_CASE(at_20_strong),
     KP_CASE(at_20_weak_with_the_boost),
+    KP_CASE(at_20_weak_in_colour),
     KP_CASE(adjusted_colour),
     KP_CASE(adjusted_grey),
 };

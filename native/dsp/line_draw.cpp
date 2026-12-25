@@ -25,7 +25,7 @@ void LineDrawer::set_std(const VideoStd &s) {
   _sum_v.assign(cells, 0.f);
   _calm_u.assign(cells, 0.f);
   _calm_v.assign(cells, 0.f);
-  _calm_k = -2;
+  _drawn = {};
   _px_off.resize(_w + kPad);
   for (int x = 0; x < _w + kPad; x++) _px_off[x] = _aw * x / _w;
   constexpr int kStretch = FilterColour::kStretch;
@@ -60,9 +60,10 @@ void LineDrawer::draw_grey(uint32_t *row, const SampleRings &R, double base, flo
 }
 
 // In colour: as draw_grey. Chroma is interpolated like luma, turned onto the burst's phase and scaled (behind the
-// channel filter: sized for its stretch of the line too), PAL-D averaged with the line before, and converted to RGB.
+// channel filter: sized for its stretch of the line too), PAL-D averaged with the row above, and converted to RGB.
 void LineDrawer::draw_colour(uint32_t *row, const SampleRings &R, double base, float yscale, std::complex<float> rot,
-                             float k_uv, const float *sized, bool pal_v, int x0, int x1, const DrawParams &p) {
+                             float k_uv, const float *sized, bool pal_v, float above, int x0, int x1,
+                             const DrawParams &p) {
   using cf = std::complex<float>;
   const double cdel = p.cdel;
   const bool pal = _pal;
@@ -109,13 +110,13 @@ void LineDrawer::draw_colour(uint32_t *row, const SampleRings &R, double base, f
       v4f u = -((cre * rr - cim * ri) * k), v = -((cre * ri + cim * rr) * k);
       if (pal) {
         if (pal_v) v = -v;
-        v4f lu, lv;  // the line before
+        v4f lu, lv;  // the row above
         std::memcpy(&lu, pu + x, sizeof lu);
         std::memcpy(&lv, pv + x, sizeof lv);
         std::memcpy(pu + x, &u, sizeof u);
         std::memcpy(pv + x, &v, sizeof v);
-        u = 0.5f * (u + lu);
-        v = 0.5f * (v + lv);
+        u += above * (lu - u);
+        v += above * (lv - v);
       }
       const v4u px = yuv_px(y, u, v);
       store_lanes(row + x, px, cnt);
@@ -137,14 +138,15 @@ void LineDrawer::draw_colour(uint32_t *row, const SampleRings &R, double base, f
 // filter the cells are sized for the stretch of the line they are drawn on after all that: what is kept of them for
 // the lines below is as the filter left it.
 void LineDrawer::draw_colour_calm(uint32_t *row, const SampleRings &R, double base, float yscale, std::complex<float> rot,
-                                  float k_uv, const float *sized, Calm calm, int x0, int x1, const DrawParams &p) {
+                                  float k_uv, const float *sized, Calm calm, bool pal_v, int x0, int x1,
+                                  const DrawParams &p) {
   using cf = std::complex<float>;
   if (x1 <= x0) return;
   const double *xo = _px_off.data();
   const float *lr = R.luma.data();
   const cf *chr = R.chroma.data();
   const size_t mask = R.mask;
-  const float rr = rot.real() * k_uv, ri = rot.imag() * k_uv;
+  const float rr = rot.real() * k_uv, ri = rot.imag() * k_uv, vr = pal_v ? -ri : ri, vi = pal_v ? -rr : rr;
   // the cells the pixels [x0, x1) lie in, [g0, g1]; this line's U and V summed from g0 up to each
   const int g0 = x0 / kCalmStep, g1 = (x1 - 1) / kCalmStep;
   float *su = _sum_u.data(), *sv = _sum_v.data();
@@ -157,7 +159,7 @@ void LineDrawer::draw_colour_calm(uint32_t *row, const SampleRings &R, double ba
     const float fc = static_cast<float>(pc - j0);
     const cf c0 = chr[j0 & mask], c = c0 + (chr[(j0 + 1) & mask] - c0) * fc;
     au -= c.real() * rr - c.imag() * ri;
-    av -= c.real() * ri + c.imag() * rr;
+    av -= c.real() * vr + c.imag() * vi;
   }
   su[g1 + 1 - g0] = au;
   sv[g1 + 1 - g0] = av;
@@ -237,14 +239,17 @@ void LineDrawer::draw(uint32_t *row, const SampleRings &R, const LineInfo &l, co
   while (x0 < _w && !R.kept(first(x0), 8)) row[x0++] = 0xff000000u;
   while (x1 > x0 && !R.written(first(x1 - 1) + 8)) row[--x1] = 0xff000000u;
   const float *sized = c.on && _filter.on() && x1 > x0 ? size_by_brightness(R, base, x0, x1, p) : nullptr;
-  if (c.on && c.calm.share > 0) {
-    // (the first such line of a field, or after others, has no lines above it to go by)
-    const bool next = l.field == _calm_field && l.k == _calm_k + 1;
-    _calm_field = l.field;
-    _calm_k = l.k;
-    draw_colour_calm(row, R, base, yscale, rot, k_uv, sized, {next ? c.calm.share : 1.f, c.calm.cells}, x0, x1, p);
+  // (what runs on from the row above, if that is the row drawn last: calm colour if its colour was drawn calm too,
+  // PAL-D's mean if it was drawn as it comes)
+  const bool calm = c.on && c.calm.share > 0, above = _drawn.above(l.field, l.k);
+  const bool runs_on = above && _drawn.calm, colour_above = above && _drawn.colour && !_drawn.calm;
+  _drawn = {l.field, l.k, c.on, calm};
+  if (calm) {
+    // (PAL: with as much of the row above as PAL-D has, for the errors of hue that the two have opposite ways)
+    const float share = runs_on ? std::min(c.calm.share, _pal ? 0.5f : 1.f) : 1.f;
+    draw_colour_calm(row, R, base, yscale, rot, k_uv, sized, {share, c.calm.cells}, c.v_switched, x0, x1, p);
   } else if (c.on) {
-    draw_colour(row, R, base, yscale, rot, k_uv, sized, c.v_switched, x0, x1, p);
+    draw_colour(row, R, base, yscale, rot, k_uv, sized, c.v_switched, colour_above ? 0.5f : 0.f, x0, x1, p);
   } else {
     draw_grey(row, R, base, yscale, x0, x1, p);
   }

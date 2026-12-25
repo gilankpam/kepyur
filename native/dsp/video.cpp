@@ -49,7 +49,7 @@ public:
   Decoder(double fs, FrameSink sink, const DecoderOpts &o, const std::atomic<PictureOpts> &picture)
       : fs(fs), sink(std::move(sink)), o(o), picture(picture), levels(fs, o.follow_levels), filter_colour(fs),
         drawer(o.width, fs, filter_colour), sep(LineSeparator::make(fs, o.width, filter_colour, o.half_floats && half::cpu_has_fp16())),
-        comb(picture.load(std::memory_order_relaxed).comb), burst(o.hold), filt(fs, o.colour),
+        comb(picture.load(std::memory_order_relaxed).comb), filt(fs, o.colour),
         flip(fs), torn(fs), spare_row(static_cast<size_t>(o.width)), hold(fs, o.coast ? o.coast_s : 0) {
     acq.resize(static_cast<size_t>(fs * kAcqS));
     set_std(o.std_force == 2 ? kPal : kNtsc);
@@ -119,6 +119,7 @@ public:
     line_start -= k - whole * T;
     line_idx += static_cast<int64_t>(whole);
     hold.lost(k);
+    burst.shifted(std::remainder(2 * M_PI * std_->fsc / fs * k, 2 * M_PI));
     stream_epoch++;
     cut = true;
     low = longrun = line_has_longrun = false;
@@ -471,6 +472,14 @@ private:
     restart_acquisition();
   }
 
+  // The signal may be anywhere now, in time and in its subcarrier's phase: no line is combed with one from before, the
+  // colour's reference looks for it, and a vertical sync under way was cut.
+  void signal_moved() {
+    stream_epoch++;
+    burst.moved();
+    vert.reset();
+  }
+
   // The lock is lost: the signal is acquired again.
   void restart_acquisition() {
     if (!acquiring) losses++;
@@ -489,9 +498,8 @@ private:
     miss_run = stray_run = 0;
     last_stray = -1;
     hs_len = 0;
-    stream_epoch++;
+    signal_moved();
     hold.restart();
-    vert.reset();
     noise.restart();
     snr_now = 0;
   }
@@ -576,13 +584,16 @@ private:
     const bool picture = in_picture(l.k);
     if (picture && locked && !own && !hold.holding()) levels.measure(R, ls);
     if (picture && pic.hold_torn) torn.line(l.k, ls, T, levels.sign, {levels.tip, levels.blank});
-    if (comb) comb_line(l, picture, locked);
-    else if (picture) notch_line(l, locked);
+    // A clean signal's line that ends without an hsync is one that interference has torn. (Not where the levels have
+    // jumped, the line's own being known; nor the picture's last, which may end at an equalising pulse.)
+    const bool torn_line = !locked && !own && clean() && l.k < std_->window.lines - 1;
+    if (comb) comb_line(l, picture, torn_line);
+    else if (picture) notch_line(l, torn_line);
   }
 
   // ... through the notch chain: its burst out of the colour ring, and the line into its row (line_draw.h).
-  void notch_line(LineInfo &l, bool locked) {
-    l.colour = colour(filt.burst(R, l.ls), locked);
+  void notch_line(LineInfo &l, bool torn_line) {
+    l.colour = colour(filt.burst(R, l.ls), torn_line);
     const LevelPair lv = drawn_against(l);
     drawer.draw(row_to_draw(l.k), R, l, DrawParams{levels.sign, lv.tip, lv.blank, filt.cdel(), pic.look()});
     row_drawn(l.k);
@@ -592,27 +603,28 @@ private:
   // there. Then the line it is combed with above it is drawn (the line before it, NTSC; two before it, PAL), now
   // that this one is in. (picture: the line is one of the picture's. The separator is told of the others too: the
   // lines after the picture's last bring its last rows.)
-  void comb_line(const LineInfo &l, bool picture, bool locked) {
-    const LineSeparator::Place at{l.field, l.k, stream_epoch};
-    if (picture) sep->refer(colour(sep->take(R, l.ls, at, levels.sign, drawn_against(l)), locked));
+  void comb_line(const LineInfo &l, bool picture, bool torn_line) {
+    const LineSeparator::Place at{l.field, l.k, stream_epoch, fields_seen};
+    if (picture) sep->refer(colour(sep->take(R, l.ls, at, levels.sign, drawn_against(l)), torn_line));
     else sep->pass(at);
     const int64_t above = l.k - sep->lag();
     if (in_picture(above) && sep->draw(row_to_draw(above), pic.look())) row_drawn(above);
   }
 
+  // Is the signal a clean one, by the last lines' sync? (fpvDROID's kLearnSnr. Without the hold its snr is not measured:
+  // it counts as clean.)
+  bool clean() const { return !hold.holding() && (!o.hold || snr_now >= 36); }
+
   // What the burst lock makes of a line's burst (b; none: it was not there to measure): whether the line is in
-  // colour, and the reference its colour is drawn against.
-  LineColour colour(const std::optional<Burst> &b, bool locked) {
-    // (in colour: a line whose hsync was found, or one the hold has the start of, for a noisy signal's colour)
-    const bool wanted = o.colour && (locked || (hold.holding() && burst.averaging()));
-    LineColour c;
+  // colour, and the reference its colour is drawn against. A torn line is grey: its noise stays out of the reference, and
+  // no line is combed with it. A noisy signal's line has its colour whether its hsync was found or not: the grid has
+  // its start all the same.
+  LineColour colour(const std::optional<Burst> &b, bool torn_line) {
+    if (!b || !o.colour || torn_line) return {};
     // (the burst rides at blanking: the size it is judged by is what the 10 MHz channel leaves of it there)
     const float depth = (levels.blank - levels.tip) * filter_colour.left_by_chip(levels.sign * levels.blank);
-    c.on = wanted && b && burst.line(*b, line_idx, depth, c.v_switched);
-    c.phase = burst.phase();
-    c.size = burst.size();
-    if (c.on) c.calm = burst.calm();
-    if (c.on && pic.noise_filter) c.noise = burst.noise();
+    LineColour c = burst.line(*b, line_idx, depth);
+    if (!pic.noise_filter) c.noise.filter = 0;
     return c;
   }
 
@@ -786,9 +798,8 @@ private:
     if (v.rephased) {  // the signal had moved, and the grid is on it again
       calm_n = 0;
       rephases++;
-      stream_epoch++;
+      signal_moved();
       rhythm.doubt();
-      vert.reset();
     }
     return v.next;
   }
@@ -881,7 +892,7 @@ private:
     last_stray = edge;
     if (stray_run >= 6 && miss_run >= 4) {
       rephases++;
-      stream_epoch++;
+      signal_moved();
       if (faint()) rhythm.doubt();
       else rhythm.forget();
       // In the log every time, with how far the grid moved (the shorter way round), because that says why. A
@@ -898,7 +909,6 @@ private:
       stray_run = 0;
       miss_run = 0;
       hold.jumped();
-      vert.reset();
     }
   }
 };
