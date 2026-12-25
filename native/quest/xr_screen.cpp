@@ -12,13 +12,16 @@
 
 #include <algorithm>
 #include <atomic>
+#include <climits>
 #include <mutex>
+#include <optional>
 #include <cstdio>
 #include <cstring>
 #include <utility>
 #include <vector>
 
 #include "log.h"
+#include "quest/boundary.hpp"
 #include "quest/hand_view.hpp"
 #include "quest/menu_gesture.hpp"
 #include "quest/placement.hpp"
@@ -63,6 +66,10 @@ struct XrScreen::Impl {
     RefreshHold hold;
     PFN_xrRequestDisplayRefreshRateFB request_rate = nullptr;
     PFN_xrPerfSettingsSetPerformanceLevelEXT set_perf = nullptr;   // null: XR_EXT_performance_settings not offered
+    // The boundary, hidden while the room shows.
+    PFN_xrRequestBoundaryVisibilityMETA request_boundary = nullptr;   // null: it cannot be asked
+    BoundaryAsk boundary;
+    int boundary_said = INT_MIN;   // the last answer logged
     uint64_t frames = 0, rendered = 0;
     // From other threads.
     std::atomic<bool> view_passthrough{false}, menu_request{false};
@@ -73,6 +80,7 @@ struct XrScreen::Impl {
     Hang hang;
     bool moved = false;
     XrTime recentre_at = 0;   // the room's origin moves then; 0: it does not
+    std::optional<Pose> recentre_to;   // to there in the old room, if the headset said
     // The hands (XR_EXT_hand_tracking): the strip, and the left one's gesture that opens the menu window.
     PFN_xrCreateHandTrackerEXT create_hand = nullptr;
     PFN_xrLocateHandJointsEXT locate_hand = nullptr;
@@ -116,6 +124,7 @@ struct XrScreen::Impl {
     void make_passthrough();
     void handle_events();
     bool head_in_room(XrTime t, Pose& head);
+    void room_moved();
     void place_frame(XrTime t);
     pt::GestureHand locate(XrHandTrackerEXT hand, XrSpace base, XrTime t, Joints& joints, XrHandTrackingAimStateFB* aim = nullptr);
     StripIn strip_as_set() { std::lock_guard<std::mutex> l(strip_m); return strip_in; }
@@ -210,6 +219,9 @@ bool XrScreen::init(JavaVM* vm, jobject activity) {
     if (rate_ext) exts.push_back(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
     const bool perf_ext = has(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
     if (perf_ext) exts.push_back(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
+    const bool boundary_ext = has(XR_META_BOUNDARY_VISIBILITY_EXTENSION_NAME);
+    if (boundary_ext) exts.push_back(XR_META_BOUNDARY_VISIBILITY_EXTENSION_NAME);
+    LOG("xr: boundary %s", boundary_ext ? "can be hidden" : "can NOT be hidden");
     LOG("xr: hand tracking %s, passthrough %s", hand_ext ? "available" : "NOT available",
         d.passthrough_available ? "available" : "NOT available");
     XrInstanceCreateInfoAndroidKHR ai{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
@@ -225,6 +237,8 @@ bool XrScreen::init(JavaVM* vm, jobject activity) {
     if (!ok(xrCreateInstance(&ci, &d.instance), "create instance")) return false;
     if (perf_ext)
         xrGetInstanceProcAddr(d.instance, "xrPerfSettingsSetPerformanceLevelEXT", (PFN_xrVoidFunction*)&d.set_perf);
+    if (boundary_ext)
+        xrGetInstanceProcAddr(d.instance, "xrRequestBoundaryVisibilityMETA", (PFN_xrVoidFunction*)&d.request_boundary);
     LOG("xr: cpu level request %s", d.set_perf ? "available" : "NOT available");
     XrSystemGetInfo si{XR_TYPE_SYSTEM_GET_INFO};
     si.formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
@@ -405,6 +419,7 @@ void XrScreen::Impl::handle_events() {
                 bi.primaryViewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
                 running = ok(xrBeginSession(session, &bi), "begin session");
                 hold = {};   // a session begun again is asked again
+                boundary = {};
                 // Unasked, Horizon picks the CPU level by utilization and runs cpu3-5 at 1.38-1.92 GHz, 90-100 %
                 // busy under the radio's threads (2.4 cores of the app's three): blocks dropped at each step down.
                 if (running && set_perf)
@@ -418,7 +433,16 @@ void XrScreen::Impl::handle_events() {
             }
         } else if (e.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) {
             const auto& c = reinterpret_cast<XrEventDataReferenceSpaceChangePending&>(e);
-            if (c.referenceSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL) recentre_at = std::max<XrTime>(c.changeTime, 1);
+            if (c.referenceSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL) {
+                if (recentre_at) room_moved();   // no frame came since (minimized): this one is measured from there
+                recentre_at = std::max<XrTime>(c.changeTime, 1);
+                recentre_to.reset();
+                if (c.poseValid) recentre_to = Pose{q4(c.poseInPreviousSpace.orientation), v3(c.poseInPreviousSpace.position)};
+            }
+        } else if (e.type == XR_TYPE_EVENT_DATA_BOUNDARY_VISIBILITY_CHANGED_META) {
+            const auto& c = reinterpret_cast<XrEventDataBoundaryVisibilityChangedMETA&>(e);
+            boundary.hidden = c.boundaryVisibility == XR_BOUNDARY_VISIBILITY_SUPPRESSED_META;
+            LOG("boundary: %s (room %.0f %%)", boundary.hidden ? "hidden" : "shown", view_passthrough ? double(view_opacity * 100) : 0.0);
         } else if (e.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) {
             exiting = true;
         } else if (e.type == XR_TYPE_EVENT_DATA_DISPLAY_REFRESH_RATE_CHANGED_FB) {
@@ -468,7 +492,7 @@ void XrScreen::Impl::strip_frame(XrTime t, const Pose* head) {
         if (!menu_open) in[i].hand = locate(i ? right_hand : left_hand, local, t, joints[i], &aim);
         in[i].ray = in[i].hand.valid && (aim.status & XR_HAND_TRACKING_AIM_VALID_BIT_FB);
         in[i].from = v3(aim.aimPose.position);
-        in[i].dir = pt::rotate(q4(aim.aimPose.orientation), {0, 0, -1});
+        in[i].dir = tilted_down(pt::rotate(q4(aim.aimPose.orientation), {0, 0, -1}), kLineDown);
     }
     const bool held = strip_hands.holding(), followed = hang.spots().follow;
     const bool had_hud = hud_held(strip.zone), had_slider = sliding(strip.zone);
@@ -501,8 +525,8 @@ void XrScreen::Impl::strip_frame(XrTime t, const Pose* head) {
     if (had_hud && !strip_hands.holding()) LOG("strip: the HUD let go, side %d", strip.hud);   // -1: given up
     else if (had_slider && !strip_hands.holding()) LOG("strip: brightness %d, contrast %d, saturation %d", now.look[0], now.look[1], now.look[2]);
     else if (held && !strip_hands.holding()) {
-        const Spot& at = s.follow ? s.head : s.room;
-        LOG("strip: let go, the picture %.0f° left, %.0f° up, %.2f m", double(at.yaw * 57.3f), double(at.pitch * 57.3f), double(at.dist));
+        const Spot& at = s.at;
+        LOG("strip: let go, the picture %.0f° left, %.0f° up, %.2f m, size %.2f", double(at.yaw * 57.3f), double(at.pitch * 57.3f), double(at.dist), double(at.size));
     }
 }
 
@@ -514,14 +538,17 @@ bool XrScreen::Impl::head_in_room(XrTime t, Pose& head) {
     return true;
 }
 
+// The room's origin moves as the headset said it would.
+void XrScreen::Impl::room_moved() {
+    recentre_at = 0;
+    hang.room_moved(recentre_to ? &*recentre_to : nullptr);
+    strip_hands.drop();
+    LOG("xr: the headset recentred the room%s", recentre_to ? ", the picture stays" : "");
+}
+
 // Where the screen hangs this frame.
 void XrScreen::Impl::place_frame(XrTime t) {
-    if (recentre_at && t >= recentre_at) {
-        recentre_at = 0;
-        hang.room_moved();
-        strip_hands.drop();
-        LOG("xr: the headset recentred the room");
-    }
+    if (recentre_at && t >= recentre_at) room_moved();
     Pose head;
     const bool seen = head_in_room(t, head);
     if (seen) hang.see(head);
@@ -576,7 +603,7 @@ bool XrScreen::frame() {
 
     d.place_frame(fs.predictedDisplayTime);
     const Placement& place = d.hang.place();
-    const Quads q = quads(kScreenDeg, kScreenM, d.strip_as_set().wide);
+    const Quads q = quads(kScreenDeg, kScreenM * place.size, d.strip_as_set().wide);
     const Q turn = place.facing();
     const V3 at = place.pos();
     const XrPosef pose{{turn.x, turn.y, turn.z, turn.w}, {at.x, at.y, at.z}};
@@ -616,6 +643,13 @@ bool XrScreen::frame() {
         style.textureOpacityFactor = opacity;
         ok(d.pt_style(d.passthrough_layer, &style), "passthrough opacity");
         d.opacity_set = opacity;   // also when it failed: said once, not every frame
+    }
+    if (const int hide = d.request_boundary ? d.boundary.next(d.passthrough_running, double(fs.predictedDisplayTime) * 1e-9) : -1; hide >= 0) {
+        const XrResult said = d.request_boundary(d.session, hide ? XR_BOUNDARY_VISIBILITY_SUPPRESSED_META : XR_BOUNDARY_VISIBILITY_NOT_SUPPRESSED_META);
+        if (said != d.boundary_said)
+            LOG("boundary: asked to %s, answer %d%s", hide ? "hide" : "show", int(said),
+                said == XR_BOUNDARY_VISIBILITY_SUPPRESSION_NOT_ALLOWED_META ? " (not yet)" : "");
+        d.boundary_said = said;
     }
     XrCompositionLayerPassthroughFB room{XR_TYPE_COMPOSITION_LAYER_PASSTHROUGH_FB};
     room.flags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;

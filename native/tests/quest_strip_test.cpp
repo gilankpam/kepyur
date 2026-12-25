@@ -27,7 +27,7 @@ struct Rig {
     V3 in_room(V3 p) const { return add(head.p, pointer::rotate(head.q, p)); }
     V3 place() const { return hang.with_head() ? in_room(hang.place().pos()) : hang.place().pos(); }
     V3 unit(float x, float y) const {   // a unit of the sheet, in the room
-        const float m = quads(kScreenDeg, kScreenM).ov_w / 1440;
+        const float m = quads(kScreenDeg, kScreenM * hang.place().size).ov_w / 1440;
         const V3 p = add(hang.place().pos(), pointer::rotate(hang.place().facing(), {(x - 720) * m, (540 - y) * m, 0}));
         return hang.with_head() ? in_room(p) : p;
     }
@@ -79,7 +79,7 @@ static void zones() {
 
 static void drags_and_reports_once() {
     for (bool follow : {true, false}) {
-        Rig r({follow, {}, {}});
+        Rig r({follow, {}});
         const V3 before = r.place();
         const float ahead = r.hang.place().yaw;
         r.grab();
@@ -99,7 +99,7 @@ static void drags_and_reports_once() {
 }
 
 static void grabbed_from_elsewhere_in_the_room() {
-    Rig r({false, {}, {0, 0, 4}});
+    Rig r({false, {0, 0, 4}});
     r.head.p = {1.5f, 1.4f, 1.5f};   // walked since it was hung
     const V3 before = r.place();
     r.grab();
@@ -158,10 +158,10 @@ static void lost_in_a_drag() {
 }
 
 static void room_moved_in_a_drag() {
-    Rig r({false, {}, {.3f, .1f, 4}});
+    Rig r({false, {.3f, .1f, 4}});
     r.grab();
     for (int i = 0; i < 20; ++i) r.step(r.at(720, 775, kShut, {.2f, -.25f, -.36f}));
-    r.hang.room_moved();
+    r.hang.room_moved(nullptr);
     r.hands.drop();
     r.head = {};
     const V3 there = r.place();
@@ -185,7 +185,7 @@ static void strip_moves_in_a_drag() {
 }
 
 static void toggles_and_recentres() {
-    Rig r({true, {.2f, -.1f, 4}, {}});
+    Rig r({true, {.2f, -.1f, 4}});
     const V3 seen = r.place();
     r.step(r.at(832, 775, kOpen));
     assert(r.step(r.at(832, 775, kShut)).moved && !r.hang.with_head() && same(r.place(), seen));
@@ -308,7 +308,7 @@ static void hud_is_pointed_at() {
 
 static void hud_goes_to_a_side() {
     for (bool follow : {true, false}) {
-        Rig r({follow, {}, {}});
+        Rig r({follow, {}});
         r.in.hud = kTopHud;
         const V3 there = r.place();
         r.step(r.at(700, 280, kOpen));
@@ -361,7 +361,7 @@ static void hud_drag_given_up() {
 
 static void line() {
     for (bool follow : {true, false}) {
-        Rig r({follow, {.2f, 0, 5}, {.2f, .1f, 5}});
+        Rig r({follow, {.2f, follow ? 0 : .1f, 5}});
         const HandIn in = r.at(600, 500, kOpen);
         r.step(in);
         const Pointing& p = r.hands.pointing(1);
@@ -379,6 +379,137 @@ static void line() {
         assert(!p.up);
     }
     puts("ok line");
+}
+
+constexpr float kLeft = 451.3f, kRight = 988.7f, kTop = 338.5f, kBottom = 741.5f;   // the 4:3 picture's edges
+
+// A palm turned by this many degrees to the right and down, seen from the head.
+static V3 turned(V3 palm, float right, float down) {
+    const float b = -down / 57.29578f;
+    return pointer::rotate(turned_left(-right / 57.29578f), pointer::rotate({std::sin(b / 2), 0, 0, std::cos(b / 2)}, palm));
+}
+
+static void corners_are_pointed_at() {
+    Rig r;
+    const auto zone = [&](float x, float y) { return r.step(r.at(x, y, kOpen), {}, 200); };
+    const auto all = [&](float left, float right, bool there) {
+        for (int i = 0; i < 4; ++i) {
+            const float x = i & 1 ? right : left, y = i & 2 ? kBottom : kTop, out = i & 1 ? 1 : -1, down = i & 2 ? 1 : -1;
+            const StripOut o = zone(x, y);
+            assert(there ? o.zone == kCorner + i && o.shown : !on_corner(o.zone));
+            for (float off : {45.f, -45.f}) assert(!on_corner(zone(x + off * out, y + off * down).zone));
+        }
+    };
+    all(kLeft, kRight, true);
+    r.in.wide = true;
+    all(361.7f, 1078.3f, true);
+    all(kLeft, kRight, false);
+    r.in.wide = false;
+    r.in.video = false;   // the status card
+    all(kLeft, kRight, false);
+    puts("ok corners_are_pointed_at");
+}
+
+static void corner_resizes() {
+    for (bool follow : {true, false}) {
+        Rig r({follow, {.1f, 0, 5}});
+        const V3 there = r.place();
+        r.step(r.at(kRight, kBottom, kOpen));
+        assert(r.step(r.at(kRight, kBottom, kShut)).zone == kSizing + 3 && r.hands.holding());
+        const auto drag = [&](V3 palm) {
+            for (int i = 0; i < 40; ++i) {
+                const StripOut o = r.step(r.at(200, 200, kShut, palm));   // wherever the ray points
+                assert(o.shown && o.zone == kSizing + 3 && !o.moved && !o.sliders && o.hud == -1 && o.opacity == -1);
+            }
+            assert(same(r.place(), there) && near(r.hang.place().dist, 5) && same(r.hands.pointing(1).to, r.unit(kRight, kBottom)));
+        };
+        const V3 out = turned(kRaised, 6, 4);
+        drag(out);
+        const float big = r.hang.place().size;
+        assert(big > 1.2f && big < 1.6f);
+        StripOut o = r.step(r.at(200, 200, kOpen, out));
+        assert(o.moved && !o.sliders && !r.hands.holding());
+        assert(!r.step(r.at(200, 200, kOpen, out)).moved && near(r.hang.place().size, big));
+        r.step(r.at(kRight, kBottom, kOpen), {}, 200);
+        r.step(r.at(kRight, kBottom, kShut));
+        drag(turned(kRaised, -6, -4));
+        assert(r.hang.place().size < big - .2f);
+    }
+    puts("ok corner_resizes");
+}
+
+static void corner_or_hud() {   // the HUD begins just beside the picture
+    struct { float x, y; bool hud; } at[] = {{1012, 345, true}, {995, 335, false}};
+    for (auto& a : at) {
+        Rig r;
+        r.in.hud = {989 + 26, 338, 1095, 742};
+        r.step(r.at(a.x, a.y, kOpen));
+        const Zone z = r.step(r.at(a.x, a.y, kShut)).zone;
+        assert(a.hud ? hud_held(z) : z == kSizing + 1);
+    }
+    puts("ok corner_or_hud");
+}
+
+static void corner_closes_the_sliders() {   // as the strip does, and never opens them
+    Rig r;
+    r.step(r.at(720, 450, kOpen));
+    assert(r.step(r.at(720, 450, kShut)).sliders);
+    for (int i = 0; i < 2; ++i) {
+        r.step(r.at(kLeft, kTop, kOpen), {}, 200);
+        assert(!r.step(r.at(kLeft, kTop, kShut)).sliders && r.hands.holding());
+    }
+    puts("ok corner_closes_the_sliders");
+}
+
+static void corner_ends_early() {
+    for (int how = 0; how < 3; ++how) {   // the hand is lost, the status card comes up, the room moves
+        Rig r;
+        const V3 out = turned(kRaised, 6, 4);
+        r.step(r.at(kRight, kBottom, kOpen));
+        r.step(r.at(kRight, kBottom, kShut));
+        for (int i = 0; i < 20; ++i) r.step(r.at(kRight, kBottom, kShut, out));
+        const float was = r.hang.place().size;
+        assert(r.hands.holding() && was > 1.1f);
+        StripOut o;
+        if (how == 0) o = r.step({});
+        else if (how == 1) { r.in.video = false; o = r.step(r.at(200, 200, kShut, out)); }
+        else { r.hands.drop(); o = r.step(r.at(200, 200, kShut, out)); }
+        assert(!r.hands.holding() && o.moved && o.zone < kSizing && near(r.hang.place().size, was));
+        assert(!r.step(r.at(200, 200, kShut, turned(kRaised, 12, 8))).moved && near(r.hang.place().size, was));
+    }
+    puts("ok corner_ends_early");
+}
+
+static void small_picture_can_grow() {   // the ray trembles more, for its size
+    Rig r({true, {0, 0, 5, .4307f}});
+    assert(r.step(r.at(kRight + 45, kBottom + 45, kOpen)).zone == kCorner + 3);
+    puts("ok small_picture_can_grow");
+}
+
+static void resized_from_elsewhere_in_the_room() {   // only its size changes: it does not turn to the hand's owner
+    struct { V3 walked; bool grows; } to[] = {{{1.5f, .4f, -1}, true}, {{0, 0, -4.2f}, false}};   // off to the side; close up, where it is too wide already
+    for (auto& w : to) {
+        Rig r({false, {.1f, .05f, 5}});
+        const Placement hung = r.hang.place();
+        r.head.p = add(hung.eye, pointer::rotate(r.head.q, w.walked));
+        r.step(r.at(kRight, kBottom, kOpen));
+        r.step(r.at(kRight, kBottom, kShut));
+        assert(r.hands.holding() && near(r.hang.place().size, 1));
+        const V3 out = turned(kRaised, 4, 3);
+        for (int i = 0; i < 40; ++i) r.step(r.at(200, 200, kShut, out));
+        assert(r.step(r.at(200, 200, kOpen, out)).moved);
+        const Placement now = r.hang.place();
+        assert(same(now.pos(), hung.pos()) && near(now.yaw, hung.yaw) && near(now.pitch, hung.pitch) && near(now.dist, hung.dist) && near(now.eye_yaw, hung.eye_yaw));
+        assert(w.grows ? now.size > 1.1f : near(now.size, 1));
+    }
+    puts("ok resized_from_elsewhere_in_the_room");
+}
+
+static void corner_is_found_from_far_away() {   // it looks small from there
+    Rig r({false, {0, 0, 5}});
+    r.head.p = add(r.head.p, pointer::rotate(r.head.q, {0, 0, 5}));   // 10 m from it
+    assert(r.step(r.at(kRight + 45, kBottom + 45, kOpen)).zone == kCorner + 3);
+    puts("ok corner_is_found_from_far_away");
 }
 
 int main() {
@@ -403,4 +534,12 @@ int main() {
     hud_is_carried();
     hud_drag_given_up();
     line();
+    corners_are_pointed_at();
+    corner_resizes();
+    corner_or_hud();
+    corner_closes_the_sliders();
+    corner_ends_early();
+    small_picture_can_grow();
+    corner_is_found_from_far_away();
+    resized_from_elsewhere_in_the_room();
 }

@@ -88,12 +88,14 @@ scripts/phone.sh run        # and scan / tune / logs as on the phone
 ```
 
 The strip by the picture, shown while a raised hand points at the picture, moves it (a pinch on the handle, then the
-palm's way seen from the head; pushing or pulling changes the distance), pins it in the room or lets it follow the
+palm's way seen from the head: along the line a stretched arm goes, 18° down and 10° outward (less down once the head looks more than 20° up), it changes the distance, across that it turns the picture, `Drag`), pins it in the room or lets it follow the
 head, recentres it and sets the room's opacity (10-100 %, or off, as it is at first). `placement.hpp` has where the
 picture hangs, `strip_hands.cpp` what the hands do; both know nothing of OpenXR and are tested on the PC (`ctest -R
-quest`). The picture is 34° wide at 5 m and looks 25-60° wide as it comes nearer or goes farther. The mode and a
-place for each mode are saved (`screen_spots`); for the room the angles are from where the head faced, and at the
-start the picture is hung there from where the head is. "Raised" is `kBelowEyes` and `kReach` in `strip_hands.cpp`:
+quest`). The picture is 34° wide at 5 m and size 1 (`view_size.hpp`). The mode and the
+place and size are saved (`screen_spots`); for the room the angles are from where the head faced, and at the
+start the picture is hung there from where the head is. When the headset moves the room's origin (it does by itself after
+the boundary, with the room off) it says where to, and the picture stays where it is (`Hang::room_moved`); holding the
+Meta button is the same event, so that no longer brings it in front: the strip's button does. "Raised" is `kBelowEyes` and `kReach` in `strip_hands.cpp`:
 hands on a radio's sticks must stay under it. The hand and its line are a GL layer of our own (`hand_view.cpp`),
 drawn and submitted only while a hand is raised. Hands come only with hand tracking and with the menu window closed.
 A pinch on the HUD drags it to another side (`side_at`): while it is held it goes with the hand (`Hud.carry`, the
@@ -104,6 +106,20 @@ saturation (`Native.setLook`, `PictureOpts`), and its ratio; the same pinch or o
 `strip_hands.cpp`). There are none while the status card is up. A slider held goes with the palm, 20° of its way for 0
 to 100, in steps of 5. The ratio is the picture quad's size alone (`quads`; 16:9 is as high as 4:3, so 44° wide): an
 analog signal does not say its shape, and the decoder's frame is the same for both.
+
+A pinch on a corner of the picture resizes it (`Resize` in `placement.hpp`): the corner goes with the palm as the eye sees
+it, the middle stays. The size is a factor on the picture and the overlay's sheet, so the HUD, the strip and the sliders
+have it too. By size or by distance the 4:3 picture looks 15-60° wide; the size is 0.3 to 2, the distance at most 10 m. A corner
+counts 30 units about it, up to 60 when the picture looks small (`corner_reach`); the strip's buttons do not grow like that.
+Tried on a Quest 3S, 2026-12-25.
+
+The line a hand points with is the runtime's (`XR_FB_hand_tracking_aim`), turned 10° down (`kLineDown`).
+
+While the room shows, Horizon is asked to hide its boundary (`XR_META_boundary_visibility`), or it minimizes the app where the
+user walks out of it. It names the extension only to an app with the permission `com.oculus.permission.BOUNDARY_VISIBILITY`,
+and refuses (1000528000) until a frame with passthrough in it has been shown; every session begins with the boundary
+shown. `BoundaryAsk` says when to ask (again). Tried on a Quest 3S, 2026-12-25: accepted at 15 to 100 % opacity and not taken
+back; the log's `boundary:` lines say what Horizon does. The headset's action button also hides the app: that is not the boundary.
 
 Passthrough costs CPU: with it on the decoder dropped 60 to 150 blocks in most 5 s, with it off none in 35 s (Quest
 3S, PAL, two antennas, separate sessions, 2026-12-24). A later session that day, at 40 MS/s with it off, dropped 260 to

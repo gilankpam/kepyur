@@ -40,4 +40,13 @@ class QuestStripTest {
         assertEquals("left right top bottom", Pos.values().joinToString(" ") { it.pref })
         for (z in listOf(0, 1, 7, 12)) assertNull("$z", sideHeld(z))
     }
+
+    @Test fun corners() {   // strip_hands.hpp's Zone
+        assertEquals(Corner(right = false, bottom = false, held = false), cornerAt(21))
+        assertEquals(Corner(right = true, bottom = false, held = false), cornerAt(22))
+        assertEquals(Corner(right = false, bottom = true, held = false), cornerAt(23))
+        assertEquals(Corner(right = true, bottom = true, held = true), cornerAt(28))
+        for (z in listOf(0, 7, 12, 20, 29)) assertNull("$z", cornerAt(z))
+        for (z in 21..28) { assertNull(sideHeld(z)); assertNull(sliderHeld(z)) }
+    }
 }

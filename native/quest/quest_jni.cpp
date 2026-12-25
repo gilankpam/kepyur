@@ -37,9 +37,9 @@ template <class... A> void call(JNIEnv* env, const char* name, const char* sig, 
 }
 
 void call_spots(JNIEnv* env, const quest::Spots& s) {
-    const float v[6] = {s.head.yaw, s.head.pitch, s.head.dist, s.room.yaw, s.room.pitch, s.room.dist};
-    jfloatArray a = env->NewFloatArray(6);
-    env->SetFloatArrayRegion(a, 0, 6, v);
+    const float v[4] = {s.at.yaw, s.at.pitch, s.at.dist, s.at.size};
+    jfloatArray a = env->NewFloatArray(4);
+    env->SetFloatArrayRegion(a, 0, 4, v);
     call(env, "onXrSpots", "(Z[F)V", jboolean(s.follow), a);
     env->DeleteLocalRef(a);
 }
@@ -97,10 +97,10 @@ extern "C" {
 JNIEXPORT jboolean JNICALL Java_com_kepyur_app_QuestXr_start(JNIEnv* env, jclass, jobject activity, jboolean follow,
                                                                  jfloatArray spots) {
     if (g_thread.joinable()) return JNI_FALSE;
-    float v[6];
-    env->GetFloatArrayRegion(spots, 0, 6, v);
+    float v[4];
+    env->GetFloatArrayRegion(spots, 0, 4, v);
     if (env->ExceptionCheck()) return JNI_FALSE;
-    g_spots = {bool(follow), {v[0], v[1], v[2]}, {v[3], v[4], v[5]}};
+    g_spots = {bool(follow), {v[0], v[1], v[2], v[3]}};
     env->GetJavaVM(&g_vm);
     g_activity = env->NewGlobalRef(activity);
     g_stop = false;
