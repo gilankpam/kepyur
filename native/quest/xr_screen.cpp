@@ -525,7 +525,7 @@ void XrScreen::Impl::strip_frame(XrTime t, const Pose* head) {
     if (had_hud && !strip_hands.holding()) LOG("strip: the HUD let go, side %d", strip.hud);   // -1: given up
     else if (had_slider && !strip_hands.holding()) LOG("strip: brightness %d, contrast %d, saturation %d", now.look[0], now.look[1], now.look[2]);
     else if (held && !strip_hands.holding()) {
-        const Spot& at = s.follow ? s.head : s.room;
+        const Spot& at = s.at;
         LOG("strip: let go, the picture %.0f° left, %.0f° up, %.2f m, size %.2f", double(at.yaw * 57.3f), double(at.pitch * 57.3f), double(at.dist), double(at.size));
     }
 }

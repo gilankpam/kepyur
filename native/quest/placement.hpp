@@ -161,7 +161,7 @@ class Resize {
 
 // What is saved of a place: the angles off where the head faces, the distance and the size.
 struct Spot { float yaw = 0, pitch = 0, dist = kScreenM, size = 1; };
-struct Spots { bool follow = true; Spot head, room; };   // one for each mode
+struct Spots { bool follow = true; Spot at; };
 
 // A saved spot brought inside the limits.
 inline Spot usable(Spot s, bool follow) {
@@ -173,65 +173,64 @@ inline Spot usable(Spot s, bool follow) {
             in(s.dist, nearest(size), farthest(size), std::clamp(kScreenM, nearest(size), farthest(size))), size};
 }
 
-// Where the picture hangs in each mode.
+// Where the picture hangs, with the head or in the room.
 class Hang {
   public:
-    explicit Hang(Spots saved = {}) : follow_(saved.follow), head_(placed(usable(saved.head, true))), room_(placed(usable(saved.room, false))) {}
+    explicit Hang(Spots saved = {}) : follow_(saved.follow), place_(placed(usable(saved.at, saved.follow))) {}
 
     // place() is seen from the eyes: it follows, or the head's place in the room is not known yet to hang it there.
     bool with_head() const { return follow_ || !hung_; }
-    const Placement& place() const { return follow_ ? head_ : room_; }
+    const Placement& place() const { return place_; }
 
     void see(Pose head) {   // each frame the head's place is known
         if (follow_ || hung_) return;
         const float yaw = head_yaw(head.q);
-        room_ = {head.p, room_.yaw - room_.eye_yaw + yaw, room_.pitch, room_.dist, yaw, room_.size};
+        place_ = {head.p, place_.yaw - place_.eye_yaw + yaw, place_.pitch, place_.dist, yaw, place_.size};
         hung_ = true;
     }
     void toggle(Pose head) {   // either way: where it is seen now
         if (follow_) {
-            const V3 p = pointer::rotate(head.q, head_.pos());
-            room_ = placed_from({head.p.x + p.x, head.p.y + p.y, head.p.z + p.z}, head, head_.size);
-            room_.pitch = std::clamp(room_.pitch, -kUpDown, kUpDown);
-            hung_ = true;
+            const V3 p = pointer::rotate(head.q, place_.pos());
+            place_ = placed_from({head.p.x + p.x, head.p.y + p.y, head.p.z + p.z}, head, place_.size);
+            place_.pitch = std::clamp(place_.pitch, -kUpDown, kUpDown);
         } else {
-            const V3 p = room_.pos();
+            const V3 p = place_.pos();
             const Q back{-head.q.x, -head.q.y, -head.q.z, head.q.w};
-            head_ = placed_from(pointer::rotate(back, {p.x - head.p.x, p.y - head.p.y, p.z - head.p.z}), {}, room_.size);
-            head_.yaw = std::clamp(head_.yaw, -kOffAhead, kOffAhead);   // it may be out of sight
-            head_.pitch = std::clamp(head_.pitch, -kOffAhead, kOffAhead);
+            // (within the limits: it may be out of sight, or so near that the strip would be)
+            place_ = placed(spot(placed_from(pointer::rotate(back, {p.x - head.p.x, p.y - head.p.y, p.z - head.p.z}), {}, place_.size), true));
         }
         follow_ = !follow_;
+        hung_ = !follow_;
     }
     void recentre(Pose head) {   // straight ahead, as far and as big as it was; in the room level
         const float yaw = head_yaw(head.q);
-        if (follow_) head_ = placed({0, 0, head_.dist, head_.size});
-        else room_ = {head.p, yaw, 0, room_.dist, yaw, room_.size};
+        if (follow_) place_ = placed({0, 0, place_.dist, place_.size});
+        else place_ = {head.p, yaw, 0, place_.dist, yaw, place_.size};
     }
     // The headset moved the room's origin (level), to there in the old room: the picture stays where it is. Null: it did
     // not say where to, and the picture keeps its angles from it.
     void room_moved(const Pose* origin) {
+        if (!hung_) return;
         if (origin) {
-            if (!hung_) return;
             const Q back{-origin->q.x, -origin->q.y, -origin->q.z, origin->q.w};
             const float yaw = head_yaw(origin->q);
-            room_.eye = pointer::rotate(back, {room_.eye.x - origin->p.x, room_.eye.y - origin->p.y, room_.eye.z - origin->p.z});
-            room_.yaw -= yaw;
-            room_.eye_yaw -= yaw;
+            place_.eye = pointer::rotate(back, {place_.eye.x - origin->p.x, place_.eye.y - origin->p.y, place_.eye.z - origin->p.z});
+            place_.yaw -= yaw;
+            place_.eye_yaw -= yaw;
             return;
         }
-        room_ = placed({room_.yaw - room_.eye_yaw, room_.pitch, room_.dist, room_.size});
+        place_ = placed({place_.yaw - place_.eye_yaw, place_.pitch, place_.dist, place_.size});
     }
-    void put(const Placement& p) { (follow_ ? head_ : room_) = p; }
+    void put(const Placement& p) { place_ = p; }
 
-    Spots spots() const { return {follow_, spot(head_, true), spot(room_, false)}; }
+    Spots spots() const { return {follow_, spot(place_, follow_)}; }
 
   private:
     static Placement placed(Spot s) { return {{}, s.yaw, s.pitch, s.dist, 0, s.size}; }
     static Spot spot(const Placement& p, bool follow) { return usable({p.yaw - p.eye_yaw, p.pitch, p.dist, p.size}, follow); }
 
-    bool follow_, hung_ = false;   // hung_: room_ is a place in the room
-    Placement head_, room_;
+    bool follow_, hung_ = false;   // hung_: place_ is a place in the room
+    Placement place_;
 };
 
 }  // namespace quest

@@ -222,28 +222,22 @@ static void resized_from_outside_the_limits() {   // walked up to: it looks far 
     puts("ok resized_from_outside_the_limits");
 }
 
-static void each_mode_has_its_size() {
+static void the_size_stays() {
     const Pose head{turned_left(1), {1, 1.5f, 2}};
-    const Spots saved{true, {.2f, -.1f, 4, .5f}, {0, 0, 5, 1.5f}};
-    Hang h(saved);
-    assert(near(h.spots().head.size, .5f) && near(h.spots().room.size, 1.5f));
-    h.recentre(head);
-    assert(near(h.place().size, .5f));
-    h.toggle(head);   // into the room: as it is seen
-    assert(near(h.place().size, .5f) && near(h.spots().room.size, .5f));
-    h.toggle(head);
-    assert(near(h.place().size, .5f));
-    Hang r({false, saved.head, saved.room});
-    assert(near(r.place().size, 1.5f));
-    r.see(head);
-    assert(near(r.place().size, 1.5f));
-    r.recentre(head);
-    assert(near(r.place().size, 1.5f));
-    r.room_moved(nullptr);
-    assert(near(r.place().size, 1.5f));
-    r.toggle(head);
-    assert(near(r.place().size, 1.5f));   // with the head: as it is seen
-    puts("ok each_mode_has_its_size");
+    for (bool follow : {true, false}) {
+        Hang h({follow, {.2f, -.1f, 4, 1.5f}});
+        h.see(head);
+        assert(near(h.place().size, 1.5f));
+        h.recentre(head);
+        assert(near(h.place().size, 1.5f));
+        h.room_moved(nullptr);
+        assert(near(h.place().size, 1.5f));
+        h.toggle(head);
+        assert(near(h.place().size, 1.5f));
+        h.toggle(head);
+        assert(near(h.place().size, 1.5f) && near(h.spots().at.size, 1.5f));
+    }
+    puts("ok the_size_stays");
 }
 
 static void usable_spots() {
@@ -257,24 +251,24 @@ static void usable_spots() {
     assert(s.size == 1 && usable({0, 0, 5, bad}, true).size == 1);
     assert(usable({0, 0, 5, 9}, true).size == kBiggest && usable({0, 0, 1, 0}, true).size == kSmallest);
     assert(near(usable({0, 0, 9, .3f}, true).dist, farthest(.3f)) && near(usable({0, 0, 1, 2}, true).dist, nearest(2)));
-    const Hang h({true, {bad, 9, 1}, {}});
+    const Hang h({true, {bad, 9, 1}});
     assert(h.place().yaw == 0 && near(h.place().pitch, .5236f));
     puts("ok usable_spots");
 }
 
 static void pins_where_it_is_seen() {
-    Hang h({true, {.2f, -.1f, 4}, {}});
+    Hang h({true, {.2f, -.1f, 4}});
     const Pose head{turned_left(1), {1, 1.5f, 2}};
     const V3 seen = add(head.p, pointer::rotate(head.q, h.place().pos()));
     h.toggle(head);
-    assert(!h.with_head() && same(h.place().pos(), seen) && near(h.spots().room.yaw, .2f) && !h.spots().follow);
+    assert(!h.with_head() && same(h.place().pos(), seen) && near(h.spots().at.yaw, .2f) && !h.spots().follow);
     h.toggle(head);
     assert(h.with_head() && near(h.place().yaw, .2f) && near(h.place().pitch, -.1f) && near(h.place().dist, 4) && h.spots().follow);
     puts("ok pins_where_it_is_seen");
 }
 
 static void follows_from_where_it_is_seen() {
-    Hang h({false, {.4f, .3f, 7, .5f}, {.2f, -.1f, 4, 1.5f}});
+    Hang h({false, {.2f, -.1f, 4, 1.5f}});
     h.see({turned_left(1), {1, 1.5f, 2}});
     const Pose now{turned_left(1.3f), {1.5f, 1.4f, 1}};   // walked and turned since
     const V3 seen = h.place().pos();
@@ -285,14 +279,21 @@ static void follows_from_where_it_is_seen() {
     assert(!h.with_head() && same(h.place().pos(), seen));   // and back
     h.toggle({turned_left(3), {1, 1.5f, 2}});                // looking away from it: at the side it is on
     assert(near(h.place().yaw, -.5236f) && near(h.place().dist, 4));
+    // walked up to it, or far away: no bigger or smaller than by hand, or the strip is out of sight with it
+    for (float from : {1.f, 15.f}) {
+        Hang w({false, {0, 0, 5}});
+        w.see({});
+        w.toggle({{}, {0, 0, from - 5}});
+        assert(near(w.place().dist, from < 5 ? nearest(1) : farthest(1)) && near(w.place().yaw, 0) && near(w.place().size, 1));
+    }
     puts("ok follows_from_where_it_is_seen");
 }
 
 static void pinned_overhead_stays_when_grabbed() {   // lying back: 60 degrees up, the picture 30 above that
     const Pose head{{std::sin(.5236f), 0, 0, std::cos(.5236f)}, {}};
-    Hang h({true, {0, .5236f, 5}, {}});
+    Hang h({true, {0, .5236f, 5}});
     h.toggle(head);
-    assert(near(h.place().pitch, 1.3963f) && near(h.spots().room.pitch, 1.3963f));
+    assert(near(h.place().pitch, 1.3963f) && near(h.spots().at.pitch, 1.3963f));
     Drag d;
     d.start({0, .3f, -.3f}, h.place(), true, 0);
     assert(same(d.move({0, .3f, -.3f}, {}, false, 0).pos(), h.place().pos()));
@@ -300,34 +301,34 @@ static void pinned_overhead_stays_when_grabbed() {   // lying back: 60 degrees u
 }
 
 static void fixed_start_waits_for_the_head() {
-    Hang h({false, {}, {.3f, .1f, 4}});
+    Hang h({false, {.3f, .1f, 4}});
     assert(h.with_head() && near(h.place().yaw, .3f) && !h.spots().follow);   // seen at once, with the head
     h.see({turned_left(1), {1, 1.5f, 2}});
     assert(!h.with_head() && near(h.place().yaw, 1.3f) && near(h.place().pitch, .1f) && near(h.place().dist, 4) && same(h.place().eye, {1, 1.5f, 2}));
     h.see({turned_left(2), {}});
     assert(near(h.place().yaw, 1.3f));   // hung once
-    assert(near(h.spots().room.yaw, .3f));
+    assert(near(h.spots().at.yaw, .3f));
     puts("ok fixed_start_waits_for_the_head");
 }
 
 static void recentres() {
     const Pose head{turned_left(1), {1, 1.5f, 2}};
-    Hang f({true, {.2f, -.1f, 4}, {}});
+    Hang f({true, {.2f, -.1f, 4}});
     f.recentre(head);
     assert(f.with_head() && near(f.place().yaw, 0) && near(f.place().pitch, 0) && near(f.place().dist, 4) && same(f.place().eye, {}));
-    Hang r({false, {}, {.3f, .1f, 4}});
+    Hang r({false, {.3f, .1f, 4}});
     r.see({turned_left(-1), {}});
     r.recentre(head);
-    assert(near(r.place().yaw, 1) && near(r.place().pitch, 0) && near(r.place().dist, 4) && same(r.place().eye, head.p) && near(r.spots().room.yaw, 0));
+    assert(near(r.place().yaw, 1) && near(r.place().pitch, 0) && near(r.place().dist, 4) && same(r.place().eye, head.p) && near(r.spots().at.yaw, 0));
     puts("ok recentres");
 }
 
 static void the_headsets_recentre_brings_it_in_front() {
-    Hang r({false, {}, {.3f, .1f, 4}});
+    Hang r({false, {.3f, .1f, 4}});
     r.see({turned_left(1), {1, 1.5f, 2}});
     r.room_moved(nullptr);
     assert(!r.with_head() && same(r.place().eye, {}) && near(r.place().yaw, .3f) && near(r.place().pitch, .1f) && near(r.place().dist, 4));
-    Hang f({true, {.2f, -.1f, 4}, {}});
+    Hang f({true, {.2f, -.1f, 4}});
     f.room_moved(nullptr);
     assert(near(f.place().yaw, .2f));   // following: nothing to do
     puts("ok the_headsets_recentre_brings_it_in_front");
@@ -336,15 +337,15 @@ static void the_headsets_recentre_brings_it_in_front() {
 static void horizons_own_recentre_leaves_it_there() {
     const Pose origin{turned_left(.7f), {1, .1f, -2}};   // the room's new origin, in the old one
     const auto old = [&](V3 v) { return add(origin.p, pointer::rotate(origin.q, v)); };
-    Hang r({false, {}, {.3f, .1f, 4, 1.5f}});
+    Hang r({false, {.3f, .1f, 4, 1.5f}});
     r.see({turned_left(1), {1, 1.5f, 2}});
     const Placement was = r.place();
     r.room_moved(&origin);
     const Placement now = r.place();
     assert(!r.with_head() && same(old(now.pos()), was.pos()) && same(old(now.eye), was.eye) && near(now.size, 1.5f));
     assert(same(pointer::rotate(origin.q, pointer::rotate(now.facing(), {0, 0, 1})), pointer::rotate(was.facing(), {0, 0, 1})));
-    assert(near(r.spots().room.yaw, .3f));   // what is saved is from the head: as it was
-    Hang waits({false, {}, {.3f, .1f, 4}});   // not hung yet: nothing to leave there
+    assert(near(r.spots().at.yaw, .3f));   // what is saved is from the head: as it was
+    Hang waits({false, {.3f, .1f, 4}});   // not hung yet: nothing to leave there
     waits.room_moved(&origin);
     waits.see({turned_left(1), {1, 1.5f, 2}});
     assert(near(waits.place().yaw, 1.3f));
@@ -366,7 +367,7 @@ int main() {
     drag_limits_go_with_the_size();
     corner_goes_with_the_hand();
     resized_from_outside_the_limits();
-    each_mode_has_its_size();
+    the_size_stays();
     usable_spots();
     pins_where_it_is_seen();
     follows_from_where_it_is_seen();

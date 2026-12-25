@@ -79,7 +79,7 @@ static void zones() {
 
 static void drags_and_reports_once() {
     for (bool follow : {true, false}) {
-        Rig r({follow, {}, {}});
+        Rig r({follow, {}});
         const V3 before = r.place();
         const float ahead = r.hang.place().yaw;
         r.grab();
@@ -99,7 +99,7 @@ static void drags_and_reports_once() {
 }
 
 static void grabbed_from_elsewhere_in_the_room() {
-    Rig r({false, {}, {0, 0, 4}});
+    Rig r({false, {0, 0, 4}});
     r.head.p = {1.5f, 1.4f, 1.5f};   // walked since it was hung
     const V3 before = r.place();
     r.grab();
@@ -158,7 +158,7 @@ static void lost_in_a_drag() {
 }
 
 static void room_moved_in_a_drag() {
-    Rig r({false, {}, {.3f, .1f, 4}});
+    Rig r({false, {.3f, .1f, 4}});
     r.grab();
     for (int i = 0; i < 20; ++i) r.step(r.at(720, 775, kShut, {.2f, -.25f, -.36f}));
     r.hang.room_moved(nullptr);
@@ -185,7 +185,7 @@ static void strip_moves_in_a_drag() {
 }
 
 static void toggles_and_recentres() {
-    Rig r({true, {.2f, -.1f, 4}, {}});
+    Rig r({true, {.2f, -.1f, 4}});
     const V3 seen = r.place();
     r.step(r.at(832, 775, kOpen));
     assert(r.step(r.at(832, 775, kShut)).moved && !r.hang.with_head() && same(r.place(), seen));
@@ -308,7 +308,7 @@ static void hud_is_pointed_at() {
 
 static void hud_goes_to_a_side() {
     for (bool follow : {true, false}) {
-        Rig r({follow, {}, {}});
+        Rig r({follow, {}});
         r.in.hud = kTopHud;
         const V3 there = r.place();
         r.step(r.at(700, 280, kOpen));
@@ -361,7 +361,7 @@ static void hud_drag_given_up() {
 
 static void line() {
     for (bool follow : {true, false}) {
-        Rig r({follow, {.2f, 0, 5}, {.2f, .1f, 5}});
+        Rig r({follow, {.2f, follow ? 0 : .1f, 5}});
         const HandIn in = r.at(600, 500, kOpen);
         r.step(in);
         const Pointing& p = r.hands.pointing(1);
@@ -412,7 +412,7 @@ static void corners_are_pointed_at() {
 
 static void corner_resizes() {
     for (bool follow : {true, false}) {
-        Rig r({follow, {.1f, 0, 5}, {.1f, 0, 5}});
+        Rig r({follow, {.1f, 0, 5}});
         const V3 there = r.place();
         r.step(r.at(kRight, kBottom, kOpen));
         assert(r.step(r.at(kRight, kBottom, kShut)).zone == kSizing + 3 && r.hands.holding());
@@ -481,7 +481,7 @@ static void corner_ends_early() {
 }
 
 static void small_picture_can_grow() {   // the ray trembles more, for its size
-    Rig r({true, {0, 0, 5, .4307f}, {}});
+    Rig r({true, {0, 0, 5, .4307f}});
     assert(r.step(r.at(kRight + 45, kBottom + 45, kOpen)).zone == kCorner + 3);
     puts("ok small_picture_can_grow");
 }
@@ -489,7 +489,7 @@ static void small_picture_can_grow() {   // the ray trembles more, for its size
 static void resized_from_elsewhere_in_the_room() {   // only its size changes: it does not turn to the hand's owner
     struct { V3 walked; bool grows; } to[] = {{{1.5f, .4f, -1}, true}, {{0, 0, -4.2f}, false}};   // off to the side; close up, where it is too wide already
     for (auto& w : to) {
-        Rig r({false, {}, {.1f, .05f, 5}});
+        Rig r({false, {.1f, .05f, 5}});
         const Placement hung = r.hang.place();
         r.head.p = add(hung.eye, pointer::rotate(r.head.q, w.walked));
         r.step(r.at(kRight, kBottom, kOpen));
@@ -506,7 +506,7 @@ static void resized_from_elsewhere_in_the_room() {   // only its size changes: i
 }
 
 static void corner_is_found_from_far_away() {   // it looks small from there
-    Rig r({false, {}, {0, 0, 5}});
+    Rig r({false, {0, 0, 5}});
     r.head.p = add(r.head.p, pointer::rotate(r.head.q, {0, 0, 5}));   // 10 m from it
     assert(r.step(r.at(kRight + 45, kBottom + 45, kOpen)).zone == kCorner + 3);
     puts("ok corner_is_found_from_far_away");

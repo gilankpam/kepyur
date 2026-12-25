@@ -91,8 +91,8 @@ The strip by the picture, shown while a raised hand points at the picture, moves
 palm's way seen from the head: along the line a stretched arm goes, 18° down and 10° outward (less down once the head looks more than 20° up), it changes the distance, across that it turns the picture, `Drag`), pins it in the room or lets it follow the
 head, recentres it and sets the room's opacity (10-100 %, or off, as it is at first). `placement.hpp` has where the
 picture hangs, `strip_hands.cpp` what the hands do; both know nothing of OpenXR and are tested on the PC (`ctest -R
-quest`). The picture is 34° wide at 5 m and size 1 (`view_size.hpp`). The mode, and a
-place and size for each mode, are saved (`screen_spots`); for the room the angles are from where the head faced, and at the
+quest`). The picture is 34° wide at 5 m and size 1 (`view_size.hpp`). The mode and the
+place and size are saved (`screen_spots`); for the room the angles are from where the head faced, and at the
 start the picture is hung there from where the head is. When the headset moves the room's origin (it does by itself after
 the boundary, with the room off) it says where to, and the picture stays where it is (`Hang::room_moved`); holding the
 Meta button is the same event, so that no longer brings it in front: the strip's button does. "Raised" is `kBelowEyes` and `kReach` in `strip_hands.cpp`:
