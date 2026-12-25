@@ -29,11 +29,13 @@ class SignalTracker {
     private var maxFps = 0.0
     private var lastDropped = 0L
 
-    fun tuned(nowMs: Long) {
-        tunedAt = nowMs; lockedSinceTune = false; wasLocked = false; backUntil = Long.MIN_VALUE
+    /** [resumed]: the channel watched before the adapter was unplugged: its last picture stays, not static. */
+    fun tuned(nowMs: Long, resumed: Boolean = false) {
+        tunedAt = nowMs; if (!resumed) lockedSinceTune = false; wasLocked = false; backUntil = Long.MIN_VALUE
     }
 
-    fun update(s: RadioStatus, nowMs: Long, unplugged: Boolean): VideoState {
+    /** [unplugged]: no radio; [s] is the last status there was, and [state] how far the adapter is on its way. */
+    fun update(s: RadioStatus, nowMs: Long, unplugged: Boolean, state: AppState = AppState.NO_ADAPTER): VideoState {
         val w = s.watch
         val locked = !unplugged && w?.locked == true
         if (locked && !wasLocked) {  // a new lock: fresh baselines
@@ -46,10 +48,14 @@ class SignalTracker {
         val searching = waiting && !tuning && !lockedSinceTune
         val lost = waiting && !tuning && lockedSinceTune
 
-        val antennas = s.antSnrDb.ifEmpty { listOfNotNull(s.snrDb) }.mapIndexed { i, db ->
+        // nothing live: a warning, but not while the radio starts with no old picture on screen
+        val gone = unplugged && (state == AppState.NO_ADAPTER || lockedSinceTune)
+
+        val snr = s.antSnrDb.ifEmpty { listOfNotNull(s.snrDb) }
+        val antennas = (if (unplugged) snr.ifEmpty { listOf(Double.NaN, Double.NaN) } else snr).mapIndexed { i, db ->   // (no status yet: the adapter has two)
             val letter = ('A' + i).toString()
             when {
-                lost || unplugged -> AntennaRow(letter, "lost", 0f, Tone.CRITICAL)
+                lost || gone -> AntennaRow(letter, "lost", 0f, Tone.CRITICAL)
                 !locked && !searching -> AntennaRow(letter, "—", 0f, Tone.MUTED)
                 db.isNaN() -> AntennaRow(letter, "—", 0f, Tone.CAUTION)  // a dead antenna on a live link is a warning
                 else -> AntennaRow(letter, "%.0f dB".format(Locale.US, db), (db / BAR_FULL_DB).toFloat().coerceIn(0f, 1f),
@@ -77,11 +83,15 @@ class SignalTracker {
         // "unstable": faulting now
         val usbBad = w != null && w.usb == "unstable" && !unplugged
         if (usbBad) { both(Tone.CRITICAL); fpsTone = Tone.CAUTION }
-        if (lost || unplugged) both(Tone.CRITICAL)
+        if (lost || gone) both(Tone.CRITICAL)
 
         val ch = w?.let { channelLabel(it.name, it.mhz) } ?: ""
         val pill = when {
-            unplugged -> Pill("Adapter unplugged", "plug it back in", Tone.CRITICAL)
+            unplugged -> when (state) {
+                AppState.NO_ADAPTER -> Pill("Adapter unplugged", "", Tone.CRITICAL)
+                AppState.PERMISSION -> Pill("Allow the adapter", "tap Allow when Android asks", Tone.ACCENT)
+                else -> Pill("Starting the radio…", "", Tone.ACCENT)
+            }
             s.mode == "scan" -> Pill("Scanning…", "step ${s.scanStep} of ${s.scanSteps}", Tone.TEXT)
             usbBad -> Pill("USB link unstable", "", Tone.CRITICAL)
             tuning -> Pill("Tuning", ch, Tone.TEXT)
@@ -94,16 +104,20 @@ class SignalTracker {
             if (locked) "%.1f".format(Locale.US, w!!.fps) else "—", fpsTone,
             if (locked) "%.0f ms".format(Locale.US, w!!.latencyMs) else "—", latTone,
             // static only until this channel's first picture: after a loss the last frame stays (where it went down)
-            edge, edge == Tone.CRITICAL, pill, !locked && !lockedSinceTune)
+            edge, edge == Tone.CRITICAL || edge == Tone.CAUTION, pill, !locked && !lockedSinceTune)
     }
 }
 
 enum class AppState { NO_ADAPTER, PERMISSION, SWITCHING, OPENING, RUNNING, USB2, ERROR }
 enum class Sheet { STATUS_CARD, PANEL, NONE }   // PANEL: the channel panel held open as the start screen
 
-// Unplugged mid-flight keeps the video view (last frame, red edges, pill) instead of the start-up card.
-fun sheetFor(state: AppState, mode: String, flying: Boolean): Sheet = when {
-    state == AppState.NO_ADAPTER && flying -> Sheet.NONE
+// With no adapter, and until the radio is up, the video view is there all the same (the last frame or static, the glow, a
+// pill), with its menu; not where the user has to act (an error, USB 2).
+fun keepsVideo(state: AppState): Boolean =
+    state == AppState.NO_ADAPTER || state == AppState.PERMISSION || state == AppState.SWITCHING || state == AppState.OPENING
+
+fun sheetFor(state: AppState, mode: String): Sheet = when {
+    keepsVideo(state) -> Sheet.NONE
     state != AppState.RUNNING -> Sheet.STATUS_CARD
     mode == "idle" -> Sheet.PANEL
     else -> Sheet.NONE

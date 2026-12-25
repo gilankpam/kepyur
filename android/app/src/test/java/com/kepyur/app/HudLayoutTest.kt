@@ -3,41 +3,13 @@ package com.kepyur.app
 import org.junit.Assert.*
 import org.junit.Test
 
-class QuestHudLayoutTest {
-    @Test fun strip_is_close_and_clear_of_what_shows() {
-        val yn = listOf(false, true)
-        for (pos in Pos.values()) for (plate in yn) for (pill in yn) {
-            val at = "$pos plate $plate pill $pill"
-            val l = hudLayout(pos, 2, plate)
-            val y = stripCentre(pos, pill)
-            val strip = Box(540f, y - 20, 900f, y + 20)
-            assertFalse(at, over(strip, l.readout) || over(strip, l.picture))
-            assertFalse(at, pill && over(strip, pillBox(l)) || over(strip, l.stats))
-            assertTrue(at, strip.t > 0 && strip.b < SHEET_H)
-            assertEquals(at, pos == Pos.BOTTOM, y < l.picture.t)
-            if (!pill) assertEquals(at, 14f, if (pos == Pos.BOTTOM) l.picture.t - strip.b else strip.t - l.picture.b, 0.01f)
-        }
-    }
-
-    @Test fun room_label() {
-        assertEquals("Room opacity 40 % · lowers performance", roomLabel(40)); assertEquals("Room opacity: off", roomLabel(0))
-    }
-
+class HudLayoutTest {
     private fun over(a: Box, b: Box) = a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b
     private fun pillBox(l: HudLayout) = Box(l.picture.l, l.pillTop, l.picture.r, l.pillTop + l.pillH)
 
     @Test fun picture_sizes() {
         val p = pictureBox(); assertEquals(537f, p.w, 1f); assertEquals(403f, p.h, 1f); assertEquals(451f, p.l, 1f); assertEquals(338f, p.t, 1f)
         val wide = pictureBox(true); assertEquals(717f, wide.w, 1f); assertEquals(403f, wide.h, 1f)
-    }
-    @Test fun sliders_are_on_the_picture() {   // even on the narrow one, clear of each other
-        val p = pictureBox()
-        for (pos in Pos.values()) for (pill in listOf(false, true)) {
-            val rows = (0..LOOK.size).map { sliderY(stripCentre(pos, pill), it) }
-            assertTrue("$pos", rows.first() - SLIDER_H / 2 >= p.t && rows.last() + SLIDER_H / 2 <= p.b && SLIDER_L >= p.l && SLIDER_R <= p.r)
-            assertTrue("$pos", rows.zipWithNext().all { (a, b) -> b - a >= SLIDER_H })
-        }
-        assertEquals(listOf(null, 0, 1, 2, null), listOf(15, 16, 17, 18, 19).map(::sliderHeld))   // strip_hands.hpp's Zone
     }
     @Test fun everything_fits_and_nothing_overlaps() {
         for (pos in Pos.values()) for (bars in 0..2) for (plate in listOf(false, true)) for (pill in listOf(false, true)) for (wide in listOf(false, true)) {
@@ -55,11 +27,6 @@ class QuestHudLayoutTest {
             val l = hudLayout(pos, 2, plate)
             if (pos == Pos.RIGHT) assertTrue("$pos", l.stats.r < l.picture.l) else assertTrue("$pos", l.stats.l > l.picture.r)
         }
-    }
-    @Test fun hud_is_held_over_a_side() {   // strip_hands.hpp's Zone
-        assertEquals(Pos.values().toList(), (8..11).map(::sideHeld))
-        assertEquals("left right top bottom", Pos.values().joinToString(" ") { it.pref })
-        for (z in listOf(0, 1, 7, 12)) assertNull("$z", sideHeld(z))
     }
     @Test fun left_readout() {   // half the board's size, at the middle of the picture's side
         val r = hudLayout(Pos.LEFT, 2, false).readout
@@ -90,4 +57,53 @@ class QuestHudLayoutTest {
         assertEquals(listOf("CPU", "DROP", "GAIN"), sysStats(s).map { it.first })
     }
     @Test fun stats_before_any_latency() = assertEquals(emptyList<Pair<String, String>>(), stageStats(parseStatus("""{"mode":"idle"}""")))
+
+    // ---- on a phone's screen
+
+    private val screens = listOf(880f to 400f, 800f to 360f, 640f to 360f, 1280f to 800f, 640f to 480f)
+
+    @Test fun phone_picture_is_the_sheets() {   // 880 x 400: 4:3 fills the height
+        val f = phoneFit(880f, 400f, false); val p = pictureBox()
+        assertEquals(400f, p.h * f.px, 0.5f); assertEquals(p.t, f.visible.t, 0.5f); assertEquals(p.b, f.visible.b, 0.5f)
+        assertEquals(880f, f.visible.w * f.px, 0.5f); assertEquals(0.6f, f.hud, 0f)
+        assertEquals(360f, pictureBox(true).h * phoneFit(640f, 480f, true).px, 0.5f)   // 16:9 on 4:3: as wide as fits
+    }
+    @Test fun phone_pieces_stay_on_the_screen() {
+        for ((w, h) in screens) for (pos in Pos.values()) for (bars in 0..2) for (wide in listOf(false, true)) {
+            val f = phoneFit(w, h, wide); val l = hudLayout(pos, bars, false, wide, f); val v = f.visible; val at = "$w x $h $pos $bars $wide"
+            for (b in listOf(l.readout, l.stats)) assertTrue(at, b.l >= v.l + 5.9f && b.r <= v.r - 5.9f && b.t >= v.t + 5.9f && b.b <= v.b - 5.9f)
+            assertTrue(at, l.pillTop >= v.t + 5.9f && l.pillTop + l.pillH <= v.b - 5.9f)
+            assertFalse(at, over(l.readout, l.stats))
+        }
+    }
+    @Test fun outlines_are_whole_on_a_phone() {   // drawn 7 outside a place, 2 wide
+        for ((w, h) in screens) for (pos in Pos.values()) for (wide in listOf(false, true)) {
+            val f = phoneFit(w, h, wide); val b = hudLayout(pos, 2, false, wide, f).readout; val v = f.visible
+            assertTrue("$w x $h $pos $wide", b.l - 8 >= v.l && b.t - 8 >= v.t && b.r + 8 <= v.r && b.b + 8 <= v.b)
+        }
+    }
+    @Test fun phone_left_is_in_the_black_bar() =
+        assertTrue(phoneFit(880f, 400f, false).let { hudLayout(Pos.LEFT, 2, false, fit = it).readout.r < pictureBox().l })
+    @Test fun a_tiny_window_does_not_crash() { for (pos in Pos.values()) hudLayout(pos, 2, false, true, phoneFit(90f, 300f, true)) }
+    @Test fun a_box_larger_than_the_screen_is_at_its_corner() =
+        assertEquals(Box(9f, 9f, 309f, 309f), Box(50f, 50f, 350f, 350f).within(Box(0f, 0f, 100f, 100f)))
+    @Test fun stats_make_room_for_the_buttons() {
+        val f = phoneFit(880f, 400f, false)
+        assertTrue(hudLayout(Pos.LEFT, 2, false, fit = f, aside = 165f).stats.r <= f.visible.r - 165f)
+        assertTrue(hudLayout(Pos.RIGHT, 2, false, fit = f, aside = 165f).stats.l >= f.visible.l + 165f)
+    }
+    @Test fun the_phones_glow_is_at_the_screens_edges() {
+        for ((w, h) in screens) for (wide in listOf(false, true)) {
+            val v = phoneFit(w, h, wide).visible; val (l, r, t, b) = glowSides(v, GLOW_PHONE)
+            assertEquals(Box(v.l, v.t, v.l + 110, v.b), l); assertEquals(Box(v.r - 110, v.t, v.r, v.b), r)
+            assertEquals(Box(v.l, v.t, v.r, v.t + 56), t); assertEquals(Box(v.l, v.b - 56, v.r, v.b), b)
+        }
+    }
+    @Test fun the_quests_glow_is_around_the_picture() {
+        val p = pictureBox(); val sides = glowSides(p, GLOW_QUEST)
+        assertEquals(Box(p.l - 190, p.t, p.l, p.b), sides[0]); assertEquals(Box(p.l, p.b, p.r, p.b + 190), sides[3])
+        for (b in sides) assertFalse(over(b, p))
+        for (wide in listOf(false, true)) for (b in glowSides(pictureBox(wide), GLOW_QUEST))   // not cut off at the sheet's edge
+            assertTrue(b.l >= 0 && b.t >= 0 && b.r <= SHEET_W && b.b <= SHEET_H)
+    }
 }

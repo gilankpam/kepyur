@@ -7,7 +7,6 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
-import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -19,8 +18,8 @@ import kotlin.math.roundToInt
 
 /**
  * Kepyur on the Quest: MainActivity's logic and views in an immersive scene (QuestXr). The picture is a
- * layer the radio draws into; static, the status card and the Quest's own HUD around the picture (QuestHud,
- * QuestGlow, QuestBar; the phone's readout, stripes and pill stay unused), transparent, are a second layer over it, drawn by a Presentation on a VirtualDisplay whose surface is
+ * layer the radio draws into; static, the status card, the HUD and the glow around the picture, and the strip
+ * (QuestBar), transparent, are a second layer over it, drawn by a Presentation on a VirtualDisplay whose surface is
  * that layer's. Its views take no input: the scene tells what the hands do to the strip (onXr*).
  */
 class QuestActivity : MainActivity() {
@@ -36,18 +35,15 @@ class QuestActivity : MainActivity() {
     private var presentation: Presentation? = null
     private var fps = -1
 
-    private lateinit var glow: QuestGlow
-    private lateinit var hud: QuestHud
     private lateinit var backing: View   // black over the picture while the status card is up: no last frame around it
-    private var carded = false
     private lateinit var bar: QuestBar
-    private var lastHud: Pair<VideoState, RadioStatus>? = null
     private var zone = 0   // what a hand points at or holds (strip_hands.hpp's Zone)
-    /** Where the HUD is, or would be dropped: all around the picture is placed for it. */
-    private val pos get() = sideHeld(zone) ?: posOf(prefs.readoutPos)
-    private val plate get() = prefs.passthrough && QuestXr.passthroughAvailable()
+    override val hudPos get() = sideHeld(zone) ?: super.hudPos   // (all around the picture is placed for it)
+    override val hudFrom get() = if (sideHeld(zone) != null) super.hudPos else null
+    override val hudHot get() = zone == ZONE_HUD
+    override val plate get() = prefs.passthrough && QuestXr.passthroughAvailable()
 
-    // The views are made at the overlay display's density: 1 dp is one of the HUD's units (QuestHudLayout).
+    // The views are made at the overlay display's density: 1 dp is one of the HUD's units (HudLayout).
     override fun attachBaseContext(base: Context) {
         val c = Configuration(base.resources.configuration).apply { densityDpi = OVERLAY_DPI }
         super.attachBaseContext(base.createConfigurationContext(c))
@@ -57,7 +53,6 @@ class QuestActivity : MainActivity() {
         live = this
         super.onCreate(savedInstanceState)
         basePanel = panel
-        look()   // the native Radio lives for the whole process
         xrView()
         prefs.screenSpots.let { QuestXr.start(this, it.follow, it.at.toFloatArray()) }
     }
@@ -76,34 +71,32 @@ class QuestActivity : MainActivity() {
     override fun showRoot(root: FrameLayout) {
         root.setBackgroundColor(Color.TRANSPARENT)
         overlayRoot = root   // shown once the scene gives its surface
-        glow = QuestGlow(this)
-        hud = QuestHud(this)
+        hud.place(SHEET_ON_OVERLAY)
         backing = View(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
         val under = root.indexOfChild(card)
-        listOf(glow, hud).forEachIndexed { i, v -> root.addView(v, under + i, FrameLayout.LayoutParams(-1, -1)) }
-        root.addView(backing, under + 2, FrameLayout.LayoutParams(0, 0, Gravity.CENTER))
+        root.addView(backing, under, FrameLayout.LayoutParams(0, 0, Gravity.CENTER))
         card.layoutParams = FrameLayout.LayoutParams(px(CARD_W), px(CARD_W * 3 / 4), Gravity.CENTER)
         bar = QuestBar(this)
         root.addView(bar, FrameLayout.LayoutParams(-1, -1))
-        place()
+        placePicture()
     }
 
     private fun px(units: Float) = (units * OVERLAY_W / SHEET_W).roundToInt()
 
     /** What lies on the picture or around it. */
-    private fun place() {
+    override fun placePicture() {
         val l = hudLayout(posOf(prefs.readoutPos), 0, false, prefs.wide)
         for (v in listOf(overlay, backing)) v.layoutParams = FrameLayout.LayoutParams(px(l.picture.w), px(l.picture.h), Gravity.CENTER)
         overlay.aspect = l.picture.w / l.picture.h
         card.scaleX = l.picture.h / (CARD_W * 3 / 4); card.scaleY = card.scaleX   // the picture's place, at 16:9 its middle; its words with it
-        glow.place(l.picture, l.glow)
+        glow.place(SHEET_ON_OVERLAY, l.picture, GLOW_QUEST)
         strip()
     }
 
     private fun strip() {
         val v = lastHud?.first?.takeUnless { carded }
         val room = QuestXr.passthroughAvailable()
-        val y = stripCentre(pos, v?.pill != null)
+        val y = stripCentre(hudPos, v?.pill != null)
         val hud = if (v == null || !prefs.readout || panelShown) Box(0f, 0f, 0f, 0f)
             else hudLayout(posOf(prefs.readoutPos), v.antennas.size, plate, prefs.wide).readout
         val look = prefs.look
@@ -114,26 +107,17 @@ class QuestActivity : MainActivity() {
     }
 
     override fun showHud(v: VideoState, rs: RadioStatus) {
-        lastHud = v to rs
-        glow.show(v.edge, v.pulse)
-        drawHud()
+        super.showHud(v, rs)
         strip()
     }
 
-    private fun drawHud() {
-        val (v, rs) = lastHud ?: return
-        if (carded) return
-        val stats = statsOn && !panelShown
-        hud.show(HudState(v, pos, plate,
-            prefs.readout && !panelShown, if (stats) sysStats(rs) else emptyList(), if (stats) stageStats(rs) else emptyList(),
-            hot = zone == ZONE_HUD, from = if (sideHeld(zone) != null) posOf(prefs.readoutPos) else null,
-            battery = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 }, wide = prefs.wide))
-    }
-
     override fun cardUp(up: Boolean) {
-        carded = up
+        super.cardUp(up)
         backing.visibility = if (up) View.VISIBLE else View.GONE
-        if (up) { hud.show(null); glow.clear() }   // no 2 s hold: the card is smaller than the glow
+        if (!up) {   // nothing to act on any more, in the window either
+            lastCard = null
+            if (QuestMenuActivity.shownPage == QuestMenuActivity.Page.CARD) QuestMenuActivity.close()
+        }
         strip()
     }
 
@@ -150,8 +134,6 @@ class QuestActivity : MainActivity() {
         val f = videoFps(rs)
         if (f != fps) { fps = f; QuestXr.followVideo(f) }
     }
-
-    private fun look() { val (b, c, s) = prefs.look; Native.setLook(b, c, s) }
 
     internal fun xrView() = QuestXr.setView(prefs.passthrough, prefs.passthroughPct / 100f)
 
@@ -186,7 +168,7 @@ class QuestActivity : MainActivity() {
             menu(QuestMenuActivity.Page.CHANNELS)
     }
 
-    private fun cardButtons() = state != AppState.RUNNING && lastCard?.buttons?.isNotEmpty() == true
+    private fun cardButtons() = lastCard != null
 
     /** The window went (its ✕, Horizon's, a re-attach): closed on the start screen it stays closed until asked for.
      *  Closed in a scan session with no pick: back to the channel watched before, else idle (a pick has ended it). */
@@ -210,12 +192,11 @@ class QuestActivity : MainActivity() {
         pageAfterSettings(state == AppState.RUNNING, cardButtons())?.let { QuestMenuActivity.page(it) } ?: QuestMenuActivity.close()
     }
 
-    // The scene shows the card without buttons; a card with buttons opens the window with them.
+    // The scene shows the card without its buttons and opens the window with them.
     override fun showCard(c: CardSpec) {
-        card.show(c.icon, c.tone, c.ring, c.title, c.body, c.detail, emptyList())
+        card.show(c.icon, c.tone, c.title, c.body, c.detail, emptyList())
         lastCard = c
-        if (c.buttons.isNotEmpty()) menu(QuestMenuActivity.Page.CARD)
-        else if (QuestMenuActivity.shownPage == QuestMenuActivity.Page.CARD) QuestMenuActivity.page(QuestMenuActivity.Page.CARD)
+        menu(QuestMenuActivity.Page.CARD)
     }
 
     // ---- from the scene's thread (native/quest/quest_jni.cpp): Unit, as JNI looks them up with ()V
@@ -242,7 +223,7 @@ class QuestActivity : MainActivity() {
         main.post { prefs.screenSpots = ScreenSpots(follow, spots.toList()); strip() }
     }
     fun onXrLook(which: Int, to: Int) { main.post { prefs.setLook(which, to); look(); strip() } }
-    fun onXrRatio(wide: Boolean) { main.post { prefs.wide = wide; place(); drawHud() } }
+    fun onXrRatio(wide: Boolean) { main.post { prefs.wide = wide; placePicture(); drawHud() } }
     fun onXrStrip(shown: Boolean, zone: Int, sliders: Boolean) {
         main.post { this.zone = zone; bar.show(shown, zone, sliders); strip(); drawHud() }
     }
@@ -273,5 +254,6 @@ class QuestActivity : MainActivity() {
 private const val OVERLAY_W = 1920
 private const val OVERLAY_H = 1440
 private const val OVERLAY_DPI = 213
+private val SHEET_ON_OVERLAY = Fit(OVERLAY_W / SHEET_W)
 
 private const val CARD_W = 620f   // what the status card is laid out in (its words are 540 wide), then scaled to the picture

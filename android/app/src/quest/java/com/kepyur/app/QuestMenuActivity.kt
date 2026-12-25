@@ -74,7 +74,7 @@ class QuestMenuActivity : Activity() {
     override fun onDestroy() {
         if (shown === this) {
             shown = null
-            wanted = null
+            if (SystemClock.uptimeMillis() >= startingUntil) wanted = null   // else it is the next window's, on its way
             QuestActivity.live?.let { leave(it); it.menuClosed() }
         }
         super.onDestroy()
@@ -90,12 +90,12 @@ class QuestMenuActivity : Activity() {
                 l.addView(q.newPanel(this).also { q.panel = it }, LinearLayout.LayoutParams(dpi(326f), -1))
             }
             Page.TUNE -> q.newTune(this).also { q.tune = it }
-            Page.SETTINGS -> q.newSettings(this, QuestOptions(q.statsOn) { q.statsOn = it })
+            Page.SETTINGS -> q.newSettings(this, quest = true)
                 .also { q.settings = it; it.refresh(q.state == AppState.RUNNING, null) }
             Page.CARD -> StatusCard(this).also { c ->
                 // and Settings, which the Quest needs with no radio (the link status, Copy log)
                 val settings = secondaryButton(this, "Settings", R.drawable.ic_gear) { wanted = Page.SETTINGS; show(Page.SETTINGS) }
-                q.lastCard?.let { c.show(it.icon, it.tone, it.ring, it.title, it.body, it.detail, it.buttons.map { b -> b(this) } + settings) }
+                q.lastCard?.let { c.show(it.icon, it.tone, it.title, it.body, it.detail, it.buttons.map { b -> b(this) } + settings) }
             }
         }
         frame.removeAllViews()

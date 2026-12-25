@@ -8,17 +8,21 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** Channels / Stats / Settings, shown by a tap on the picture: fade in, stay 4 s (restarted by reveal), fade out;
+const val CONTROLS_W = 150f   // dp
+
+/** Channels / HUD / Settings / Picture, shown by a tap on the picture: fade in, stay 4 s (restarted by reveal), fade out;
  *  a second tap fades them out at once. */
-class Controls(ctx: Context, private val onChannels: () -> Unit, private val onStats: () -> Unit,
-               private val onSettings: () -> Unit) : LinearLayout(ctx) {
+class Controls(ctx: Context, private val onChannels: () -> Unit, private val onHud: () -> Unit,
+               private val onSettings: () -> Unit, private val onPicture: () -> Unit, private val onShown: () -> Unit) : LinearLayout(ctx) {
     private val channel = TextView(ctx).apply {
         typeface = Fonts.mono(ctx, 600); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f); setTextColor(K.TEXT); maxLines = 1
     }
-    private var up = false   // shown and not fading out
+    var up = false   // shown and not fading out; onShown: it changed
+        private set(v) { if (v != field) { field = v; onShown() } }
     private val away = Runnable { up = false; animate().alpha(0f).setDuration(dur(300)).withEndAction { visibility = GONE }.start() }
 
-    private lateinit var statsIcon: ImageView
+    private lateinit var hudIcon: ImageView
+    private val channels: View
 
     private fun tinted(icon: Int) = context.getDrawable(icon)!!.mutate().apply { setTint(K.TEXT) }
 
@@ -32,7 +36,7 @@ class Controls(ctx: Context, private val onChannels: () -> Unit, private val onS
         addView(ImageView(context).apply { setImageDrawable(tinted(icon)) },
             LayoutParams(context.dpi(20f), context.dpi(20f)).apply { marginEnd = context.dpi(8f) })
         addView(label())
-    }.also { addView(it, LayoutParams(context.dpi(150f), context.dpi(heightDp)).apply { if (childCount > 0) topMargin = context.dpi(8f) }) }
+    }.also { addView(it, LayoutParams(context.dpi(CONTROLS_W), context.dpi(heightDp)).apply { if (childCount > 0) topMargin = context.dpi(8f) }) }
 
     private fun word(t: String) = TextView(context).apply {
         text = t; typeface = Fonts.sans(context, 600); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f); setTextColor(K.TEXT)
@@ -41,7 +45,7 @@ class Controls(ctx: Context, private val onChannels: () -> Unit, private val onS
     init {
         orientation = VERTICAL
         visibility = GONE; alpha = 0f
-        item(R.drawable.ic_grid, 60f, "Channels", onChannels) {
+        channels = item(R.drawable.ic_grid, 60f, "Channels", onChannels) {
             LinearLayout(context).apply {
                 orientation = VERTICAL
                 addView(TextView(context).apply {
@@ -50,14 +54,18 @@ class Controls(ctx: Context, private val onChannels: () -> Unit, private val onS
                 addView(channel)
             }
         }
-        statsIcon = item(R.drawable.ic_eye_off, 52f, "Stats, off", onStats) { word("Stats") }.getChildAt(0) as ImageView
+        hudIcon = item(R.drawable.ic_eye, 52f, "HUD, on", onHud) { word("HUD") }.getChildAt(0) as ImageView
         item(R.drawable.ic_gear, 52f, "Settings", onSettings) { word("Settings") }
+        item(R.drawable.ic_sliders, 52f, "Picture", onPicture) { word("Picture") }
     }
 
-    /** Eye when the stats are showing, crossed out when not. */
-    fun setStats(on: Boolean) {
-        statsIcon.setImageDrawable(tinted(if (on) R.drawable.ic_eye else R.drawable.ic_eye_off))
-        (statsIcon.parent as View).contentDescription = if (on) "Stats, on" else "Stats, off"
+    /** The channels need the adapter; the rest does not. */
+    fun setRadio(on: Boolean) { channels.isEnabled = on; channels.alpha = if (on) 1f else 0.5f }
+
+    /** Eye when the HUD is showing, crossed out when not. */
+    fun setHud(on: Boolean) {
+        hudIcon.setImageDrawable(tinted(if (on) R.drawable.ic_eye else R.drawable.ic_eye_off))
+        (hudIcon.parent as View).contentDescription = if (on) "HUD, on" else "HUD, off"
     }
 
     fun setChannel(name: String) { if (channel.text != name) channel.text = name }

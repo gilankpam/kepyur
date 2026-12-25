@@ -2,13 +2,26 @@
 
 ## Unreleased
 
+- **The phone has the Quest's HUD**: antenna bars beside the picture with the dB at their end, larger channel, fps and
+  latency. Drag it to any of the picture's four sides: outlines show where it can go. At the top and bottom, and beside a
+  16:9 picture, it lies over the video. The Stats are opposite it, and the phone's battery is in the screen's top right
+  corner. Settings → Link status → Position is gone; the HUD starts where that was set. The Stats button is now HUD, which
+  shows or hides it; Stats moved to Settings → About → Developer tools. Tried on a phone, not flown.
+- **A soft warning glow on the phone** in place of the stripes: it comes in from the screen's edges on all four sides, and
+  so lies over the top and bottom of the video. Yellow (a poor picture) pulses as red does.
+- **Brightness, contrast, saturation and 16:9 on the phone**: tap the video, then Picture, and sliders open over it. Drag
+  one sideways: only that one shows while you do, and the video changes with it. Tap beside them to close them. All of
+  it is kept for the next start. Not yet tried on a phone.
+- **The app is there without the adapter** (phone and Quest): with none plugged in it shows static, the red glow and
+  "Adapter unplugged", and the menu works, all but Channels (on the Quest it opens Settings). It was a full-screen message.
+  Unplugged while watching it is the same, over the last picture. Plug it in and "Starting the radio…" shows until the
+  video is there. An error still gets its own screen.
 - **A new HUD on the Quest**: antenna bars around the picture with the dB at their end and a mark where a signal
   is weak, with the channel, fps, latency and the headset's battery, and the Stats to its left or right.
-  The warning is a soft glow around the picture (yellow: a poor picture; red, pulsing: signal lost; blue: it is back)
-  in place of the stripes, and nothing of it covers the video. The phone looks as it did; its
-  red pulse now redraws 25 times a second, as it was meant to, and no more.
+  The warning is a wide neon glow around the picture (yellow, pulsing: a poor picture; red, pulsing: signal lost; blue: it is back)
+  in place of the stripes, and nothing of it covers the video.
 - **Move the HUD on the Quest**: point at it, pinch and drag it to another side of the picture. It goes with your hand,
-  outlines show the four places it can go and the one it would drop into, and the Stats and the strip make room. Settings → Link status → Position is gone there; the phone keeps it.
+  outlines show the four places it can go and the one it would drop into, and the Stats and the strip make room. Settings → Link status → Position is gone.
 - **Move the picture on the Quest**: point at the picture with a raised hand and a strip shows by it. Pinch its
   handle and drag to move the picture, push or pull to have it farther or nearer; one button keeps the picture in
   place in your room or has it follow your head, one brings it back in front, and one sets how strongly your room

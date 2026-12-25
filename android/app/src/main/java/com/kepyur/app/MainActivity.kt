@@ -14,37 +14,37 @@ import android.graphics.Color
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
-import android.util.TypedValue
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
-import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONObject
 import java.util.concurrent.Executors
 import kotlin.math.abs
 
 /**
- * kepyur: one screen. The 4:3 video fills it; over it, signal edges, static, a status pill and the readout.
+ * kepyur: one screen. The video fills it; around and over it static, a warning glow and the HUD (Hud).
  * Start-up and errors show a status card, then the last channel watched comes back by itself (none: the scan screen).
  * The scan screen is the channel panel docked on the right with the band's spectrum on the left: opening it starts the
  * looping scan; a pick watches, leaving without one goes back to the channel watched before (none: idle, the panel
- * held open as the start screen). A tap on the picture shows or hides Channels / Stats / Settings; a swipe in from the
- * right edge opens the scan screen. Unplugging while watching
- * keeps the video view (last frame, red edges, "Adapter unplugged"); a replug returns to the last channel.
+ * held open as the start screen). A tap on the picture shows or hides Channels / HUD / Settings / Picture (its
+ * sliders over the video); a drag on the HUD moves it; a swipe in from the right edge opens the scan screen.
+ * With no adapter it is the same view: the last frame, or static when there was none, the red glow and "Adapter unplugged",
+ * and all of the menu but Channels. Plugged in, the radio starts and goes to the last channel.
  *
  * Test mode (for the first hardware check):  adb shell am start -n com.kepyur.app/.MainActivity --es mode usbtest
  */
@@ -69,18 +69,19 @@ open class MainActivity : Activity() {
     // views
     internal lateinit var root: FrameLayout
     private lateinit var videoFrame: AspectFrame
-    internal lateinit var overlay: AspectFrame  // static and the pill, over the picture: the same shape
+    internal lateinit var overlay: AspectFrame  // static, over the picture: the same shape
     private lateinit var pictureLayer: FrameLayout   // one layer so the channel panel can slide the picture and its overlays together
-    private lateinit var readout: Readout
-    private lateinit var stats: TextView
+    internal lateinit var glow: Glow
+    internal lateinit var hud: Hud
+    internal var lastHud: Pair<VideoState, RadioStatus>? = null
+    internal var carded = false   // the status card is up
+    private var fit = Fit(1f)     // the HUD's on this screen
     private lateinit var controls: Controls
+    private lateinit var sliders: PictureSliders   // the phone's; the Quest's are in its strip
     internal var statsOn = false   // not saved
-    private lateinit var stripes: EdgeStripes
     private lateinit var staticView: StaticView
-    private lateinit var chrome: VideoChrome
     private val tracker = SignalTracker()
     private var lastWatchKey = ""
-    private var placement = Placement.LEFT_STACK
     internal lateinit var card: StatusCard
     internal lateinit var panel: ChannelPanel   // the Quest swaps in its window's
     internal var panelHeld = false   // the panel is the start screen (nothing to go back to): it can't be closed
@@ -89,10 +90,8 @@ open class MainActivity : Activity() {
     internal var scanSession = false   // the scan screen opened and no pick since: leaving goes back to resumeHz
     internal var resumeHz: Double? = null   // what was watched when the scan screen opened
     internal var panelShown = false
-    private var started = false
-    private var flying = false   // watching, until the user leaves the video or the activity stops
-    private var lastJson = "{}"  // the last status, replayed while unplugged (the radio is closed)
-    private val unplugged get() = flying && state == AppState.NO_ADAPTER
+    private var lastJson = "{}"  // the last status, replayed while there is no radio
+    private val frozen get() = keepsVideo(state)   // no adapter, or plugged in and starting
     internal val channels by lazy { parseChannels(Native.channels()) }
     private val decel = DecelerateInterpolator()
     private val accel = AccelerateInterpolator()
@@ -109,6 +108,7 @@ open class MainActivity : Activity() {
         Native.setStrips(prefs.strips)  // the native Radio lives for the whole process
         Native.setStabilize(prefs.stabilize)
         Native.setRidge(prefs.ridge)
+        look()
         Native.setDiversity(diversityMode())
         Native.setWatchRate(rateSel(prefs.analogRate))
         Native.log("start, mode=$mode, ${Build.MANUFACTURER} ${Build.MODEL} Android ${Build.VERSION.RELEASE}")
@@ -203,12 +203,11 @@ open class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        started = true
+        if (frozen) tracker.tuned(SystemClock.elapsedRealtime())   // the last picture went with the screen: static
     }
 
     override fun onStop() {
-        started = false   // the poll keeps running while stopped; `started` stops it setting flying again
-        flying = false
+        dropDrag()
         super.onStop()
     }
 
@@ -273,11 +272,12 @@ open class MainActivity : Activity() {
                     err.isNotEmpty() -> fail("The radio did not start", "Unplug the adapter, plug it back in and try again.", err)
                     !Native.superspeed() -> setState(AppState.USB2)
                     else -> {
+                        val back = frozen
                         setState(AppState.RUNNING)
                         startWork()
                         // the radio is up (an app start, a replug): back to the last channel; the scan screen
                         // is for when nothing was ever watched
-                        if (mode != "usbtest") prefs.last?.let { pick(it) } ?: openScan()
+                        if (mode != "usbtest") prefs.last?.let { pick(it, resumed = back) } ?: openScan()
                     }
                 }
             }
@@ -361,7 +361,9 @@ open class MainActivity : Activity() {
     }
 
     // every tune restarts the tracker's "tuning" and "back" timers
-    private fun watch(hz: Double) { endTest(); tracker.tuned(SystemClock.elapsedRealtime()); Native.watch(hz) }
+    private fun watch(hz: Double, resumed: Boolean = false) {
+        endTest(); tracker.tuned(SystemClock.elapsedRealtime(), resumed); Native.watch(hz)
+    }
 
     // a USB test cut short (unplug, a scan or watch): not rerun on the next open, the start panel back
     private fun endTest() {
@@ -371,10 +373,10 @@ open class MainActivity : Activity() {
     }
 
     // a row or Last used: the user's own choice
-    internal fun pick(t: Tuned) {
+    internal fun pick(t: Tuned, resumed: Boolean = false) {
         if (state != AppState.RUNNING) return
         scanSession = false; resumeHz = null   // a pick ends the scan session: nothing to go back to
-        watch(t.hz)
+        watch(t.hz, resumed && t == watched)   // (the frozen picture is that channel's)
         watchingHz = t.hz
         prefs.remember(t)
         showPanel(false)
@@ -426,10 +428,13 @@ open class MainActivity : Activity() {
     private val poll = object : Runnable {
         override fun run() {
             if (state == AppState.RUNNING) render(Native.status())
-            else if (unplugged) render(lastJson)
+            else if (frozen) renderFrozen()
             ui.postDelayed(this, 250)
         }
     }
+
+    // the last watch as it was; of a scan or a test nothing is left
+    private fun renderFrozen() = render(if (watched != null) lastJson else "{}")
 
     private fun render(json: String) {
         lastJson = json
@@ -450,13 +455,12 @@ open class MainActivity : Activity() {
         // and a scan's (or Stop's) pick is remembered like the user's own
         if (key != lastWatchKey && watching != null) { tracker.tuned(SystemClock.elapsedRealtime()); prefs.remember(watching) }
         lastWatchKey = key
-        val v = tracker.update(rs, SystemClock.elapsedRealtime(), unplugged)
+        val v = tracker.update(rs, SystemClock.elapsedRealtime(), frozen, state)
         showHud(v, rs)
         staticView.running = v.showStatic
         // the usb test runs idle: the panel stays out of its way
-        val sheet = if (testRunning) Sheet.NONE else sheetFor(state, m, flying)
-        if (m == "watch") { if (started) flying = true } else if (sheet == Sheet.PANEL) flying = false
-        panelHeld = panelHeldFor(sheet, scanSession, resumeHz != null)
+        val sheet = if (testRunning) Sheet.NONE else sheetFor(state, m)
+        panelHeld = !frozen && panelHeldFor(sheet, scanSession, resumeHz != null)
         panel.closable = !panelHeld
         if (panelHeld && !panelShown) showPanel(true)
         // test sequencing
@@ -472,21 +476,54 @@ open class MainActivity : Activity() {
         rendered(rs)
     }
 
-    /** The readout, the stats and the warnings over the picture (the Quest has its own). */
     internal open fun showHud(v: VideoState, rs: RadioStatus) {
-        val letterboxDp = (root.width - videoFrame.width) / 2f / resources.displayMetrics.density
-        placeReadout(prefs.readoutPos, letterboxDp).let { if (it != placement) { placement = it; placeReadoutView(); chrome.lineAbove(it == Placement.TOP_LINE) } }
-        readout.visibility = if (prefs.readout && !panelShown) View.VISIBLE else View.GONE
-        readout.show(v, placement)
-        placeStats(rs)
+        lastHud = v to rs
+        glow.show(v.edge, v.pulse)
         controls.setChannel(v.channel.substringBefore(" ·"))
-        placeControls(letterboxDp)
-        stripes.show(v.edge, v.pulse)
-        chrome.show(v.pill)
+        placeControls()
+        drawHud()
     }
 
-    /** The status card comes or goes: nothing animates under it. */
-    internal open fun cardUp(up: Boolean) { if (up) stripes.show(Tone.NONE, false) }
+    /** The side of the picture the HUD is on, or would be dropped at. */
+    internal open val hudPos: Pos get() = drag.to ?: posOf(prefs.readoutPos)
+    /** Held, it was taken from there. */
+    internal open val hudFrom: Pos? get() = drag.from
+    internal open val hudHot get() = false
+    internal open val plate get() = false
+
+    internal fun drawHud() {
+        val (v, rs) = lastHud ?: return
+        if (carded) return
+        val stats = statsOn && !panelShown
+        hud.show(HudState(v, hudPos, plate,
+            prefs.readout && !panelShown, if (stats) sysStats(rs) else emptyList(), if (stats) stageStats(rs) else emptyList(),
+            hot = hudHot, from = hudFrom,
+            battery = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 },
+            wide = prefs.wide, aside = if (controls.up) (dpi(CONTROLS_W) + controlsMargin) / fit.px else 0f))
+    }
+
+    private val drag = HudDrag()
+    private val finger = FirstFinger()
+
+    /** Where a finger takes the HUD; null: it is not shown. */
+    private fun hudBox(): Box? {
+        val v = lastHud?.first ?: return null
+        if (carded || panelShown || !prefs.readout) return null
+        return hudLayout(posOf(prefs.readoutPos), v.antennas.size, plate, prefs.wide, fit).readout
+    }
+
+    /** The HUD goes back where it was taken from. */
+    private fun dropDrag() {
+        if (drag.from != null) finger.drop()
+        drag.cancel()
+        drawHud()
+    }
+
+    /** The status card comes or goes: nothing around it, and no 2 s hold of the glow. */
+    internal open fun cardUp(up: Boolean) {
+        carded = up
+        if (up) { hud.show(null); glow.clear() }
+    }
 
     /** The end of each status render. */
     internal open fun rendered(rs: RadioStatus) {}
@@ -494,34 +531,28 @@ open class MainActivity : Activity() {
     // ---------------------------------------------------------------------------------------- UI
     private fun setState(s: AppState) {
         state = s
-        if (s != AppState.RUNNING) { closeTune(); closeSettings() }
-        if (s != AppState.RUNNING) { controls.hide(); if (panelShown) showPanel(false) }   // no stale panel after a replug
-        if (s == AppState.RUNNING || unplugged) { card.hide(); cardUp(false) } else {   // unplugged mid-flight: the video view's own warning, no card
+        dropDrag()
+        controls.setRadio(s == AppState.RUNNING)
+        if (s != AppState.RUNNING) { closeTune(); if (panelShown) showPanel(false) }   // no stale panel after a replug
+        if (s == AppState.RUNNING || frozen) { card.visibility = View.GONE; cardUp(false) } else {
+            closeSettings(); controls.hide(); sliders.hide()
             card.visibility = View.VISIBLE
             staticView.running = false; cardUp(true)
         }
         val again = { c: Context -> primaryButton(c, "Try again", R.drawable.ic_refresh) { closeRadio(); state = AppState.NO_ADAPTER; connect() } }
         when (s) {
-            AppState.NO_ADAPTER -> showCard(CardSpec(R.drawable.ic_usb, Tone.TEXT, false, "Plug in the adapter",
-                "Connect the TP-Link Archer T4U v3 to your phone's USB-C port with a USB 3 OTG cable.", "Waiting for the adapter…", emptyList()))
-            AppState.PERMISSION -> showCard(CardSpec(R.drawable.ic_permission, Tone.TEXT, false, "Allow Kepyur to use the adapter",
-                "Android will ask for permission. Tap Allow, and tick \u201cAlways open Kepyur\u201d to skip this next time.", null,
-                listOf({ c: Context -> primaryButton(c, "Ask again") { connect() } })))
-            AppState.SWITCHING -> showCard(CardSpec(R.drawable.ic_usb, Tone.ACCENT, true, "Switching the adapter to USB 3…",
-                "The adapter disconnects and reconnects once. Leave it plugged in.", null, emptyList()))
-            AppState.OPENING -> showCard(CardSpec(R.drawable.ic_pulse, Tone.ACCENT, true, "Starting the radio…",
-                "Setting the adapter up as a 5.8 GHz video receiver.", null, emptyList()))
-            AppState.USB2 -> showCard(CardSpec(R.drawable.ic_warning, Tone.CAUTION, false, "The adapter is running at USB 2",
+            AppState.USB2 -> showCard(CardSpec(R.drawable.ic_warning, Tone.CAUTION, "The adapter is running at USB 2",
                 "Video needs USB 3. Plug it into a USB-C port that supports USB 3, with a USB 3 OTG cable (look for the SS mark). Most charging cables and hubs are USB 2 only.",
                 null, listOf(again, { c: Context -> secondaryButton(c, "How to check your cable") { showCableHelp(c) } })))
-            AppState.ERROR -> showCard(CardSpec(R.drawable.ic_warning, Tone.CRITICAL, false, errorTitle, errorBody, errorDetail,
+            AppState.ERROR -> showCard(CardSpec(R.drawable.ic_warning, Tone.CRITICAL, errorTitle, errorBody, errorDetail,
                 listOf(again, { c: Context -> secondaryButton(c, "Copy details") { copyDetails(c) } })))
-            AppState.RUNNING -> {}
+            else -> {}
         }
+        if (frozen) renderFrozen()   // the pill at once
     }
 
     /** The status card; its buttons are made for the context they show in. */
-    internal open fun showCard(c: CardSpec) = card.show(c.icon, c.tone, c.ring, c.title, c.body, c.detail, c.buttons.map { it(this) })
+    internal open fun showCard(c: CardSpec) = card.show(c.icon, c.tone, c.title, c.body, c.detail, c.buttons.map { it(this) })
 
     internal fun showCableHelp(ctx: Context) {
         AlertDialog.Builder(ctx)
@@ -548,36 +579,29 @@ open class MainActivity : Activity() {
     }
 
     private fun version() = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
-    private fun adapterLabel() = lastRs?.let { "${it.chip.ifEmpty { "Adapter" }} · USB ${if (it.usb3) 3 else 2}" } ?: ""
+    private fun adapterLabel() = lastRs?.takeIf { it.chip.isNotEmpty() }?.let { "${it.chip} · USB ${if (it.usb3) 3 else 2}" } ?: ""
 
     @SuppressLint("ClickableViewAccessibility")
     private fun buildUi() {
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        videoFrame = AspectFrame(this, 4f / 3f)
+        videoFrame = AspectFrame(this, aspect)
         videoFrame.addView(makeVideo(), FrameLayout.LayoutParams(-1, -1))
         pictureLayer = FrameLayout(this)
         pictureLayer.addView(videoFrame, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-        // static and the pill live over the picture only
-        overlay = AspectFrame(this, 4f / 3f)
+        overlay = AspectFrame(this, aspect)
         staticView = StaticView(this)
-        chrome = VideoChrome(this)
         overlay.addView(staticView, FrameLayout.LayoutParams(-1, -1))
-        overlay.addView(chrome, FrameLayout.LayoutParams(-1, -1))
         pictureLayer.addView(overlay, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        glow = Glow(this)
+        hud = Hud(this)
+        for (v in listOf(glow, hud)) pictureLayer.addView(v, FrameLayout.LayoutParams(-1, -1))
         root.addView(pictureLayer, FrameLayout.LayoutParams(-1, -1))
-        stripes = EdgeStripes(this)
-        root.addView(stripes, FrameLayout.LayoutParams(-1, -1))
-        readout = Readout(this)
-        root.addView(readout, FrameLayout.LayoutParams(-2, -2))
-        placeReadoutView()
-        stats = TextView(this).apply {
-            typeface = Fonts.mono(context, 600); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f); setTextColor(K.TEXT2)
-            setShadowLayer(dp(2f), 0f, dp(1f), K.VOID); lineHeight = dpi(20f); visibility = View.GONE
-        }
-        root.addView(stats, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dpi(14f), dpi(14f), 0, 0) })
-        // under the controls, so Channels, Stats and Settings stay reachable while it is up
-        controls = Controls(this, { openScan() }, { statsOn = !statsOn; controls.setStats(statsOn) }, { openSettings() })
+        controls = Controls(this, { openScan() }, { prefs.readout = !prefs.readout; settingChanged("readout") },
+            { openSettings() }, { openSliders() }, { drawHud() })
+        controls.setHud(prefs.readout)
         root.addView(controls, FrameLayout.LayoutParams(-2, -2))
+        sliders = PictureSliders(this, { i, v -> prefs.setLook(i, v); look() }, { prefs.wide = it; placePicture() }, { sliders.hide() })
+        root.addView(sliders, FrameLayout.LayoutParams(-1, -1))
 
         // width 0 until the first layout sizes it, so it never flashes in; the spectrum fills what the panel leaves
         spectrum = newSpectrum(this).apply { visibility = View.GONE; alpha = 0f }
@@ -586,26 +610,43 @@ open class MainActivity : Activity() {
         panel = newPanel(this)
         root.addView(panel, FrameLayout.LayoutParams(0, -1, Gravity.END))
 
-        // tap: hide the list; swipe in from the right edge: show the list
+        // a swipe in from the right edge: show the list, also over the HUD; a drag that starts on the rest of the HUD moves
+        // it; else a tap: hide the list
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
         var downX = 0f; var downY = 0f
-        root.setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y }
-                MotionEvent.ACTION_UP -> {
-                    val dx = e.x - downX; val dy = e.y - downY
-                    if (downX > v.width - dp(48f) && dx < -dp(60f) && abs(dy) < abs(dx)) openScan()
-                    else if (abs(dx) < dp(10f) && abs(dy) < dp(10f)) {
-                        if (state == AppState.RUNNING) { if (!panelShown) controls.toggle() else if (!panelHeld) leaveScan() }
+        fun atEdge(x: Float) = x > root.width - dp(48f)
+        root.setOnTouchListener { _, e ->
+            val (touch, x, y) = finger.on(e)
+            val ux = fit.visible.l + x / fit.px; val uy = fit.visible.t + y / fit.px
+            when (touch) {
+                Touch.DOWN -> { downX = x; downY = y; drag.down(ux, uy, hudBox().takeUnless { atEdge(x) }, posOf(prefs.readoutPos)) }
+                Touch.MOVE -> {
+                    val was = drag.to
+                    if (drag.move(ux, uy, slop / fit.px, prefs.wide)) {
+                        if (was == null) controls.hide()
+                        if (was != drag.to) drawHud()
+                        if (was == null) hud.carry(fit.visible.l + downX / fit.px, fit.visible.t + downY / fit.px)
+                        hud.carry(ux, uy)
                     }
                 }
+                Touch.UP -> {
+                    val to = drag.up()
+                    val dx = x - downX; val dy = y - downY
+                    if (to != null) { prefs.readoutPos = to.pref; placeControls(); drawHud() }
+                    else if (atEdge(downX) && dx < -dp(60f) && abs(dy) < abs(dx)) openScan()
+                    else if (abs(dx) < dp(10f) && abs(dy) < dp(10f)) {
+                        if (!panelShown) controls.toggle() else if (!panelHeld) leaveScan()
+                    }
+                }
+                Touch.CANCEL -> dropDrag()
+                Touch.NONE -> {}
             }
             true
         }
         card = StatusCard(this)
         root.addView(card, FrameLayout.LayoutParams(-1, -1))   // above everything, hidden while running
-        root.addOnLayoutChangeListener { _, _, _, r, _, _, _, oldR, _ -> if (r != oldR) layoutPanel() }
+        root.addOnLayoutChangeListener { _, _, _, r, b, _, _, oldR, oldB -> if (r != oldR || b != oldB) layoutPanel() }
         showRoot(root)
-        setState(AppState.NO_ADAPTER)
     }
 
     /** Where the screen goes: the activity's window here. */
@@ -663,6 +704,7 @@ open class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
+            sliders.open -> sliders.hide()
             settings != null -> closeSettings()
             tune != null -> { closeTune(); showPanel(true) }
             panelShown && !panelHeld -> leaveScan()
@@ -672,15 +714,16 @@ open class MainActivity : Activity() {
 
     internal open fun closeSettings() { settings?.let { root.removeView(it) }; settings = null }
 
-    internal fun newSettings(ctx: Context, quest: QuestOptions? = null): SettingsScreen {
-        return SettingsScreen(ctx, prefs, version(), { adapterLabel() }, { settingChanged(it) }, { startUsbTest() }, { copyLog(ctx) },
-            { settingsBack() }, quest) { lastRs?.watchMsps ?: 0.0 }
+    internal fun newSettings(ctx: Context, quest: Boolean = false): SettingsScreen {
+        return SettingsScreen(ctx, prefs, version(), { if (state == AppState.NO_ADAPTER) "No adapter" else adapterLabel() }, { settingChanged(it) }, { startUsbTest() }, { copyLog(ctx) },
+            { settingsBack() }, quest, statsOn, { statsOn = it; drawHud() }) { lastRs?.watchMsps ?: 0.0 }
     }
 
     private fun diversityMode() = if (prefs.diversity == "best") Native.DIV_BEST else Native.DIV_COMBINE
 
     internal open fun settingChanged(key: String) {
         when (key) {
+            "readout" -> { controls.setHud(prefs.readout); drawHud() }
             "diversity" -> { Native.setDiversity(diversityMode()); Native.log("settings: diversity ${prefs.diversity}") }
             "strips" -> { Native.setStrips(prefs.strips); Native.log("settings: strips ${prefs.strips}") }  // (from the next field or frame)
             "analog_rate" -> { Native.setWatchRate(rateSel(prefs.analogRate)); Native.log("settings: analog rate ${prefs.analogRate}") }
@@ -703,47 +746,47 @@ open class MainActivity : Activity() {
         }
     }
 
+    internal fun look() { val (b, c, s) = prefs.look; Native.setLook(b, c, s) }
+
+    private fun openSliders() {
+        controls.hide()
+        sliders.show(posOf(prefs.readoutPos), prefs.look, prefs.wide)
+    }
+
     internal open fun openSettings() {
-        if (state != AppState.RUNNING || settings != null) return
+        if (settings != null) return
+        dropDrag(); sliders.hide()
         val s = newSettings(this)
         settings = s
-        s.refresh(true, testLine)
+        s.refresh(state == AppState.RUNNING, testLine)
         root.addView(s, root.indexOfChild(card), FrameLayout.LayoutParams(-1, -1))   // above the sheets, under the status card
     }
 
-    /** Stats in the screen's top-left corner, under the readout when that is stacked there too. */
-    private fun placeStats(rs: RadioStatus) {
-        stats.visibility = if (statsOn && !panelShown) View.VISIBLE else View.GONE
-        if (!statsOn) return
-        stats.text = statsLines(rs).joinToString("\n")
-        val under = placement == Placement.LEFT_STACK && readout.visibility == View.VISIBLE
-        val top = if (under) dpi(14f) + readout.measuredHeight + dpi(8f) else dpi(14f)
-        val lp = stats.layoutParams as FrameLayout.LayoutParams
-        if (lp.topMargin != top) { lp.topMargin = top; stats.layoutParams = lp }
+    private val aspect get() = if (prefs.wide) 16f / 9f else 4f / 3f
+
+    /** The picture's shape, and around it the HUD's and the glow's place. */
+    internal open fun placePicture() {
+        if (root.width == 0 || root.height == 0) return
+        videoFrame.aspect = aspect; overlay.aspect = aspect
+        fit = phoneFit(root.width.toFloat(), root.height.toFloat(), prefs.wide)
+        hud.place(fit, phone = true)
+        glow.place(fit, fit.visible, GLOW_PHONE)
+        sliders.place(fit)
+        drawHud()
     }
 
-    private fun placeReadoutView() {
-        val lp = readout.layoutParams as FrameLayout.LayoutParams
-        lp.gravity = when (placement) {
-            Placement.LEFT_STACK -> Gravity.TOP or Gravity.START
-            Placement.RIGHT_STACK -> Gravity.TOP or Gravity.END
-            Placement.TOP_LINE -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            Placement.BOTTOM_LINE -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        }
-        val side = dpi(14f)
-        lp.setMargins(if (placement == Placement.LEFT_STACK) side else 0, if (placement == Placement.BOTTOM_LINE) 0 else if (placement == Placement.TOP_LINE) dpi(6f) else side,
-            if (placement == Placement.RIGHT_STACK) side else 0, if (placement == Placement.BOTTOM_LINE) dpi(6f) else 0)
-        readout.layoutParams = lp
-    }
+    private var controlsMargin = 0
 
-    // Opposite the readout, centred in the letterbox; over the picture's edge when the letterbox is too narrow.
-    private fun placeControls(letterboxDp: Float) {
+    // Opposite the HUD, centred in the letterbox; over the picture's edge when the letterbox is too narrow.
+    private fun placeControls() {
+        val letterbox = (root.width - videoFrame.width) / 2
+        val g = Gravity.CENTER_VERTICAL or if (posOf(prefs.readoutPos) == Pos.RIGHT) Gravity.START else Gravity.END
+        val m = if (letterbox < dpi(CONTROLS_W + 8)) dpi(8f) else (letterbox - dpi(CONTROLS_W)) / 2
         val lp = controls.layoutParams as FrameLayout.LayoutParams
-        val g = Gravity.CENTER_VERTICAL or if (controlsSide(placement) == Side.LEFT) Gravity.START else Gravity.END
-        val m = if (controlsOverPicture(letterboxDp)) dpi(8f) else dpi(((letterboxDp - 150f) / 2f).coerceAtLeast(4f))
         if (lp.gravity == g && lp.marginStart == m && lp.marginEnd == m) return
         lp.gravity = g; lp.marginStart = m; lp.marginEnd = m
         controls.layoutParams = lp
+        controlsMargin = m
     }
 
     private fun panelWidth() = maxOf(dpi(260f), root.width * 340 / 880)
@@ -756,11 +799,12 @@ open class MainActivity : Activity() {
         panel.translationX = if (panelShown) 0f else w.toFloat()
         baseSpectrum.layoutParams = (baseSpectrum.layoutParams as FrameLayout.LayoutParams).apply { width = root.width - w }
         pictureLayer.translationX = if (panelShown) pictureShift() else 0f
+        placePicture()
     }
 
     internal open fun showPanel(show: Boolean) {
         panelShown = show
-        if (show) { controls.hide(); readout.visibility = View.GONE; stats.visibility = View.GONE }   // render brings them back
+        if (show) { controls.hide(); sliders.hide(); dropDrag() } else drawHud()
         val ms = dur(if (show) 240 else 200)
         val ip = if (show) decel else accel
         panel.animate().translationX(if (show) 0f else panelWidth().toFloat()).setDuration(ms).setInterpolator(ip).start()
@@ -779,7 +823,7 @@ open class MainActivity : Activity() {
 }
 
 /** A status card: what it says, and its buttons as factories (the Quest shows them in another window's context). */
-data class CardSpec(val icon: Int, val tone: Tone, val ring: Boolean, val title: String, val body: String, val detail: String?,
+data class CardSpec(val icon: Int, val tone: Tone, val title: String, val body: String, val detail: String?,
                     val buttons: List<(Context) -> android.widget.Button>)
 
 /** Keeps its child at a fixed aspect ratio, as large as fits. */

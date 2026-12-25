@@ -8,3 +8,4 @@ logs/
 rec/
 docs/superpowers/
 node_modules/
+.kotlin/

@@ -60,7 +60,6 @@ class Prefs(ctx: Context) {
         get() = p.getString("readout_pos", "left") ?: "left"
         set(v) = p.edit().putString("readout_pos", v).apply()
 
-    // the quest build only
     /** The picture's look: each of LOOK, -100 to 100 */
     val look: List<Int> get() = LOOK.map { p.getInt(it.lowercase(), 0) }
     fun setLook(i: Int, v: Int) = p.edit().putInt(LOOK[i].lowercase(), v).apply()
@@ -68,6 +67,8 @@ class Prefs(ctx: Context) {
     var wide: Boolean
         get() = p.getBoolean("wide", false)
         set(v) = p.edit().putBoolean("wide", v).apply()
+
+    // the quest build only
     /** The room shows around the picture (an older "passthrough" is left unread: only a hand can turn it off now) */
     var passthrough: Boolean
         get() = p.getBoolean("room", false)

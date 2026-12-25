@@ -62,6 +62,18 @@ scripts/phone.sh logs NAME  # pull kepyur.log + logcat
 scripts/phone.sh record2    # while watching: record 5 s of both antennas into rec/ (see Two antennas)
 ```
 
+### The HUD and the glow
+
+Stats: Settings › About › Developer tools (not saved).
+
+`Hud`, `Glow`, `HudLayout` and the sliders' rows (`SliderRows`) are the phone's and the Quest's. They are laid out on one
+sheet of 1440 x 1080 units with the picture in its middle; `Fit` says how the sheet lies on a view. The Quest shows all
+of it. On the phone (`phoneFit`) the sheet's picture is the video's size, so a screen shows only the part round it: a
+piece that would leave the screen is pushed back in, over the video if need be. The glow (`GLOW_PHONE`,
+`GLOW_QUEST`) comes in from the screen's edges on the phone and goes out from the picture on the Quest. The phone's fingers are `HudDrag` (a drag to another side; `sideAt` is
+`side_at` of `strip_hands.cpp`) and `PictureSliders`; both count the first finger alone. Changing the ratio changes the
+video's surface size, so the front buffer is set up again. Not yet tried on a phone.
+
 ## On the Quest 3 / 3S
 
 The `quest` build is an immersive app: the picture goes with the head like goggles or hangs in the room, the readout,
@@ -84,9 +96,8 @@ place for each mode are saved (`screen_spots`); for the room the angles are from
 start the picture is hung there from where the head is. "Raised" is `kBelowEyes` and `kReach` in `strip_hands.cpp`:
 hands on a radio's sticks must stay under it. The hand and its line are a GL layer of our own (`hand_view.cpp`),
 drawn and submitted only while a hand is raised. Hands come only with hand tracking and with the menu window closed.
-A pinch on the HUD drags it to another side (`side_at`): while it is held it goes with the hand (`QuestHud.carry`, the
+A pinch on the HUD drags it to another side (`side_at`): while it is held it goes with the hand (`Hud.carry`, the
 overlay redrawn each frame until the drop), and the Stats, the pill and the strip are placed as for that side; the drop saves `readout_pos`.
-Stats: Settings › About › Developer tools.
 
 A pinch on the video, or on the strip's first button, opens sliders over it for the picture's brightness, contrast and
 saturation (`Native.setLook`, `PictureOpts`), and its ratio; the same pinch or one anywhere else closes them (`sliders_` in
@@ -100,7 +111,7 @@ Passthrough costs CPU: with it on the decoder dropped 60 to 150 blocks in most 5
 the speed of a flat app; with it off, levels 4-5 (1.92-2.05 GHz) are allowed (`trade_cpu_for_gpu_amount` -1). The
 headset's refresh follows the video (60 fps: 120 Hz). The picture and the overlay are Android-surface layers the
 compositor reads itself (`native/quest/`). The overlay is a sheet of 1440 x 1080 units, 879 of them from the eye
-(`view_size.hpp`), drawn at 1920 x 1440 px; `QuestHudLayout.kt` places the HUD and the strip on it, in the same
+(`view_size.hpp`), drawn at 1920 x 1440 px; `HudLayout.kt` places the HUD on it and `QuestStrip.kt` the strip, in the same
 units. The HUD's cost against the old one is not yet measured on a headset.
 
 The app runs on cpu3-5 alone (the `immersive` cpuset). Unasked, Horizon picks the CPU level by
@@ -357,7 +368,7 @@ fpvDROID syncs take only its analog and shared changes; its HDZero code is left 
 
 ## Picture grade
 
-The edges turn amber when the watch's status says `"picture":"poor"` (`radio/picture_grade.h`): a half second's
+The glow turns amber when the watch's status says `"picture":"poor"` (`radio/picture_grade.h`): a half second's
 mean of the sync's depth over its noise under a line, ok again past a second one. Lines in `radio/radio.h`, set on
 recordings (2026-12-17) by where a frame turns hard to fly on; not yet checked in the air.
 
