@@ -3,11 +3,12 @@ package com.kepyur.app
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.drawable.Drawable
 import android.view.View
 
 /** The strip by the Quest's picture (stripCentre) while a hand points there: the sliders' button, the room's opacity, a handle to drag the
- *  picture by, Fixed / Follow, recentre. And the sliders over the picture while they are open. In the sheet's units; native/quest/strip_hands.cpp (zone_at) finds what is
+ *  picture by, Fixed / Follow, recentre. And the sliders over the picture while they are open, and an arc about the corner a hand resizes it by. In the sheet's units; native/quest/strip_hands.cpp (zone_at) finds what is
  *  pointed at by the same numbers. */
 class QuestBar(ctx: Context) : View(ctx) {
     private var shown = false
@@ -28,6 +29,8 @@ class QuestBar(ctx: Context) : View(ctx) {
     private var wide = false
     private val rows = SliderRows(ctx)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 6f; strokeCap = Paint.Cap.ROUND }
+    private val corner = Path().apply { moveTo(13f, -27f); lineTo(13f, -13f); arcTo(-39f, -39f, 13f, 13f, 0f, 90f, false); lineTo(-27f, 13f) }
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Fonts.sans(ctx, 600); textSize = 18f; textAlign = Paint.Align.CENTER }
 
     fun show(shown: Boolean, zone: Int, sliders: Boolean) {
@@ -56,6 +59,7 @@ class QuestBar(ctx: Context) : View(ctx) {
             rows.ratio(c, sliderY(mid, LOOK.size), wide, zone - ZONE_RATIO)
         }
         if (!shown) return
+        cornerAt(zone)?.let { arc(c, it); if (it.held) return }   // held: it alone
         val held = zone == 4
         if (zone == 5) {   // the opacity being set: its level in the handle's place
             bar(c, 645f, 795f, 4f, 0x60EEF3F6)
@@ -86,6 +90,17 @@ class QuestBar(ctx: Context) : View(ctx) {
         c.drawRoundRect(x - half, at - 15, x + half, at + 15, 15f, 15f, fill)
         ink.color = K.TEXT
         c.drawText(text, x, at + 6, ink)
+    }
+
+    /** About a corner of the picture, 13 outside it: the HUD begins at 26. */
+    private fun arc(c: Canvas, at: Corner) {
+        val p = pictureBox(wide)
+        line.color = if (at.held) K.ACCENT else K.TEXT
+        c.save()
+        c.translate(if (at.right) p.r else p.l, if (at.bottom) p.b else p.t)
+        c.scale(if (at.right) 1f else -1f, if (at.bottom) 1f else -1f)   // drawn as the bottom right one
+        c.drawPath(corner, line)
+        c.restore()
     }
 
     private fun bar(c: Canvas, l: Float, r: Float, half: Float, color: Int) {

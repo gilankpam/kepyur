@@ -12,7 +12,8 @@ eye on your own quad, with no goggles and no receiver module.
 
 - **Analog video.** One scan looks across the 5.8 GHz bands; NTSC and PAL, in colour.
 - **Meta Quest 3 / 3S.** An immersive mode with the picture in front of you like goggles, or fixed in place in your room,
-  over black or your room (passthrough, as strong or faint as you like). Move it, and bring it nearer, by hand.
+  over black or your room (passthrough, as strong or faint as you like). Move it, resize it and bring it nearer by hand,
+  and walk around with it while your room shows.
 - **Two antennas.** The adapter's two antennas are combined for a cleaner picture that holds through fades
   (Settings → Video → Diversity → Combine). Best is there if you want less CPU: it receives on the better
   antenna alone.
@@ -62,11 +63,12 @@ Newer releases install over older ones. See what changed in the [changelog](CHAN
 
 On the Quest, open the channel list and settings by pinching with your left hand, palm toward you, or by
 pressing the left controller's ≡ button. To move the picture, raise a hand and point at it: a strip shows by
-the picture. Pinch its handle and drag; push or pull for the distance. Its buttons set how strongly your
-room shows, keep the picture in place or have it follow your head, and bring it back in front. Pinch
+the picture. Pinch its handle and drag; push or pull for the distance. To resize it, pinch a corner of
+the picture and drag. The strip's buttons set how strongly your room shows, keep the picture in place or have it follow your head, and bring it back in front. Pinch
 the HUD itself to drag it to another side of the picture. Pinch the video, or the strip's sliders button, to set
 brightness, contrast, saturation and 4:3 or 16:9 over the picture; pinch again to close them. All of this needs
-hand tracking.
+hand tracking. While your room shows, at any strength, you can walk anywhere: the headset's boundary stays away. With
+the room off it is there as usual.
 
 ## Web version
 

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Walk around with the room on** (Quest): leaving the headset's boundary no longer minimizes the app while your room
+  shows, however faint: get up, change the battery and come back. With the room off the boundary works as before. Tried
+  on a Quest 3S.
+- **Resize the picture by its corner** (Quest): point at a corner, pinch and drag. It grows and shrinks from its middle,
+  with the HUD around it; the strip's handle still sets the distance. The size is kept for each mode, so it can be big in
+  the room and small while it follows your head. It can look smaller than before (15° wide, was 25°) and go farther away
+  (10 m, was 7). Not yet tried on a headset.
 - **With Weak signal boost on, the picture comes back after a fade** (phone, Quest and web): where the signal reached the
   antenna by several ways at once (indoors, behind walls), the decoder could stay locked beside it once it was good again,
   43 seconds in one walk with a Quest. It now looks at the plain signal while lines are missing, and starts over when

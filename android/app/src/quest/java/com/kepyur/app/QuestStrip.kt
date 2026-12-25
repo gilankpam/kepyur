@@ -12,6 +12,10 @@ const val ZONE_RATIO = 19     // 4:3, pointed at; the next is 16:9
 /** The slider a hand holds, LOOK's; null: none. */
 fun sliderHeld(zone: Int): Int? = (zone - 16).takeIf { it in LOOK.indices }
 
+/** A corner of the picture a hand points at, or holds to resize it: strip_hands.hpp's Zone, from kCorner on. */
+data class Corner(val right: Boolean, val bottom: Boolean, val held: Boolean)
+fun cornerAt(zone: Int): Corner? = (zone - 21).takeIf { it in 0..7 }?.let { Corner(it and 1 != 0, it and 2 != 0, it >= 4) }
+
 /** The middle of a slider's row on the picture, by the side the strip ([strip]: its middle) is on; after LOOK's comes the
  *  ratio's. strip_hands.cpp (slider_y) finds what is pointed at by the same numbers. */
 fun sliderY(strip: Float, i: Int): Float = (if (strip > SHEET_H / 2) 536f else 382f) + 54 * i
