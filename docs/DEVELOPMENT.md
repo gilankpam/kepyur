@@ -88,7 +88,7 @@ scripts/phone.sh run        # and scan / tune / logs as on the phone
 ```
 
 The strip by the picture, shown while a raised hand points at the picture, moves it (a pinch on the handle, then the
-palm's way seen from the head: across it turns the picture, out or in it changes the distance; its first 4 cm tell which, until it rests for 0.3 s or lets go, `Drag`), pins it in the room or lets it follow the
+palm's way seen from the head: along the line a stretched arm goes, 18° down and 10° outward, it changes the distance, across that it turns the picture, `Drag`), pins it in the room or lets it follow the
 head, recentres it and sets the room's opacity (10-100 %, or off, as it is at first). `placement.hpp` has where the
 picture hangs, `strip_hands.cpp` what the hands do; both know nothing of OpenXR and are tested on the PC (`ctest -R
 quest`). The picture is 34° wide at 5 m and size 1 (`view_size.hpp`). The mode, and a

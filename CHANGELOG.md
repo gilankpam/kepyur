@@ -11,10 +11,10 @@
   (10 m, was 7). Tried on a Quest 3S.
 - **The bottom of the picture is easier to point at** (Quest): the line from your hand points 10° lower, so the hand can
   stay higher. Tried on a Quest 3S.
-- **The picture's distance is easier to set** (Quest): a drag of the handle now either moves the picture or, when your
-  hand sets off straight out or in, changes its distance. Hold still for a moment to go on with the other in the same pinch. The distance answers after
-  4 cm and evenly, near and far.
-  Not yet tried on a headset.
+- **Moving the picture and setting its distance feel right** (Quest): stretch your arm straight out with the handle
+  pinched and the picture goes straight away; it used to climb at an angle. Pull in and it comes back, sideways, up or
+  down it moves with your hand, and it can do both in one go. The distance answers at once and evenly, near and far.
+  Tried on a Quest 3S.
 - **A picture kept in place stays there** (Quest) when you cross the boundary with the room off and come back. Holding the
   Meta button no longer brings it in front of you: use the strip's button. Not yet tried on a headset.
 - **With Weak signal boost on, the picture comes back after a fade** (phone, Quest and web): where the signal reached the

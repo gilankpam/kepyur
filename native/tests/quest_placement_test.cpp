@@ -56,126 +56,113 @@ static void line_is_tilted_down() {
     puts("ok line_is_tilted_down");
 }
 
-// The hand goes there from where it was, a centimetre at a time.
+// The right hand goes there from where it was, a centimetre at a time.
 struct Hand {
     Drag d;
     V3 at;
     Placement p;
     double t = 5;
-    Hand(V3 from, const Placement& was) : at(from), p(was) { d.start(from, was, t); }
+    Hand(V3 from, const Placement& was) : at(from), p(was) { d.start(from, was, true, t); }
     Placement& to(V3 v, bool follow = true) {
         const V3 way = add(v, at, -1), was = at;
         const int n = std::max(1, int(std::sqrt(way.x * way.x + way.y * way.y + way.z * way.z) * 100));
         for (int i = 1; i <= n; ++i) p = d.move(at = add(was, way, float(i) / n), {}, follow, t += 1 / 72.);
         return p;
     }
-    void rest(float s) {   // as still as a hand is
-        const V3 was = at;
-        for (int i = 0; i < s * 72; ++i) p = d.move(at = add(was, V3{.004f, -.003f, .004f}, i % 2 ? 1.f : -1.f), {}, true, t += 1 / 72.);
-        p = d.move(at = was, {}, true, t += 1 / 72.);
-    }
 };
-static V3 out(float m) { return {0, -.447f * m, -.894f * m}; }   // so far from the eye, one way: down and ahead
+// The hand, so far out along the line an arm goes when it is stretched straight ahead (measured: 18 degrees down, 10 outward).
+static V3 arm(float m, bool right = true) { return add({0, -.2f, -.1f}, screen(right ? -.1745f : .1745f, -.314f, m).pos()); }
 
-static void drag_turns_with_the_hand() {
-    Hand h(out(.45f), screen(0, 0, 5));
-    const float down = h.to({0, -.3f, -.33f}).pitch;
-    assert(down < -.2f && near(h.p.dist, 5) && near(h.p.yaw, 0));
-    // swung about, with the reach an arm's swing has: only turned
-    h.to({.25f, -.2f, -.25f});
-    h.to({.1f, .05f, -.42f});
-    h.to({-.2f, -.2f, -.3f});
-    assert(near(h.p.dist, 5) && h.p.yaw > .4f);
-    h.to(out(.45f));
-    assert(std::fabs(h.p.yaw) < .02f && std::fabs(h.p.pitch) < .02f);
-    puts("ok drag_turns_with_the_hand");
+static void stretched_out_it_goes_straight_away() {
+    for (float off : {0.f, .12f, -.12f}) {   // no arm is that straight: 7 degrees off
+        Hand h(arm(.2f), screen(.3f, .2f, 4));
+        const V3 from = h.at, to = add(from, screen(-.1745f + off, -.314f + off, .15f).pos());
+        h.to(add(from, add(to, from, -1), 1 / 15.f));
+        assert(std::fabs(h.p.dist / 4 - std::exp(.01f * Drag::kPush)) < .02f);   // at once
+        h.to(to);
+        assert(std::fabs(h.p.dist / 4 / std::exp(.15f * Drag::kPush) - 1) < .02f);
+        assert(std::fabs(h.p.yaw - .3f) < .01f && std::fabs(h.p.pitch - .2f) < .01f);   // seen where it was
+        h.to(from);
+        assert(std::fabs(h.p.dist / 4 - 1) < .05f);   // the way back is as long
+    }
+    puts("ok stretched_out_it_goes_straight_away");
 }
 
-static void drag_pushes_and_pulls() {
-    Hand h(out(.45f), screen(.1f, .1f, 5));
-    h.to(out(.55f));
-    assert(h.p.dist > 6 && h.p.dist < 7.5f && near(h.p.yaw, .1f) && near(h.p.pitch, .1f));
-    h.to(out(.45f));
-    assert(std::fabs(h.p.dist - 4.26f) < .3f);   // as much back: the first 4 cm only told that it is a push
-    const float was = h.p.dist;
-    h.to(out(.35f));
-    assert(near(was / h.p.dist, std::exp(.1f * Drag::kPush)));   // near the face as far out
-    h.to(out(.36f));
-    assert(near(h.p.dist / (was / std::exp(.1f * Drag::kPush)), std::exp(.01f * Drag::kPush)));   // back at once, 1 cm
-    puts("ok drag_pushes_and_pulls");
+static void across_it_only_turns() {
+    for (V3 way : {V3{.2f, 0, .035f}, V3{-.2f, 0, -.035f}, V3{0, .2f, -.065f}, V3{0, -.2f, .065f}}) {
+        Hand h(arm(.35f), screen(0, 0, 4));
+        h.to(add(h.at, way));
+        assert(std::fabs(h.p.dist / 4 - 1) < .02f);
+        assert(way.y != 0 ? h.p.pitch * way.y > .05f && std::fabs(h.p.yaw) < .03f : h.p.yaw * way.x < -.05f && std::fabs(h.p.pitch) < .03f);
+    }
+    puts("ok across_it_only_turns");
 }
 
-static void a_drag_stays_what_it_began_as() {   // an arm's swing goes out and in by 20 to 50 cm on its way
-    Hand turns(out(.45f), screen(0, 0, 5));
-    turns.to({.15f, -.2f, -.36f});
-    turns.to({.25f, -.33f, -.6f});     // straight out
-    turns.to({.08f, -.11f, -.2f});     // and in
-    assert(near(turns.p.dist, 5) && turns.p.yaw < -.3f);
-    Hand pushes(out(.45f), screen(0, 0, 5));
-    pushes.to(out(.55f));
-    const float dist = pushes.p.dist;
-    pushes.to({.3f, -.246f, -.391f});   // across, as far out
-    assert(near(pushes.p.yaw, 0) && near(pushes.p.pitch, 0) && std::fabs(pushes.p.dist / dist - 1) < .1f);
-    puts("ok a_drag_stays_what_it_began_as");
+static void both_in_one_go() {
+    Hand h(arm(.2f), screen(0, 0, 4));
+    const V3 out = add(arm(.35f), arm(.2f), -1);
+    h.to(add(h.at, add(out, {-.13f, 0, 0})));   // out and to the left at once
+    assert(h.p.dist > 4.2f && h.p.yaw > .1f);
+    const float dist = h.p.dist, yaw = h.p.yaw;
+    h.to(add(h.at, {-.15f, 0, -.026f}));        // on across, without letting go
+    assert(h.p.yaw > yaw + .15f && std::fabs(h.p.dist / dist - 1) < .1f);
+    h.to(add(h.at, out, -1));                   // and in
+    assert(h.p.dist < dist * .8f);
+    puts("ok both_in_one_go");
 }
 
-static void a_rest_lets_it_become_the_other() {
-    Hand h(out(.45f), screen(0, 0, 5));
-    h.to({.15f, -.2f, -.36f});
-    const float yaw = h.p.yaw;
-    h.rest(.1f);
-    h.to({.18f, -.24f, -.432f});   // straight out, but it hardly stopped
-    assert(near(h.p.dist, 5));
-    h.rest(.4f);
-    assert(near(h.p.dist, 5) && std::fabs(h.p.yaw - yaw) < .02f);
-    h.to({.24f, -.32f, -.576f});
-    assert(h.p.dist > 6 && std::fabs(h.p.yaw - yaw) < .02f);
-    const Placement pushed = h.p;
-    h.rest(.4f);                   // no jump, and a push goes on as one
-    assert(std::fabs(h.p.dist / pushed.dist - 1) < .05f && near(h.p.yaw, pushed.yaw));
-    h.to({.0f, -.32f, -.62f});
-    assert(h.p.yaw > yaw + .2f && std::fabs(h.p.dist / pushed.dist - 1) < .2f);
-    puts("ok a_rest_lets_it_become_the_other");
+static void left_arm_goes_the_other_way_out() {
+    Drag d;
+    d.start(arm(.2f, false), screen(0, 0, 4), false, 0);
+    Placement p;
+    for (int i = 1; i <= 15; ++i) p = d.move(arm(.2f + i * .01f, false), {}, true, i / 72.);
+    assert(std::fabs(p.dist / 4 / std::exp(.15f * Drag::kPush) - 1) < .02f && std::fabs(p.yaw) < .01f);
+    // and it goes with the head: turned to the left, straight ahead is there
+    const Q left = turned_left(1.5708f);
+    d.start(pointer::rotate(left, arm(.2f)), screen(1.5708f, 0, 4), true, 0);
+    for (int i = 1; i <= 15; ++i) p = d.move(pointer::rotate(left, arm(.2f + i * .01f)), {left, {}}, false, i / 72.);
+    assert(std::fabs(p.dist / 4 / std::exp(.15f * Drag::kPush) - 1) < .02f && std::fabs(p.yaw - 1.5708f) < .01f);
+    puts("ok left_arm_goes_the_other_way_out");
 }
 
 static void drag_stops_at_the_limits() {
-    Hand h(out(.45f), screen(0, 0, 5));
-    h.to(out(1.2f));
+    Hand h(arm(.45f), screen(0, 0, 5));
+    h.to(arm(1.2f));
     assert(near(h.p.dist, farthest(1)));
-    h.to(out(1.17f));
+    h.to(arm(1.17f));
     assert(h.p.dist < farthest(1) * .93f);   // what went past the limit is not to be undone first
-    h.to(out(.2f));
+    h.to(arm(.2f));
     assert(near(h.p.dist, nearest(1)));
     for (bool follow : {true, false}) {
-        Hand t(out(.45f), screen(0, 0, 5));
+        Hand t({0, -.2f, -.4f}, screen(0, 0, 5));
         t.to({.4f, -.2f, -.2f}, follow);
         t.to({.44f, -.05f, 0}, follow);
-        assert(near(t.p.yaw, follow ? -.5236f : -1.5708f));   // Follow: 30 degrees off; in the room: anywhere round
-        Hand up(out(.45f), screen(0, 0, 5));
+        assert(follow ? near(t.p.yaw, -.5236f) : t.p.yaw < -.9f);   // Follow: 30 degrees off; in the room: anywhere round
+        Hand up({0, -.2f, -.4f}, screen(0, 0, 5));
         up.to({0, .1f, -.42f}, follow);
-        up.to({0, .45f, -.05f}, follow);
+        up.to({0, .7f, -.3f}, follow);
         assert(near(up.p.pitch, follow ? .5236f : 1.3963f));   // 80 degrees
     }
     puts("ok drag_stops_at_the_limits");
 }
 
 static void pulled_from_nearer_than_the_limit() {   // walked up to since it was hung
-    Hand h(out(.45f), screen(0, 0, 1));
-    assert(near(h.to(out(.25f), false).dist, 1));    // pulled: no nearer, and not thrown out to the limit
-    h.to(out(.4f), false);
+    Hand h(arm(.45f), screen(0, 0, 1));
+    assert(near(h.to(arm(.25f), false).dist, 1));    // pulled: no nearer, and not thrown out to the limit
+    h.to(arm(.4f), false);
     assert(h.p.dist > 1 && h.p.dist < nearest(1));
-    Hand far(out(.45f), screen(0, 0, 12));           // walked away from
-    assert(near(far.to(out(.65f), false).dist, 12));
+    Hand far(arm(.45f), screen(0, 0, 12));           // walked away from
+    assert(near(far.to(arm(.65f), false).dist, 12));
     puts("ok pulled_from_nearer_than_the_limit");
 }
 
 static void drag_limits_go_with_the_size() {
     Placement half = screen(0, 0, 3);
     half.size = .5f;
-    Hand h(out(.45f), half);
-    h.to(out(.1f));
+    Hand h(arm(.45f), half);
+    h.to(arm(.1f));
     assert(near(h.p.dist, nearest(.5f)) && near(h.p.size, .5f));
-    h.to(out(.7f));
+    h.to(arm(.7f));
     assert(near(h.p.dist, farthest(.5f)) && near(h.p.size, .5f));
     puts("ok drag_limits_go_with_the_size");
 }
@@ -265,7 +252,7 @@ static void pinned_overhead_stays_when_grabbed() {   // lying back: 60 degrees u
     h.toggle(head);
     assert(near(h.place().pitch, 1.3963f) && near(h.spots().room.pitch, 1.3963f));
     Drag d;
-    d.start({0, .3f, -.3f}, h.place(), 0);
+    d.start({0, .3f, -.3f}, h.place(), true, 0);
     assert(same(d.move({0, .3f, -.3f}, {}, false, 0).pos(), h.place().pos()));
     puts("ok pinned_overhead_stays_when_grabbed");
 }
@@ -326,10 +313,10 @@ int main() {
     faces_the_eye_and_stays_level();
     ray_meets_the_sheet();
     line_is_tilted_down();
-    drag_turns_with_the_hand();
-    drag_pushes_and_pulls();
-    a_drag_stays_what_it_began_as();
-    a_rest_lets_it_become_the_other();
+    stretched_out_it_goes_straight_away();
+    across_it_only_turns();
+    both_in_one_go();
+    left_arm_goes_the_other_way_out();
     drag_stops_at_the_limits();
     pulled_from_nearer_than_the_limit();
     drag_limits_go_with_the_size();
