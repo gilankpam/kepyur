@@ -1,6 +1,6 @@
 #pragma once
 // What the hands do to the strip by the Quest's picture: a raised hand pointing at the picture shows it, a pinch on it
-// drags the picture, fades the room, pins it or brings it back in front. A pinch on the video opens the sliders over it. A pinch on the HUD takes it to another side.
+// drags the picture, fades the room, pins it or brings it back in front, and one on the picture's corner resizes it. A pinch on the video opens the sliders over it. A pinch on the HUD takes it to another side.
 // Pure logic, no OpenXR (native/tests/quest_strip_test.cpp). Metres, in the room (y up); the sheet's units.
 #include <cstdint>
 
@@ -14,9 +14,13 @@ enum Zone { kNowhere = 0, kHandle = 1, kOpacity = 2, kFollow = 3, kDragging = 4,
             kHud = 7, kHudLeft = 8, kHudRight = 9, kHudTop = 10, kHudBottom = 11,
             // the button that opens the sliders; the three of them (kSlider to kSlider3) pointed at, or one held (kSliding +
             // 0..2); the ratio under them, 4:3 or 16:9
-            kPicture = 12, kSlider = 13, kSlider2 = 14, kSlider3 = 15, kSliding = 16, kNarrow = 19, kWide = 20 };
+            kPicture = 12, kSlider = 13, kSlider2 = 14, kSlider3 = 15, kSliding = 16, kNarrow = 19, kWide = 20,
+            // a corner of the picture pointed at (kCorner to kCorner4), or held (kSizing + 0..3): + 1 the right one, + 2 the bottom one
+            kCorner = 21, kCorner2 = 22, kCorner3 = 23, kCorner4 = 24, kSizing = 25 };
 inline bool on_slider(Zone z) { return z >= kSlider && z < kSlider + 3; }
 inline bool sliding(Zone z) { return z >= kSliding && z < kSliding + 3; }
+inline bool on_corner(Zone z) { return z >= kCorner && z < kCorner + 4; }
+inline bool sizing(Zone z) { return z >= kSizing && z < kSizing + 4; }
 inline bool hud_held(Zone z) { return z >= kHudLeft && z <= kHudBottom; }
 
 struct HandIn {
@@ -43,7 +47,7 @@ struct StripIn {
 struct StripOut {
     bool shown = false;
     Zone zone = kNowhere;
-    bool moved = false;   // the picture was left somewhere, or its mode changed: to be saved
+    bool moved = false;   // the picture was left somewhere or in a size, or its mode changed: to be saved
     int opacity = -1;     // the room's, %, in steps of 5, when a held pinch comes to a new one
     bool sliders = false;   // the sliders are open: until a pinch closes them
     int look = -1, look_to = 0;   // the slider a held pinch has moved, and its new value
@@ -70,10 +74,11 @@ class StripHands {
     Pointing pointing_[2];
 
     int held_by_ = -1;   // the hand that holds something
-    Zone took_ = kHandle, side_ = kHudTop;   // what: kHandle, kOpacity, kHud or a slider; and the side the HUD is held over
-    bool left_ = false;   // left_: a drag ended since the last update's answer
+    Zone took_ = kHandle, side_ = kHudTop;   // what: kHandle, kOpacity, kHud, a slider or a corner; and the side the HUD is held over
+    bool left_ = false;   // left_: a drag or a resize ended since the last update's answer
     V3 palm_;            // the holding hand's, smoothed
     Drag drag_;
+    Resize resize_;
     float dim_yaw_ = 0, dim_from_ = 0;
     int dim_at_ = 0;
     bool sliders_ = false;   // open
