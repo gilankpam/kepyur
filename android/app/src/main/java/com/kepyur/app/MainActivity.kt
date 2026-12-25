@@ -244,7 +244,15 @@ open class MainActivity : Activity() {
 
     // the small window through the compositor's queue: it is not at the display's own size, and its latency does not matter
     private fun giveSurface(h: SurfaceHolder) {
-        if (h.surface.isValid) Native.setSurface(h.surface, front && !isInPictureInPictureMode)
+        if (!h.surface.isValid) return
+        val direct = front && !isInPictureInPictureMode
+        if (direct && queued) {   // hidden and shown: a new surface, which comes back here (surfaceCreated)
+            queued = false
+            videoView?.run { visibility = View.INVISIBLE; visibility = View.VISIBLE }
+            return
+        }
+        queued = !direct
+        Native.setSurface(h.surface, direct)
     }
 
     override fun onStop() {
@@ -702,7 +710,7 @@ open class MainActivity : Activity() {
             holder.addCallback(object : SurfaceHolder.Callback {
                 override fun surfaceCreated(h: SurfaceHolder) = giveSurface(h)
                 override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, ht: Int) = giveSurface(h)
-                override fun surfaceDestroyed(h: SurfaceHolder) = Native.setSurface(null, front)
+                override fun surfaceDestroyed(h: SurfaceHolder) { queued = false; Native.setSurface(null, front) }
             })
         }
     }
@@ -712,6 +720,7 @@ open class MainActivity : Activity() {
     // refresh setting still come first: a hot vivo V2413 holds 90 Hz whatever is asked.
     private var shownHz = 0f               // last told to the screen (Native.setRefresh)
     private var videoView: SurfaceView? = null   // null: no phone picture (the Quest asks its headset, QuestXr)
+    private var queued = false             // the surface was drawn into by the CPU, which keeps it: EGL cannot take it any more
     private var front = true               // debug (--ez front false): through the compositor's queue
 
     /** Each status: the display's mode for the video, and its actual rate for the latency's "screen" stage. */
