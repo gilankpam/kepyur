@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The analog picture takes less CPU** (phone, Quest and web): the comb filter, which tells colour from brightness, does
+  the same with half the work. The decoder takes 22 to 30 % less time on a Quest 3S. The picture looks the same; a PAL one's
+  colours are 3 to 4 % paler, which is nearer to what the camera sends. Ported from fpvDROID. Run live on a
+  Quest, not on a phone or in the web app.
 - **Reading the signal strength holds the video up less** (phone, Quest and web): twice a second it kept the radio's
   thread busy for some 30 ms on a Quest 3S at 40 MS/s, while blocks of the video piled up behind it and some were thrown
   away. It is now a little work in each block, about a twentieth in all, and reads the same to about half a dB. A PAL

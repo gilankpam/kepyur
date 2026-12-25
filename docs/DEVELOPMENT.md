@@ -672,6 +672,22 @@ pictures are the ones before to a level (98 to 102 dB PSNR on `ab-still`, `ab-mo
 `gone-for-good-20`, boost off and on) and decode takes 12 to 27 % less (`ab-still` 162 -> 137 ms, `home-20` with
 the boost 207 -> 174). Test: ctest `half` (below). Not run live.
 
+**The comb on a grid of 1.5 samples a pixel** (2026-12-25; fpvDROID's ac388bc, `line_separator.h` as of its 3ecd7f4). A line
+of 720 pixels is 54 us, 1080 samples at 20 MS/s, to the digit (54.10 us before). So a line needs two sets of
+resampler weights in place of one a pixel, and the colour and what goes with it are kept at every second pixel, in the
+colour cells and the noise filter too. The grid is right for 20 MS/s and 720 pixels alone, which are constants now
+(`video_std.h`; `DecoderOpts::width` is gone, and `kp_replay` takes 10, 20 and 40 MS/s only). Not taken: the comb over
+frames, PAL's own white, the black edge lines and the new Smooth lines. ARM instructions (qemu, M a second of video, one
+antenna): the comb 643 -> 320 on `rec/pal-40`, 650 -> 330 on `rec/home-40`, its colour cells 208 -> 154. Decode on the PC,
+ms a second, boost off / on: `home-20` 128 -> 87 / 135 -> 95, `ab-still` 127 -> 86 / 130 -> 92, `home-40` 136 -> 93 /
+146 -> 104, `pal-40` 134 -> 93 / 160 -> 115. 90 stretches of 25 recordings and three seconds each of five PAL flights: as
+many pictures, locks and losses as before in all.
+*Where the burst is read* is by the standard. fpvDROID's 5.55 to 7.2 us after the hsync reads every NTSC recording's burst
+right, but the PAL recordings' runs from 6.0 to 7.5 us, and came out at 0.85 of its size: colours a sixth too strong. PAL's
+is read from 6.0 to 7.4 (1.00 on the clean flights; 0.97 before the port). Test: `a_bursts_edges_are_no_noise`.
+On a Quest 3S, ms a second, boost off / on: strong PAL at 40 MS/s 255 -> 179 / 309 -> 233, weak NTSC at 40 336 -> 254 /
+357 -> 277, weak NTSC at 20 297 -> 212 / 328 -> 248. Live there five minutes with PAL; the colours were not compared live.
+
 **The follower's chain and the combiner in 16-bit floats** (2026-12-23). Two more stretches of the stream stay in
 16-bit floats on an arm64 core with FP16, both off with `kp_replay --no-half`:
 

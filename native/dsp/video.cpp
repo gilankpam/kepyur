@@ -48,9 +48,9 @@ public:
   // picture: the switches, which whoever owns the decoder may change at any time (FrontEnd::set_picture)
   Decoder(double fs, FrameSink sink, const DecoderOpts &o, const std::atomic<PictureOpts> &picture)
       : fs(fs), sink(std::move(sink)), o(o), picture(picture), levels(fs, o.follow_levels), filter_colour(fs),
-        drawer(o.width, fs, filter_colour), sep(LineSeparator::make(fs, o.width, filter_colour, o.half_floats && half::cpu_has_fp16())),
+        drawer(kPictureWidth, fs, filter_colour), sep(LineSeparator::make(filter_colour, o.half_floats && half::cpu_has_fp16())),
         comb(picture.load(std::memory_order_relaxed).comb), filt(fs, o.colour),
-        flip(fs), torn(fs), spare_row(static_cast<size_t>(o.width)), hold(fs, o.coast ? o.coast_s : 0) {
+        flip(fs), torn(fs), spare_row(static_cast<size_t>(kPictureWidth)), hold(fs, o.coast ? o.coast_s : 0) {
     acq.resize(static_cast<size_t>(fs * kAcqS));
     set_std(o.std_force == 2 ? kPal : kNtsc);
     refresh_switches();
@@ -405,9 +405,9 @@ private:
     rhythm.reset();
     T = s.T_us * 1e-6 * fs;
     hold.set_std(T);
-    fieldA.assign(static_cast<size_t>(o.width) * s.window.lines * 4, 0);
+    fieldA.assign(static_cast<size_t>(kPictureWidth) * s.window.lines * 4, 0);
     fieldB = fieldA;
-    frame.assign(static_cast<size_t>(o.width) * s.window.frame_lines() * 4, 0);
+    frame.assign(static_cast<size_t>(kPictureWidth) * s.window.frame_lines() * 4, 0);
     row_t.assign(s.window.lines, 0);
     torn.set_std(s);
     part_y = 0;
@@ -633,7 +633,7 @@ private:
 
   // Row k of the field being built, as pixels.
   uint32_t *field_row(int64_t k) {
-    return reinterpret_cast<uint32_t *>((cur_field == 0 ? fieldA : fieldB).data()) + static_cast<size_t>(k) * o.width;
+    return reinterpret_cast<uint32_t *>((cur_field == 0 ? fieldA : fieldB).data()) + static_cast<size_t>(k) * kPictureWidth;
   }
 
   // ... or, where the row is held (Hold torn lines, torn_lines.h), a spare row in its place: the field's own row
@@ -658,7 +658,7 @@ private:
   // Frame lines [part_y, y1) of the field being drawn into the frame, interpolated (smooth lines) or each of the
   // field's lines twice (DecoderOpts::fields), and the frame to the sink with those lines new.
   void put_part(int y1) {
-    const int W = o.width, A = std_->window.lines;
+    const int W = kPictureWidth, A = std_->window.lines;
     y1 = std::min(y1, std_->window.frame_lines());
     if (y1 <= part_y) return;
     const bool upper = cur_field == 1;
@@ -692,14 +692,14 @@ private:
   void field_done() { put_part(std_->window.frame_lines()); }
   // A frame woven from two fields (not DecoderOpts::fields)
   void emit(const std::vector<uint8_t> &a, const std::vector<uint8_t> &b) {
-    weave(a.data(), b.data(), o.width, std_->window.lines, frame.data());
+    weave(a.data(), b.data(), kPictureWidth, std_->window.lines, frame.data());
     emit_frame(0, std_->window.frame_lines(), {});
   }
   // The frame to the sink, its lines [y0, y1) new
   void emit_frame(int y0, int y1, const LineTimes &t) {
     const int H = std_->window.frame_lines();
     if (y1 >= H) frames_out++;
-    if (sink) sink(Frame{frame.data(), o.width, H, std_, y0, y1, t});
+    if (sink) sink(Frame{frame.data(), kPictureWidth, H, std_, y0, y1, t});
   }
 
   // The line in hand is closed, and the next begins at next_start. moved: its sync was at other levels than the

@@ -1,11 +1,11 @@
-// kepyur: fpvDROID's (its native/dsp/line_separator.h, a03c0bb, and 20dc7eb's colour cells), taken as it is but for the
-// picture's black and white points and the lost rows, which kepyur's decoder does not have, and the picture's brightness, contrast and
-// saturation (Look), which are kepyur's.
+// kepyur: fpvDROID's (its native/dsp/line_separator.h, 3ecd7f4), taken as it is but for the comb over frames, the
+// picture's black and white points, PAL's own white and the lost rows, which kepyur's decoder does not have, and the
+// picture's brightness, contrast and saturation (Look), which are kepyur's.
 // fpvDROID decoder: a colour separator that works on whole lines: how a line becomes a row of pixels with the comb
 // filter on (PictureOpts::comb). (With it off: the notch chain of picture_filters.h, a sample at a time, and
 // LineDrawer.)
 //
-// Each picture line is taken off the discriminator's output onto the pixel grid (the picture's `width` pixels and
+// Each picture line is taken off the discriminator's output onto the pixel grid (the picture's pixels and
 // a margin either side that holds the burst), at its own start, so that a pixel of neighbouring lines is the same
 // place in the picture. Then, in passes over the whole line with filters that have no feedback (so each pass goes
 // several samples to an instruction):
@@ -29,8 +29,7 @@
 // error of hue turns the two opposite ways). One comb for brightness and colour. It keeps the lines it works with: a
 // line is drawn once the line it is combed with below it is in, one line late (NTSC) or two (PAL). The passes are
 // written once, for either arithmetic (lanes.h): in 32-bit floats, or in 16-bit ones on a core that has them, but for
-// the places on the grid and a noisy signal's colour cells, which are wider in both. Which it is, is settled when the
-// separator is made.
+// a noisy signal's colour cells, which are 32-bit in both. Which it is, is settled when the separator is made.
 #pragma once
 #include <cstdint>
 #include <memory>
@@ -60,7 +59,7 @@ public:
   // filter: what the front end's channel filter took of the colour at each brightness while it is in
   // (filter_colour.h), which is given back
   // half: in 16-bit floats (DecoderOpts::half_floats, on a core that has them)
-  static std::unique_ptr<LineSeparator> make(double fs, int width, const FilterColour &filter, bool half);
+  static std::unique_ptr<LineSeparator> make(const FilterColour &filter, bool half);
   virtual ~LineSeparator() = default;
   virtual void set_std(const VideoStd &s) = 0;
   // How clean the sync reads now (SyncNoise::snr): the noisier, the less of the brightness's fine detail is kept
@@ -81,7 +80,7 @@ public:
   virtual void refer(const LineColour &c) = 0;
   // ... or a line that is not picture: nothing of it is kept but its place.
   virtual void pass(Place at) = 0;
-  // The line lag() lines before the one that ended last, into a row of `width` RGBX pixels: combed with the line
+  // The line lag() lines before the one that ended last, into a row of kPictureWidth RGBX pixels: combed with the line
   // that far before it and with the one that ended last, each if it is in colour as that line is and that many rows
   // from it (Place). False, and nothing drawn: it is not lag() rows above the one that ended last.
   // look: the picture's brightness, contrast and saturation.

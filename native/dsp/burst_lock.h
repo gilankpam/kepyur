@@ -81,8 +81,8 @@ private:
   static constexpr float kEachHi = 50, kEachLo = 30;
   // The noise filter goes by the colour's own noise, which the sync does not show: an FM signal's noise grows with the
   // frequency, and the colour sits at the top of the band. Not at all with the noise under kNoiseLo of the bursts'
-  // size, whole from kNoiseHi. (A close signal reads 0.053 there, a sync snr of 140 0.075.)
-  static constexpr float kNoiseLo = 0.055f, kNoiseHi = 0.067f;
+  // size, whole from kNoiseHi. (A close signal reads 0.043 there, a sync snr of 140 0.07.)
+  static constexpr float kNoiseLo = 0.043f, kNoiseHi = 0.055f;
 
   ColourReference _ref;
   bool _on = false;

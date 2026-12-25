@@ -39,7 +39,7 @@ struct LineTimes {
 // the picture (finished()); until then the lines from y1 down are still the picture before's.
 struct Frame {
   const uint8_t *data;  // the whole picture, line 0 first
-  int width, height;    // DecoderOpts::width x PictureWindow::frame_lines(): 720 x 484 (NTSC) / 720 x 576 (PAL)
+  int width, height;    // kPictureWidth x PictureWindow::frame_lines(): 720 x 484 (NTSC) / 720 x 576 (PAL)
   const VideoStd *std;  // the analog standard
   int y0 = 0, y1 = height;  // the lines that are new with this frame (unless said: all of them) ...
   LineTimes times{};    // ... and when they were taken
@@ -85,7 +85,6 @@ struct DecoderStats {
 };
 
 struct DecoderOpts {
-  int width = 720;
   bool fields = true;          // true: every field, line-doubled (60/50 Hz, no combing); false: woven frames
   int std_force = 0;           // 0 auto, 1 NTSC, 2 PAL
   bool force_invert = false;   // only try sync at the high-frequency end

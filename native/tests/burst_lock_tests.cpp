@@ -1,5 +1,5 @@
-// kepyur: fpvDROID's (its native/tests/burst_lock_tests.cpp, 10fafe2), taken as it is but for the noise filter's thresholds
-// (kepyur's), and the case of missing samples, which is kepyur's.
+// kepyur: fpvDROID's (its native/tests/burst_lock_tests.cpp, 10fafe2, with the burst's edges of its noise_filter_tests.cpp),
+// taken as it is but for the case of missing samples, which is kepyur's.
 // kp_burst_lock_tests: the colour reference by itself (burst_lock.h), on bursts made here (ctest: "burst_lock.*"):
 // how calm a moderately noisy signal's colour is drawn, how far its noise is filtered, and what passes for a noisy
 // one; that the reference comes through noise and fades, is found on a noisy signal, follows a subcarrier that jumps,
@@ -15,10 +15,15 @@
 #include <cstdint>
 #include <cstdio>
 #include <initializer_list>
+#include <memory>
+#include <optional>
 
 #include "burst_lock.h"
 #include "cases.h"
 #include "decoder_tests.h"
+#include "filter_colour.h"
+#include "line_separator.h"
+#include "rings.h"
 
 // A moderately noisy signal's colour is drawn calm, the more the noisier its sync
 // (BurstLock::calm): as it comes while the sync's snr is not known and at 50 and over, three tenths of each line's
@@ -40,7 +45,7 @@ static void a_moderately_noisy_signal_has_calm_colour() {
 
 // How noisy a line's colour is, and how far the noise filter goes (BurstLock::noise, PictureOpts::noise_filter), go by
 // the colour path's noise over the bursts, not by the sync: not at all until 32 bursts are in and with the noise under
-// 0.055 of the bursts' size, half way at 0.061, whole from 0.067. And the noise itself goes with it, mean square in MHz
+// 0.043 of the bursts' size, half way at 0.049, whole from 0.055. And the noise itself goes with it, mean square in MHz
 // (bursts of 0.25 MHz, 0.08 of that: 0.02 squared).
 static void the_noise_filter_goes_by_the_colours_own_noise() {
   const auto at = [](float noise, int lines = 64) {  // (the colour path's noise, rms, of the bursts' size)
@@ -48,8 +53,8 @@ static void the_noise_filter_goes_by_the_colours_own_noise() {
     for (int64_t li = 0; li < lines; li++) b.line(Burst{std::polar(0.25f, 0.f), noise * noise * 0.0625f}, li, 2.f);
     return b.noise();
   };
-  CHECK(at(0.03f).filter == 0 && at(0.054f).filter == 0 && at(0.08f, 20).filter == 0);
-  CHECK(std::fabs(at(0.061f).filter - 0.5f) < 0.01f);
+  CHECK(at(0.03f).filter == 0 && at(0.042f).filter == 0 && at(0.08f, 20).filter == 0);
+  CHECK(std::fabs(at(0.049f).filter - 0.5f) < 0.01f);
   CHECK(at(0.08f).filter == 1 && std::fabs(at(0.08f).power - 0.0004f) < 1e-6f);
 }
 
@@ -524,6 +529,40 @@ static void a_pal_reference_is_not_held_half_a_turn_off() {
                  "reference at most %.2f rad off\n", (long long)r.grey_until, r.furthest);
 }
 
+// How far the filter goes is by the noise over the bursts (Burst::noise), and a clean burst has none, wherever in the
+// line a camera begins and ends it: under 0.03 of its size, where the filter begins at 0.043, and its size is what was
+// sent to 3 %. (Three cameras' bursts, a late PAL one, which is kepyur's, and one that ends as soon as a test
+// transmitter's.)
+static void a_bursts_edges_are_no_noise() {
+  constexpr float kSize = 0.3f;
+  struct Camera {
+    const Tv &tv;
+    double from, to;  // its burst, us after the hsync's edge
+  };
+  for (const Camera &c : {Camera{kNtscTv, 5.18, 7.51}, Camera{kNtscTv, 5.33, 7.74}, Camera{kPalTv, 5.47, 7.58}, Camera{kPalTv, 5.88, 7.67},
+                          Camera{kNtscTv, 5.11, 7.25}}) {
+    const double w = 2 * M_PI * c.tv.sub_hz / kFs;
+    std::vector<float> d(4096, kBlank);
+    constexpr double kStart = 1000.3;  // the line's, in samples
+    for (size_t i = 0; i < d.size(); i++)
+      if (const double us = (static_cast<double>(i) - kStart) / kUs; us >= c.from && us < c.to)
+        d[i] += static_cast<float>(kSize * std::cos(w * static_cast<double>(i)));
+    SampleRings rings;
+    rings.put_raw(d.data(), d.size());
+    rings.n = d.size();
+    const FilterColour none(kFs);
+    const std::unique_ptr<LineSeparator> sep = LineSeparator::make(none, false);
+    sep->set_std(c.tv.std);
+    const std::optional<Burst> b = sep->take(rings, kStart, {0, 0, 0, 1}, +1, {kTip, kBlank});
+    const float size = b ? 2 * std::abs(b->mean) : 0, noise = b ? std::sqrt(b->noise) / std::abs(b->mean) : 1;
+    const bool ok = noise < 0.03f && std::fabs(size / kSize - 1) < 0.03f;
+    CHECK(ok);
+    if (shown(ok))
+      std::fprintf(stderr, "  %s, a clean burst from %.2f to %.2f us: its size %.3f of what was sent, its noise %.3f of it\n",
+                   c.tv.std.name, c.from, c.to, size / kSize, noise);
+  }
+}
+
 // Every case, in the order they are run in (cases.h; ctest has an entry for each: native/CMakeLists.txt).
 static const TestCase kCases[] = {
     KP_CASE(a_moderately_noisy_signal_has_calm_colour),
@@ -540,6 +579,7 @@ static const TestCase kCases[] = {
     KP_CASE(a_swaying_signal_keeps_its_colours),
     KP_CASE(a_camera_without_colour_stays_grey),
     KP_CASE(a_pal_reference_is_not_held_half_a_turn_off),
+    KP_CASE(a_bursts_edges_are_no_noise),
 };
 
 int main(int argc, char **argv) {
