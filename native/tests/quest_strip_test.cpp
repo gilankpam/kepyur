@@ -474,7 +474,7 @@ static void corner_ends_early() {
         if (how == 0) o = r.step({});
         else if (how == 1) { r.in.video = false; o = r.step(r.at(200, 200, kShut, out)); }
         else { r.hands.drop(); o = r.step(r.at(200, 200, kShut, out)); }
-        assert(!r.hands.holding() && o.moved && !sizing(o.zone) && near(r.hang.place().size, was));
+        assert(!r.hands.holding() && o.moved && o.zone < kSizing && near(r.hang.place().size, was));
         assert(!r.step(r.at(200, 200, kShut, turned(kRaised, 12, 8))).moved && near(r.hang.place().size, was));
     }
     puts("ok corner_ends_early");

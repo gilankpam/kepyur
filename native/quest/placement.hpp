@@ -79,6 +79,7 @@ class Drag {
   public:
     static constexpr float kPush = 3;   // ln of the distance for each metre of the hand: 23 cm doubles it
     static constexpr float kLineYaw = 0.1745f, kLinePitch = -0.314f;   // 10 degrees outward, 18 down (122 strokes of one user, 2026-12-25)
+    static constexpr float kLooksUp = 0.35f;   // 20 degrees: looking up by more, as when lying back, the line goes up too. A guess, not tried
 
     void start(V3 hand, const Placement& p, bool right, double now) {
         was_ = {hand.x - p.eye.x, hand.y - p.eye.y, hand.z - p.eye.z};
@@ -95,16 +96,22 @@ class Drag {
         const auto dot = [](V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
         const auto ease = [](float v, float from, float to) { const float k = std::clamp((v - from) / (to - from), 0.f, 1.f); return k * k * (3 - 2 * k); };
         const V3 v{hand.x - eye.p.x, hand.y - eye.p.y, hand.z - eye.p.z}, step{v.x - was_.x, v.y - was_.y, v.z - was_.z};
-        const float yaw = head_yaw(eye.q) + (right_ ? -kLineYaw : kLineYaw);
-        const V3 out = Placement{{}, yaw, kLinePitch}.pos(), up = Placement{{}, yaw, kLinePitch + 1.5708f}.pos(), left{-std::cos(yaw), 0, std::sin(yaw)};
+        const Sphere look = sphere(pointer::rotate(eye.q, {0, 0, -1}));
+        const float yaw = look.yaw + (right_ ? -kLineYaw : kLineYaw), pitch = kLinePitch + std::max(look.pitch - kLooksUp, 0.f);
+        const V3 out = Placement{{}, yaw, pitch}.pos(), up = Placement{{}, yaw, pitch + 1.5708f}.pos();
         const float keep = std::exp(-float(now - t_) / 0.1f);   // the way of the last 0.1 s
         way_ = {way_.x * keep + step.x, way_.y * keep + step.y, way_.z * keep + step.z};
         const float share = std::fabs(dot(way_, out)) / std::max(std::hypot(way_.x, way_.y, way_.z), 1e-6f);
-        const float turn = (1 - ease(share, 0.8f, 0.95f)) / std::max(sphere(v).r, 0.3f);
+        const float turn = 1 - ease(share, 0.8f, 0.95f);
+        // Its way round the wearer is taken by itself: who turns about has the picture stay with the hand, wherever it is held.
+        const float level = std::max(std::hypot(v.x, v.z), 1e-3f);
+        const V3 side{v.z / level, 0, -v.x / level};
+        const float round = dot(step, side);
+        const V3 rest{step.x - round * side.x, step.y, step.z - round * side.z};
         place_.eye = eye.p;
         place_.dist = std::clamp(place_.dist * std::exp(kPush * ease(share, 0.6f, 0.9f) * dot(step, out)), near_, far_);
-        place_.yaw += turn * dot(step, left);
-        place_.pitch += turn * dot(step, up);
+        place_.yaw += turn * round / std::max(level, 0.3f);
+        place_.pitch += turn * dot(rest, up) / std::max(sphere(v).r, 0.3f);
         was_ = v;
         t_ = now;
         Placement p = place_;   // (place_ keeps what the hand went past the limit: the picture stays under the hand)

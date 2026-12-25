@@ -20,7 +20,6 @@ enum Zone { kNowhere = 0, kHandle = 1, kOpacity = 2, kFollow = 3, kDragging = 4,
 inline bool on_slider(Zone z) { return z >= kSlider && z < kSlider + 3; }
 inline bool sliding(Zone z) { return z >= kSliding && z < kSliding + 3; }
 inline bool on_corner(Zone z) { return z >= kCorner && z < kCorner + 4; }
-inline bool sizing(Zone z) { return z >= kSizing && z < kSizing + 4; }
 inline bool hud_held(Zone z) { return z >= kHudLeft && z <= kHudBottom; }
 
 struct HandIn {

@@ -124,6 +124,7 @@ struct XrScreen::Impl {
     void make_passthrough();
     void handle_events();
     bool head_in_room(XrTime t, Pose& head);
+    void room_moved();
     void place_frame(XrTime t);
     pt::GestureHand locate(XrHandTrackerEXT hand, XrSpace base, XrTime t, Joints& joints, XrHandTrackingAimStateFB* aim = nullptr);
     StripIn strip_as_set() { std::lock_guard<std::mutex> l(strip_m); return strip_in; }
@@ -433,6 +434,7 @@ void XrScreen::Impl::handle_events() {
         } else if (e.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) {
             const auto& c = reinterpret_cast<XrEventDataReferenceSpaceChangePending&>(e);
             if (c.referenceSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL) {
+                if (recentre_at) room_moved();   // no frame came since (minimized): this one is measured from there
                 recentre_at = std::max<XrTime>(c.changeTime, 1);
                 recentre_to.reset();
                 if (c.poseValid) recentre_to = Pose{q4(c.poseInPreviousSpace.orientation), v3(c.poseInPreviousSpace.position)};
@@ -536,14 +538,17 @@ bool XrScreen::Impl::head_in_room(XrTime t, Pose& head) {
     return true;
 }
 
+// The room's origin moves as the headset said it would.
+void XrScreen::Impl::room_moved() {
+    recentre_at = 0;
+    hang.room_moved(recentre_to ? &*recentre_to : nullptr);
+    strip_hands.drop();
+    LOG("xr: the headset recentred the room%s", recentre_to ? ", the picture stays" : "");
+}
+
 // Where the screen hangs this frame.
 void XrScreen::Impl::place_frame(XrTime t) {
-    if (recentre_at && t >= recentre_at) {
-        recentre_at = 0;
-        hang.room_moved(recentre_to ? &*recentre_to : nullptr);
-        strip_hands.drop();
-        LOG("xr: the headset recentred the room%s", recentre_to ? ", the picture stays" : "");
-    }
+    if (recentre_at && t >= recentre_at) room_moved();
     Pose head;
     const bool seen = head_in_room(t, head);
     if (seen) hang.see(head);

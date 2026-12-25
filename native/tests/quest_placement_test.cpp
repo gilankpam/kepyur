@@ -125,6 +125,33 @@ static void left_arm_goes_the_other_way_out() {
     puts("ok left_arm_goes_the_other_way_out");
 }
 
+static void carried_round_it_stays_with_the_hand() {   // the wearer turns about, the hand held low
+    for (float low : {.44f, .7f}) for (float aside : {-.17f, 0.f, .35f}) {   // 25 and 40 degrees under the eyes; to the right, ahead, to the left
+        Drag d;
+        d.start(screen(aside, -low, .5f).pos(), screen(0, 0, 4), true, 0);
+        Placement p;
+        for (int i = 1; i <= 180; ++i) {
+            const float to = i / 57.29578f;
+            p = d.move(screen(to + aside, -low, .5f).pos(), {turned_left(to), {}}, false, i / 72.);
+        }
+        assert(std::fabs(p.yaw - 3.1415927f) < .02f && std::fabs(p.pitch) < .02f && std::fabs(p.dist / 4 - 1) < .03f);
+    }
+    puts("ok carried_round_it_stays_with_the_hand");
+}
+
+static void lying_back_it_is_still_pushed_away() {   // in the room, the picture overhead: the arm goes up with the look
+    for (float look : {.7f, 1.047f, 1.2f}) {
+        const Q head = screen(0, look, 1).facing();
+        const V3 from = pointer::rotate(head, arm(.1f)), to = pointer::rotate(head, arm(.3f));
+        Drag d;
+        d.start(from, screen(0, look, 4), true, 0);
+        Placement p;
+        for (int i = 1; i <= 20; ++i) p = d.move(add(from, add(to, from, -1), i / 20.f), {head, {}}, false, i / 72.);
+        assert(p.dist / 4 > 1.6f && std::fabs(p.yaw) < .06f && std::fabs(p.pitch - look) < .06f);
+    }
+    puts("ok lying_back_it_is_still_pushed_away");
+}
+
 static void drag_stops_at_the_limits() {
     Hand h(arm(.45f), screen(0, 0, 5));
     h.to(arm(1.2f));
@@ -317,6 +344,8 @@ int main() {
     across_it_only_turns();
     both_in_one_go();
     left_arm_goes_the_other_way_out();
+    carried_round_it_stays_with_the_hand();
+    lying_back_it_is_still_pushed_away();
     drag_stops_at_the_limits();
     pulled_from_nearer_than_the_limit();
     drag_limits_go_with_the_size();
