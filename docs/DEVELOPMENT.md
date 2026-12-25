@@ -686,8 +686,8 @@ the boost 207 -> 174). Test: ctest `half` (below). Not run live.
   into 16-bit floats and reach `HalfDemod` as they are (`FrontEnd::demod_halves`). The weights are worked out as
   before, in 32-bit. Only where nothing else wants the samples as 32-bit floats (`Radio::watch_analog`): Combine (not
   Best), the chip tuned 5 MHz or more beside the carrier (the blind spot repair is off there and the gain's pick
-  held), no recording, and not the 12 ms in every 500 that the SNR is read from; a bank that is not a multiple of 8
-  samples goes the 32-bit way. The two kinds take turns freely.
+  held) and no recording (the live SNR takes the few samples it needs of either: `live_snr.h`); a bank that is not a
+  multiple of 8 samples goes the 32-bit way. The two kinds take turns freely.
 
 Quest 3S, `kp_replay` on cpu2 at 1.65 GHz, both antennas, ms a second of signal, b955e37 -> the follower's chain ->
 the combiner too:

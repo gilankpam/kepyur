@@ -5,6 +5,7 @@
 #include "combine.h"
 #include "decoder_tests.h"
 #include "half.h"
+#include "live_snr.h"
 
 #if !defined(__aarch64__)
 #error "arm64 only: scripts/test-half.sh builds it"
@@ -34,8 +35,8 @@ static std::vector<int16_t> adc(const Signal &s, double fs, double cnr_db, doubl
 
 static Signal still_grey(double seconds) { return video(seconds, on_the_grid, nullptr); }
 
-// Two antennas combined: from integers into 16-bit floats, with every fourth bank the 32-bit way (the radio's turns, for
-// the SNR's reading), against 32-bit throughout.
+// Two antennas combined: from integers into 16-bit floats, with every fourth bank the 32-bit way (the radio may
+// take turns), against 32-bit throughout. The live SNR reads the same in both.
 static void the_combiner() {
   constexpr size_t kBank = 8192;
   const Signal grey = still_grey(0.02);
@@ -47,6 +48,8 @@ static void the_combiner() {
   std::vector<uint16_t> r(kBank + 8), q(kBank + 8);
   double worst = 0, size = 0;
   size_t halves = 0;
+  LiveSnr s16, s32;
+  std::optional<float> db16, db32;
   for (size_t bank = 0; (bank + 1) * kBank <= a.size() / 2; bank++) {
     for (size_t i = 0; i < kBank; i++) {
       const size_t j = 2 * (bank * kBank + i);
@@ -58,6 +61,8 @@ static void the_combiner() {
       c16.process(ya.data(), xb.data(), kBank);
       c32.process(xa.data(), xb.data(), kBank);
       for (size_t i = 0; i < kBank; i++) worst = std::max<double>(worst, std::abs(ya[i] - xa[i]));
+      if (const auto v = s16.block(kBank, 40e6, 0, [&](size_t i) { return ya[i]; })) db16 = v;
+      if (const auto v = s32.block(kBank, 40e6, 0, [&](size_t i) { return xa[i]; })) db32 = v;
       continue;
     }
     CHECK(c16.halves(kBank));
@@ -68,8 +73,11 @@ static void the_combiner() {
       worst = std::max<double>(worst, std::abs(cf(half::to32(r[i]), half::to32(q[i])) - xa[i]));
       size = std::max<double>(size, std::abs(xa[i]));
     }
+    if (const auto v = s16.block(kBank, 40e6, 0, [&](size_t i) { return cf(half::to32(r[i]), half::to32(q[i])); })) db16 = v;
+    if (const auto v = s32.block(kBank, 40e6, 0, [&](size_t i) { return xa[i]; })) db32 = v;
     halves++;
   }
+  CHECK(db16 && db32 && *db32 > 5 && std::fabs(*db16 - *db32) < 0.05);
   const bool ok = halves > 50 && size > 300 && worst < 2;
   CHECK(ok);
   if (shown(ok)) std::fprintf(stderr, "  combiner: %.2f ADC steps apart at most, of %.0f (%zu banks)\n", worst, size, halves);

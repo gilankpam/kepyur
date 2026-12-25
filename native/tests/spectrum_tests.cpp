@@ -6,6 +6,7 @@
 #include <random>
 #include <vector>
 
+#include "live_snr.h"
 #include "spectrum.h"
 
 using namespace kp;
@@ -146,7 +147,52 @@ static void forget_and_bridge() {
   CHECK(none);
 }
 
+// The live SNR against the reading of every FFT that fits its 12 ms, at the three rates, on an FM carrier that swings as
+// a picture's does: the same to a dB, for an FFT every 205 us, never two readings' worth at once, twice a second.
+static void the_live_snr_reads_the_same_for_less() {
+  for (const double fs : {10e6, 20e6, 40e6}) {
+    for (const double noise_db : {-20.0, 0.0}) {
+      constexpr size_t kBank = 8192;
+      const size_t n = static_cast<size_t>(0.012 * fs / kBank + 1) * kBank;
+      std::mt19937 rng(5);
+      std::normal_distribution<float> noise(0, static_cast<float>(std::pow(10, noise_db / 20) * std::sqrt(0.5)));
+      std::vector<cf> x(n);
+      double ph = 0;
+      for (size_t i = 0; i < n; i++) {
+        ph = std::remainder(ph + 2 * M_PI * (1.5e6 * std::sin(2 * M_PI * 15700 * static_cast<double>(i) / fs)) / fs, 2 * M_PI);
+        x[i] = cf(static_cast<float>(std::cos(ph)) + noise(rng), static_cast<float>(std::sin(ph)) + noise(rng));
+      }
+      Psd all(1024);
+      all.add(x.data(), n);
+      const float want = carrier_snr(all.db(), fs, std::min(8e6, 0.4 * fs));
+      LiveSnr live;
+      size_t asked = 0, most = 0;
+      std::optional<float> got;
+      for (size_t at = 0; at < n; at += kBank) {
+        CHECK(!got);
+        const size_t before = asked;
+        got = live.block(kBank, fs, 1000, [&](size_t i) { return asked++, x[at + i]; });
+        most = std::max(most, asked - before);
+      }
+      CHECK(got && std::fabs(*got - want) < 1);
+      if (got) std::printf("  %.0f MS/s: live SNR %.1f dB, of every FFT %.1f\n", fs / 1e6, *got, want);
+      CHECK(asked / LiveSnr::kN <= 62 && most <= 1024 * static_cast<size_t>(40e6 / fs));
+      const auto again = [&](int64_t t) {
+        const size_t before = asked;
+        live.block(kBank, fs, t, [&](size_t i) { return asked++, x[i]; });
+        return asked > before;
+      };
+      CHECK(!again(1499) && again(1500));
+      live.block(n, fs, 1500, [&](size_t i) { return x[i]; });  // (that one ended)
+      CHECK(!again(1501));
+      live.restart();
+      CHECK(again(1501));
+    }
+  }
+}
+
 int main() {
+  the_live_snr_reads_the_same_for_less();
   the_floor_is_flat_and_empty();
   signals_are_found_where_and_as_wide_as_they_are();
   a_signal_wider_than_a_step_is_found_whole();

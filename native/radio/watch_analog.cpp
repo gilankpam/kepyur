@@ -21,8 +21,6 @@ constexpr double kEdge10 = 4.4e6;    // ... at 10 MS/s (the chip's 10 MHz channe
 constexpr double kNearCarrier = 3e6;  // a narrow step: a hump this close to a standard channel makes it a candidate
 constexpr double kCapture = 0.09;    // s of IQ per scan step (60 ms acquisition + ~300 lines)
 constexpr double kPsdSpan = 0.012;   // s of it for the spectrum
-constexpr int64_t kSnrEveryMs = 500;  // live SNR while watching (~2 % of a core at 20 MS/s)
-constexpr double kSnrSpan = 8e6;      // +- span the BW20 RX filter passes flat (-0.3 dB at 9.25 MHz, -3 at 10.25)
 
 #if defined(__aarch64__)
 // fpvDROID's (its native/radio/bank_paths.h, e1a1f16): n of a bank's words (a multiple of 8) as both antennas' samples,
@@ -59,8 +57,7 @@ void Radio::reset_analog() {
 // stream (found by fpvDROID, 2026-12-08: 2 dB on a weak signal; wifi-sdr #39). Until 2026-12-09 every 20 MS/s
 // watch had the 40 MHz filter, whatever these comments said.
 int Radio::begin_watch_analog() {
-  _snr_psd.reset();
-  _snr_t_ms = 0;
+  _live_snr.restart();
   std::lock_guard<std::mutex> l(_m);
   // Another carrier than the last one watched: the top rung again, nothing known of its level. The same one: the
   // rung it had; the reading starts over with the new stream.
@@ -179,21 +176,19 @@ void Radio::watch_gain_analog(const Bank &b) {
   _gain_now = s.gain_db;
 }
 
-void Radio::measure_snr(const std::vector<cf> &iq, double fs) {
-  if (!_snr_psd) {
-    if (now_ms() - _snr_t_ms < kSnrEveryMs) return;
-    _snr_psd = std::make_unique<Psd>(1024);
-    _snr_have = 0;
-    _snr_need = static_cast<size_t>(kPsdSpan * fs);
+void Radio::measure_snr(const Bank &b, bool half) {
+  const size_t n = b.data.size() / 8;
+  std::optional<float> snr;
+#if defined(__aarch64__)
+  if (half) {
+    const uint16_t *r = _half.data(), *q = r + n;
+    snr = _live_snr.block(n, b.fs, now_ms(), [r, q](size_t i) { return cf(half::to32(r[i]), half::to32(q[i])); });
   }
-  _snr_psd->add(iq.data(), iq.size());
-  _snr_have += iq.size();
-  if (_snr_have < _snr_need) return;
-  const float snr = carrier_snr(_snr_psd->db(), fs, std::min(kSnrSpan, 0.4 * fs));
-  _snr_psd.reset();
-  _snr_t_ms = now_ms();
+#endif
+  if (!half) snr = _live_snr.block(n, b.fs, now_ms(), [&](size_t i) { return _iq[i]; });
+  if (!snr) return;
   std::lock_guard<std::mutex> l(_m);
-  _snr_db = snr;
+  _snr_db = *snr;
 }
 
 // (Weak signal boost: with it, Hold torn lines and the noise filter)
@@ -259,11 +254,11 @@ void Radio::watch_analog(Bank &b) {
   // From the bank's words to the demod thread in 16-bit floats (fpvDROID's: half the bytes, eight samples to a
   // register), where nothing else wants the samples as 32-bit ones: the antennas combined at 40 MS/s with the chip
   // tuned so far beside the carrier that the blind spot repair is off and the gain's pick held (watch_gain_analog),
-  // no recording, the SNR's reading not due (measure_snr).
+  // no recording.
   bool half = false;
 #if defined(__aarch64__)
   half = _combiner && _fe->takes_halves() && b.fs >= 40e6 && std::fabs(b.shift_hz) >= DcRestore::kNearHz && !rec_ns &&
-         !_snr_psd && now_ms() - _snr_t_ms < kSnrEveryMs && _combiner->halves(b.data.size() / 8);
+         _combiner->halves(b.data.size() / 8);
   static_assert(DcRestore::kNearHz >= 4.5e6);  // (held from there: watch_gain_analog)
   if (half) {
     const size_t ns = b.data.size() / 8;
@@ -306,7 +301,7 @@ void Radio::watch_analog(Bank &b) {
     _combiner->process(_iq.data(), _iq_b.data(), _iq.size());
     if (_ant_active >= 0) _ant_active = _combiner->selected();
   }
-  if (!half) measure_snr(_iq, b.fs);
+  measure_snr(b, half);
   {
     std::lock_guard<std::mutex> l(_mqm);
     if (_mq.size() >= 128) {  // ~26 ms behind: drop the oldest (the decoder is told)

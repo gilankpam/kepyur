@@ -22,6 +22,7 @@
 
 #include "combine.h"
 #include "blind_spot_repair.h"
+#include "live_snr.h"
 #include "analog_gain.h"
 #include "picture_grade.h"
 #include "stabilize.h"
@@ -303,7 +304,7 @@ private:
   bool watch_fault(double hz);
   void auto_step(double hz);     // DSP thread: Auto stepped down: log it and watch on at its rate
   void place_narrow(double hz);  // DSP thread: a 10 MS/s watch's chip moved where the video lies, at most twice
-  void measure_snr(const std::vector<cf> &iq, double fs);
+  void measure_snr(const Bank &b, bool half);  // DSP thread: from the bank as combined, in _half or in _iq
   void watch_gain_analog(const Bank &b);  // DSP thread: Auto gain, from the bank just unpacked
   void scan_analog(Bank &b);
   void scan_analog_done();
@@ -369,10 +370,7 @@ private:
   double _dload = 0, _dcpu = 0;        // under _m
   // DSP-thread state
   std::shared_ptr<FrontEnd> _fe;
-  // live SNR of the watched carrier: a spectrum of kPsdSpan of IQ every kSnrEveryMs
-  std::unique_ptr<Psd> _snr_psd;
-  size_t _snr_have = 0, _snr_need = 0;
-  int64_t _snr_t_ms = 0;
+  LiveSnr _live_snr;   // of the watched carrier
   float _snr_db = -1;  // < 0: none yet (under _m)
   double _fe_fs = 0, _fe_shift = 0;
   bool _fe_ridge = false;               // ... and was made with the ridge demodulator

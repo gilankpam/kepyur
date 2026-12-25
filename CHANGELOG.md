@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Reading the signal strength holds the video up less** (phone, Quest and web): twice a second it kept the radio's
+  thread busy for some 30 ms on a Quest 3S at 40 MS/s, while blocks of the video piled up behind it and some were thrown
+  away. It is now a little work in each block, about a twentieth in all, and reads the same to about half a dB. A PAL
+  recording played as a 40 MS/s watch on a Quest 3S: up to 23 blocks lost in five of six runs before, none in six now.
+  Live on the Quest, PAL at 40 MS/s with both antennas: none lost in the decoder in seven minutes. Not tried live on a
+  phone or in the web app.
 - **PAL keeps its colour on a weak signal** (phone, Quest and web): it went grey as soon as the sync got noisy. On the two
   weakest of five recorded PAL flights a half and two fifths of the picture were grey; now 5 and 7 %. A noisy NTSC picture
   has less colour noise and fewer bands of wrong colour, and is a little paler at times. Ported from fpvDROID. On a Quest
