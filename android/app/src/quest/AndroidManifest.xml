@@ -13,6 +13,8 @@
     <uses-feature android:name="oculus.software.handtracking" android:required="false" />
     <uses-feature android:name="com.oculus.feature.PASSTHROUGH" android:required="false" />
     <uses-permission android:name="com.oculus.permission.HAND_TRACKING" />
+    <!-- Without it Horizon does not tell the app that the boundary can be hidden (XR_META_boundary_visibility). -->
+    <uses-permission android:name="com.oculus.permission.BOUNDARY_VISIBILITY" />
     <uses-permission android:name="org.khronos.openxr.permission.OPENXR" />
     <uses-permission android:name="org.khronos.openxr.permission.OPENXR_SYSTEM" />
     <queries>
