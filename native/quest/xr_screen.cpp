@@ -484,7 +484,7 @@ void XrScreen::Impl::strip_frame(XrTime t, const Pose* head) {
         if (!menu_open) in[i].hand = locate(i ? right_hand : left_hand, local, t, joints[i], &aim);
         in[i].ray = in[i].hand.valid && (aim.status & XR_HAND_TRACKING_AIM_VALID_BIT_FB);
         in[i].from = v3(aim.aimPose.position);
-        in[i].dir = pt::rotate(q4(aim.aimPose.orientation), {0, 0, -1});
+        in[i].dir = tilted_down(pt::rotate(q4(aim.aimPose.orientation), {0, 0, -1}), kLineDown);
     }
     const bool held = strip_hands.holding(), followed = hang.spots().follow;
     const bool had_hud = hud_held(strip.zone), had_slider = sliding(strip.zone);

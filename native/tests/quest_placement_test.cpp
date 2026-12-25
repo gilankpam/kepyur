@@ -43,6 +43,19 @@ static void ray_meets_the_sheet() {
     puts("ok ray_meets_the_sheet");
 }
 
+static void line_is_tilted_down() {
+    const float deg = 1 / 57.29578f;
+    for (float yaw : {-2.f, 0.f, .5f}) for (float pitch : {-.6f, 0.f, .8f}) {
+        const V3 to = screen(yaw, pitch, 1).pos();
+        const Sphere s = sphere(tilted_down(to, 10 * deg));
+        assert(near(s.yaw, yaw) && near(s.pitch, pitch - 10 * deg) && near(s.r, 1));
+        assert(same(tilted_down(to, 0), to));
+    }
+    const Sphere down = sphere(tilted_down(screen(.5f, -1.5f, 1).pos(), 10 * deg));   // at the floor it does not turn over
+    assert(near(down.yaw, .5f) && down.pitch < -1.5f);
+    puts("ok line_is_tilted_down");
+}
+
 static void drag_goes_with_the_hand() {
     Drag d;
     d.start({0, -.2f, -.4f}, screen(0, 0, 5));
@@ -216,6 +229,7 @@ static void the_headsets_recentre_brings_it_in_front() {
 int main() {
     faces_the_eye_and_stays_level();
     ray_meets_the_sheet();
+    line_is_tilted_down();
     drag_goes_with_the_hand();
     drag_stops_at_the_limits();
     pulled_from_nearer_than_the_limit();

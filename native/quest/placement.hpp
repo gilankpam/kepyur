@@ -48,6 +48,16 @@ inline Placement placed_from(V3 pos, Pose head, float size = 1) {
     return {head.p, s.yaw, s.pitch, s.r, head_yaw(head.q), size};
 }
 
+// The runtime's line points some 50 degrees over where the hand is seen, so what is low was hard to reach: turned down
+// by this it felt right (one user, Quest 3S, 2026-12-25; the hand is 2 to 4 cm higher for the same spot).
+constexpr float kLineDown = 0.1745f;   // 10 degrees
+
+// A direction turned this far toward the floor, the same way round.
+inline V3 tilted_down(V3 dir, float by) {
+    const Sphere s = sphere(dir);
+    return Placement{{}, s.yaw, std::max(s.pitch - by, -1.55f), s.r}.pos();
+}
+
 // Where a ray meets the overlay sheet, in its units (1440 x 1080). on: it meets its plane, from its front.
 struct Aim { bool on = false; float x = 0, y = 0; };
 

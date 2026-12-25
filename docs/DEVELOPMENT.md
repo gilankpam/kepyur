@@ -109,7 +109,9 @@ A pinch on a corner of the picture resizes it (`Resize` in `placement.hpp`): the
 it, the middle stays. The size is a factor on the picture and the overlay's sheet, so the HUD, the strip and the sliders
 have it too. By size or by distance the 4:3 picture looks 15-60° wide; the size is 0.3 to 2, the distance at most 10 m. A corner
 counts 30 units about it, up to 60 when the picture looks small (`corner_reach`); the strip's buttons do not grow like that.
-Not yet tried on a headset.
+Tried on a Quest 3S, 2026-12-25.
+
+The line a hand points with is the runtime's (`XR_FB_hand_tracking_aim`), turned 10° down (`kLineDown`).
 
 While the room shows, Horizon is asked to hide its boundary (`XR_META_boundary_visibility`), or it minimizes the app where the
 user walks out of it. It names the extension only to an app with the permission `com.oculus.permission.BOUNDARY_VISIBILITY`,
