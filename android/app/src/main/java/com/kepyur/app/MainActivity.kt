@@ -610,14 +610,16 @@ open class MainActivity : Activity() {
         panel = newPanel(this)
         root.addView(panel, FrameLayout.LayoutParams(0, -1, Gravity.END))
 
-        // a drag that starts on the HUD moves it; else a tap: hide the list; swipe in from the right edge: show the list
+        // a swipe in from the right edge: show the list, also over the HUD; a drag that starts on the rest of the HUD moves
+        // it; else a tap: hide the list
         val slop = ViewConfiguration.get(this).scaledTouchSlop
         var downX = 0f; var downY = 0f
-        root.setOnTouchListener { v, e ->
+        fun atEdge(x: Float) = x > root.width - dp(48f)
+        root.setOnTouchListener { _, e ->
             val (touch, x, y) = finger.on(e)
             val ux = fit.visible.l + x / fit.px; val uy = fit.visible.t + y / fit.px
             when (touch) {
-                Touch.DOWN -> { downX = x; downY = y; drag.down(ux, uy, hudBox(), posOf(prefs.readoutPos)) }
+                Touch.DOWN -> { downX = x; downY = y; drag.down(ux, uy, hudBox().takeUnless { atEdge(x) }, posOf(prefs.readoutPos)) }
                 Touch.MOVE -> {
                     val was = drag.to
                     if (drag.move(ux, uy, slop / fit.px, prefs.wide)) {
@@ -631,7 +633,7 @@ open class MainActivity : Activity() {
                     val to = drag.up()
                     val dx = x - downX; val dy = y - downY
                     if (to != null) { prefs.readoutPos = to.pref; placeControls(); drawHud() }
-                    else if (downX > v.width - dp(48f) && dx < -dp(60f) && abs(dy) < abs(dx)) openScan()
+                    else if (atEdge(downX) && dx < -dp(60f) && abs(dy) < abs(dx)) openScan()
                     else if (abs(dx) < dp(10f) && abs(dy) < dp(10f)) {
                         if (!panelShown) controls.toggle() else if (!panelHeld) leaveScan()
                     }

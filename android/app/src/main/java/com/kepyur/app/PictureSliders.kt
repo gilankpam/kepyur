@@ -73,7 +73,7 @@ fun phoneRowY(pos: Pos, i: Int): Float = when (pos) { Pos.TOP -> 482f; Pos.BOTTO
 
 sealed interface Hit {
     data class Slider(val i: Int) : Hit
-    data class Ratio(val wide: Boolean) : Hit
+    data class Ratio(val wide: Boolean?) : Hit   // null: its name, which changes nothing
     object Away : Hit
 }
 
@@ -81,7 +81,7 @@ sealed interface Hit {
 fun hitAt(x: Float, y: Float, pos: Pos): Hit {
     val i = (0..LOOK.size).firstOrNull { abs(y - phoneRowY(pos, it)) < 27 }
     if (i == null || x < SLIDER_L || x > SLIDER_R) return Hit.Away
-    return if (i < LOOK.size) Hit.Slider(i) else Hit.Ratio(x > 782)
+    return if (i < LOOK.size) Hit.Slider(i) else Hit.Ratio(if (x < 630) null else x > 782)
 }
 
 /** The phone's sliders over the live video: a drag sideways anywhere on a row moves its value from where it was, and it
@@ -132,7 +132,7 @@ class PictureSliders(ctx: Context, private val onLook: (i: Int, v: Int) -> Unit,
             Touch.UP -> {
                 val to = hit
                 if (held == null && hitAt(x, y, pos) == to) when (to) {
-                    is Hit.Ratio -> { wide = to.wide; onWide(wide) }
+                    is Hit.Ratio -> to.wide?.let { wide = it; onWide(it) }
                     Hit.Away -> onAway()
                     is Hit.Slider -> {}
                 }

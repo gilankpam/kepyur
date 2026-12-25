@@ -31,6 +31,7 @@ class PictureSlidersTest {
         val y = { i: Int -> phoneRowY(Pos.LEFT, i) }
         assertEquals(Hit.Slider(0), hitAt(510f, y(0), Pos.LEFT)); assertEquals(Hit.Slider(2), hitAt(930f, y(2) + 20, Pos.LEFT))
         assertEquals(Hit.Ratio(false), hitAt(700f, y(3), Pos.LEFT)); assertEquals(Hit.Ratio(true), hitAt(860f, y(3), Pos.LEFT))
+        assertEquals(Hit.Ratio(null), hitAt(530f, y(3), Pos.LEFT))   // its name: the picture stays as it is
         assertEquals(Hit.Away, hitAt(400f, y(0), Pos.LEFT)); assertEquals(Hit.Away, hitAt(720f, 400f, Pos.LEFT))
     }
 }

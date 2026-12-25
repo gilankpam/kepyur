@@ -74,7 +74,7 @@ class QuestMenuActivity : Activity() {
     override fun onDestroy() {
         if (shown === this) {
             shown = null
-            wanted = null
+            if (SystemClock.uptimeMillis() >= startingUntil) wanted = null   // else it is the next window's, on its way
             QuestActivity.live?.let { leave(it); it.menuClosed() }
         }
         super.onDestroy()
