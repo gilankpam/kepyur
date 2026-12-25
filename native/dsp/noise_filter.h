@@ -1,4 +1,5 @@
-// kepyur: fpvDROID's (its native/dsp/noise_filter.h, ac388bc), taken as it is, with its .cpp where it has one.
+// kepyur: fpvDROID's (its native/dsp/noise_filter.h, ac388bc), taken as it is but for kDetailNoisePal, which is kepyur's,
+// with its .cpp where it has one.
 // fpvDROID decoder: a signal's noise out of the level parts of the picture (PictureOpts::noise_filter, the app's "Noise
 // filter"; with the comb filter: LineSeparator::draw has it done to each row before the row is painted).
 //
@@ -56,7 +57,7 @@ private:
   // The noise in the detail (the brightness less what is below the colour band) is this much of the colour path's, by
   // the square of how far up the brightness goes against the subcarrier: the noise grows with the frequency. MEASURED on
   // a flat colour 16 to 22 dB over the noise: 0.66 to 0.78 (PAL: 1.2 to 1.3).
-  static constexpr float kDetailNoise = 0.8f;
+  static constexpr float kDetailNoise = 0.8f, kDetailNoisePal = 1.25f;
   static constexpr float kDetailLeast = 0.5f;  // detail that is all noise comes down to this: a grain is left
 
   // A row of cells' colour and brightness, with room either side.

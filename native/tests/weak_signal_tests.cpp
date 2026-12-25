@@ -674,6 +674,22 @@ static void the_ridge_takes_over_under_the_follower() {
   }
 }
 
+// The noise filter takes as much of the grain out of a flat colour in PAL as in NTSC: PAL's brightness has more noise
+// for the noise its bursts show (NoiseFilter::kDetailNoisePal; with NTSC's number a quarter more of the grain was left).
+static void the_noise_filter_takes_pals_grain_as_ntscs() {
+  const double above = 1.5;
+  double left[2] = {};
+  for (int k = 0; k < 2; k++) {
+    const std::vector<cf> x = on_a_carrier(colour_video(*kBothTv[k], 0.5, [](double) { return Yuv{2.5, 0.3, 0.2}; }), 20, above);
+    const Watched as_is = watch(x, above), filtered = watch(x, above, DecoderOpts{}, PictureOpts{.noise_filter = true});
+    CHECK(as_is.pics.size() >= 10 && as_is.st.colour && filtered.st.colour);
+    left[k] = change(filtered.pics) / change(as_is.pics);
+  }
+  const bool ok = left[0] < 0.7 && std::fabs(left[1] / left[0] - 1) < 0.1;
+  CHECK(ok);
+  if (shown(ok)) std::fprintf(stderr, "  20 dB: %.3f of the grain left in NTSC, %.3f in PAL\n", left[0], left[1]);
+}
+
 // A signal that reaches the antenna by two ways, so that its sync comes in stronger than its picture, fades to 4 dB under
 // the noise and is back. The filter and the levels can be beside it by then, each holding the other there, and it was
 // not locked again a second later in 5 of 6 such fades (stuck_lock.h). In a fade that lasts nothing starts over.
@@ -1140,6 +1156,7 @@ static const TestCase kCases[] = {
     KP_CASE(a_noisy_signal_gets_a_channel_filter),
     KP_CASE(a_weak_signal_is_cleaner_with_fpvdroids_three),
     KP_CASE(the_ridge_takes_over_under_the_follower),
+    KP_CASE(the_noise_filter_takes_pals_grain_as_ntscs),
     KP_CASE(a_fade_leaves_no_lock_beside_the_signal),
     KP_CASE(a_weak_signal_under_its_tuning_is_acquired),
     KP_CASE(the_filter_takes_of_a_colour_by_its_brightness),

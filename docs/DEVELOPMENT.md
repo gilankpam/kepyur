@@ -672,6 +672,14 @@ pictures are the ones before to a level (98 to 102 dB PSNR on `ab-still`, `ab-mo
 `gone-for-good-20`, boost off and on) and decode takes 12 to 27 % less (`ab-still` 162 -> 137 ms, `home-20` with
 the boost 207 -> 174). Test: ctest `half` (below). Not run live.
 
+**The noise filter on PAL** (2026-12-25). The filter goes by the noise read over the burst, and with PAL's burst read
+right (above) that is less: 0.188 to 0.135 of the burst on `pal-20`, 0.116 to 0.026 on flight 110544, where the burst's end
+had been taken for noise. Two things follow. PAL's brightness has more noise for that reading than NTSC's, so it has a number
+of its own (`kDetailNoisePal`, 1.25; fpvDROID has 0.8 for both): a flat colour at 20 dB keeps 0.41 of its grain in either,
+and flat parts of `pal-20` and `pal-40` are as calm as before the new comb (1.49 to 1.47 and 1.76 to 1.70 of 255; with 0.8
+1.72 and 2.06). And on a clean PAL signal the filter is off, as on NTSC ones that read the same: flight 110544's flat
+parts have a grain of 1.9 of 255 where they had 0.85, which the eye hardly finds in a still.
+
 **A lock beside the signal** (2026-12-25; `stuck_lock.h`, only with Weak signal boost). In a fade the channel filter and the
 decoder's levels can end up beside the signal and hold each other there when it is back: 43 s on a Quest. It takes a signal
 that comes by several ways, its sync stronger than its picture: on `rec/pal-20` 22 of 40 fades made with noise (0.3 to 1.3 s)

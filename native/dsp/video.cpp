@@ -951,6 +951,7 @@ FrontEnd::FrontEnd(double fs_in, double shift_hz, FrameSink sink, const DecoderO
   if (_ridge || _track) {
     _stuck = std::make_unique<StuckLock>(_fs_out);
     _plain = std::make_unique<FrontEnd>(fs_in, shift_hz, FrameSink{}, DecoderOpts{.channel_filter = false});
+    delete std::exchange(_plain->_dec, nullptr);  // (only its demod() is used, and a decoder is 9 MB)
   }
   if (_interpolate) _seam = new Seam(fs_in, shift_hz);
   if (_interpolate) _dec->chip_filter(static_cast<float>(-shift_hz / 1e6));  // (10 MS/s: the 10 MHz channel)

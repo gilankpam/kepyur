@@ -1,5 +1,4 @@
-// kepyur: fpvDROID's (its native/dsp/burst_lock.h, 10fafe2), taken as it is but for the noise filter's thresholds, which
-// are those of a03c0bb, and shifted(), which is kepyur's.
+// kepyur: fpvDROID's (its native/dsp/burst_lock.h, 10fafe2), taken as it is but for shifted(), which is kepyur's.
 // fpvDROID decoder: what the bursts say of a line's colour: whether there is any to decode, the phase of the
 // transmitter's subcarrier it is drawn against (measured, as the bursts are, against a free-running oscillator: Burst),
 // and how noisy it is, by which it is drawn calm and its noise filtered (Calm, LineNoise).

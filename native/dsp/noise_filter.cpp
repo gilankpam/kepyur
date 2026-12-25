@@ -184,7 +184,8 @@ void NoiseFilter<N>::towards(const T *a, const T *b, T *out, S share) {
 template <typename N>
 const typename N::T *NoiseFilter<N>::brightness(const T *y, const T *yl, LineNoise noise, float edge, bool runs_on) {
   using V = typename N::V;
-  const float up = edge / _fsc * kUp, power = kDetailNoise * up * up * noise.power;  // (as towards() has them)
+  const float detail = _fsc > 4 ? kDetailNoisePal : kDetailNoise;  // (PAL's subcarrier is at 4.43 MHz, NTSC's at 3.58)
+  const float up = edge / _fsc * kUp, power = detail * up * up * noise.power;  // (as towards() has them)
   T *row = _row.data();
   if (runs_on) {
     const float whole = kAboveNoise * power;
