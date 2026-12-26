@@ -24,7 +24,7 @@ The web version is the app's own decoder compiled to WebAssembly, talking to the
 - `native/radio/` — the adapter (wifi-sdr `Receiver`) + a DSP thread: scan, watch, stream test. `radio.cpp` the
   adapter, scan and status, `watch_analog.cpp` the watch's pipeline, `rules.cpp` the list and what is watched after
   a scan.
-- `native/dvr/` — recording what is watched: the encoder, the MP4, the decoder's notes (see "DVR").
+- `native/dvr/` — recording what is watched: the encoder, the MP4, the decoder's notes; and the repair after the flight (see "DVR").
 - `native/jni/` — the app's native side; frames go straight to the video Surface.
 - `native/tools/` — desktop: `kp_replay` (recordings), `kp_live` (adapter on this PC), `kp_sim`
   (kp_live against a recording played back as a tunable adapter).
@@ -61,6 +61,7 @@ scripts/phone.sh scan       # while it runs: scan
 scripts/phone.sh tune 5769  # watch a frequency, found or not
 scripts/phone.sh logs NAME  # pull kepyur.log + logcat
 scripts/phone.sh dvr rec/home-20.cs16   # that recording through the DVR, without an adapter or the app -> logs/dvr-home-20
+scripts/phone.sh enhance DIR            # DIR's video.mp4 and notes, repaired by the phone -> DIR/enhanced.mp4
 scripts/phone.sh record2    # while watching: record 5 s of both antennas into rec/ (see Two antennas)
 ```
 
@@ -547,7 +548,7 @@ layer (its quad's pose) instead of redrawing the pixels. The lines marked `short
 
 The phone's only for now (`MainActivity.records`; the Quest needs a place for the button). A recording is the picture as
 the pilot sees it, one frame a field, and beside it the decoder's notes: what it knew of each part of each field. The notes
-are for a repair after the flight, which is not built yet; the video is a plain MP4 without them. The raw radio signal
+are for the repair after the flight (see "Enhancing"); the video is a plain MP4 without them. The raw radio signal
 is never saved.
 
 **The way of a field.** `Radio`'s raw tap hands each finished frame to `Recorder::push` on the decode thread, ahead of
@@ -597,7 +598,59 @@ minute, and after PAL became NTSC. A signal that is lost does not end it.
 - After a reinstall the gallery is empty; the videos are still in `Movies/Kepyur`, without their notes.
 - Stabilize is not in the recording, the sliders (brightness, contrast, saturation) are. There is no sound.
 - At 10 MS/s the notes read the brightest parts about 4 dB too low: they lie at the edge of the channel filter.
-- The room in Settings counts 10 MB of notes and 45 MB of a repaired video a minute, which is not made yet.
+- The room in Settings counts 10 MB of notes a minute and the enhanced video.
+
+### Enhancing
+
+2026-12-26, the phone's only. While nobody watches, each recording gets a second, repaired video: as many pictures, at the
+same times.
+
+**The repair** (`dvr/repair.h`). Each field is made better from itself and the three either side. How noisy each spot is comes
+from the notes and from the picture itself; motion is found on small, noise-weighted copies; then each 8 pixels of a row are
+blended with their neighbours, by noise and by how well they fit. Good spots are nearly left alone. **Static** for half a second or
+more (`dvr/lost_fields.h`) is passed on as it was recorded: it shows when the picture was lost.
+
+**Pieces** (`dvr/enhance.h`). 500 fields at a time, each with an encoder of its own, appended to the video. `enhanced.state`
+says what is safely on the disk; going on cuts the video back to that. So a kill costs one piece, and the file comes out the
+same to the last byte. A piece that ends three times in an error, or with the app crashing, is given up: the recording stays raw. Being killed
+does not count (`ApplicationExitInfo`; before Android 11 it does, there is no telling).
+
+**When** (`EnhanceRules.kt`, `EnhanceLoop.kt`; `Enhancer` is the thread). Oldest first; not while the live picture is in front or a
+recording is made, under 20 % battery without a charger, from Android's thermal status "moderate" on until it is "none", or
+without room. Watching stops it within a field. `EnhanceService` (foreground, `mediaProcessing`, before Android 15 `dataSync`)
+starts as the app is left; when Android refuses or kills it, `EnhanceJob` (persisted) goes on. While the app is hidden or the gallery is open,
+and nothing is recorded, the radio stays on its channel but does not decode (`Radio::set_rest`).
+
+**The end.** The new video stays hidden from other apps until it has been read back: every picture's time must match the
+original's, and the first and the last must decode. Then `meta.json` names it, and only then the original goes, if Settings
+says so.
+
+**Measured**
+
+- The picture, on ten takes, 10, 20 and 40 MS/s, NTSC and PAL, Weak signal boost on and off, with two
+  simulated fades each (`scripts/dvr-score.sh`, against the same stretch without the fade; before the video chip's encoding):
+  brightness is better in every clip, whole, worst quarter and cleanest part; whole clip 0.2 to 7.8 dB, half of the 40 clips 2.9 dB
+  or more. The gain is large with boost off (up to 8.3 dB in the worst quarter) and smaller with it on: what boost smoothed away in all seven fields does not come back.
+- The phone's chip encodes a second time, and that costs a sharp, well received picture about 1.2 dB at 8 Mbit/s: it can come
+  out slightly softer than its original there. The enhanced video has the recording's own rate, but at least 8 (at 6: 1.6 dB;
+  at 12: 0.7 dB, but a noisy take then took 102 MB a minute against its recording's 58).
+- Speed, a vivo V2413 asleep, four threads at nice 10: 5 minutes of PAL in 193 s, 1 % of battery, never warm. Decoding,
+  repair and encoding overlap; about 35 MB of pictures are in memory.
+- Killed eight times on the way (`kp_enhance --kill-after`): the same file as two whole runs, byte for byte. Where pieces meet the
+  picture is at most 0.4 dB under a piece's middle.
+- The decoder at rest: 0.02 of a core instead of 0.35 (simulator, PC); the picture is back within half a second.
+
+**Assumptions and limits**
+
+- **A phone maker's battery saver can stop it.** The vivo V2413 freezes the app 5 s after the screen goes off, although it
+  has a foreground service and a wake lock, and within minutes of lying still it is in deep sleep, where Android holds jobs back
+  too. It then goes on when the phone is used. With the app off the battery-optimisation list it works on with the screen
+  off. Other makers' phones: not tried.
+- Takes with boost on that gain little: `r4-g15-20` 0.8 to 1.2 dB. A field that the decoder drew some lines off its place stays there.
+  Fast hand-held pictures gain least where they were clean.
+- Thin wires can vanish, and streaks in a blown-out sky stay.
+- One phone, one video chip. The decoder must give NV12, else the recording stays raw.
+- Not tried: a real flight, Android's 6 hours a day, a hot phone, a recording of an hour, the Quest.
 
 ## Scan screen and spectrum
 
