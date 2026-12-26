@@ -37,15 +37,16 @@ class EnhanceLoop(private val work: EnhanceWork) {
     fun step(): Next {
         val queue = work.queue()
         queued = queue.size
-        if (hand != null && queue.none { it.id == hand!!.id }) release()   // (deleted)
-        val ready = hand ?: queue.firstOrNull(work::ready)
+        hand?.let { h -> queue.find { it.id == h.id }?.let { hand = it } ?: run { release(); work.drop(h) } }   // (not wanted any more, or deleted)
+        val first = queue.firstOrNull(work::ready)
+        if (hand?.asked == 0L && first != null && first.asked > 0) release()   // (it goes on afterwards)
+        val ready = hand ?: first
         val r = ready ?: queue.firstOrNull() ?: return end()
         val p = progress?.takeIf { it.id == r.id }
         if (p == null) progress = null
         val left = r.seconds * if (p == null || p.pieces == 0) 1.0 else 1.0 - p.done.toDouble() / p.pieces
-        val wait = waitsFor(work.world(), needBytes(left, r.mbit), hot)
+        val wait = waitsFor(work.world(), needBytes(left, r.mbit), hot, r.asked > 0)
         hot = wait == Wait.HOT
-        if (wait == Wait.OFF) { release(); queue.forEach(work::drop); return end() }
         if (wait != null) { release(); return Next.Waits(wait) }
         if (ready == null) return Next.Waits(Wait.LATER)
         if (hand == null) {
@@ -60,15 +61,15 @@ class EnhanceLoop(private val work: EnhanceWork) {
                 val before = p?.done ?: (s.done - 1)
                 took += work.seconds() - from
                 if (s.pieces > 0) made += r.seconds * (s.done - before).coerceAtLeast(0) / s.pieces
-                val rest = queue.filter { it.id != r.id }.sumOf { it.seconds } + if (s.pieces > 0) r.seconds * (s.pieces - s.done) / s.pieces else 0.0
-                progress = Progress(r.id, s.done, s.pieces, secondsLeft(took, made, rest))
+                val own = if (s.pieces > 0) r.seconds * (s.pieces - s.done) / s.pieces else 0.0
+                val rest = queue.filter { it.id != r.id }.sumOf { it.seconds } + own
+                progress = Progress(r.id, s.done, s.pieces, secondsLeft(took, made, rest), secondsLeft(took, made, own))
                 if (s.what == "more") { work.fine(r); return Next.Go }
                 release()
-                when (work.finish(r, s.seconds)) {
-                    Check.LIKE, Check.STOPPED -> {}
-                    Check.DIFFERENT -> work.leave(r, "failed")
-                    Check.UNREADABLE -> return trouble(r)
-                }
+                val check = work.finish(r, s.seconds)
+                if (check == Check.LIKE || check == Check.STOPPED || work.queue().none { it.id == r.id }) return Next.Go   // (or the user stopped it meanwhile)
+                if (check == Check.UNREADABLE) return trouble(r)
+                work.leave(r, "failed")
             }
             s.what == "failed" -> {
                 release()

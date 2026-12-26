@@ -8,11 +8,12 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** One recording, as its meta.json has it. [done]: its video is whole (false while it is made, or when the app was killed).
- *  [original]: the video as it was recorded is there. [leave]: why it is not to be enhanced (again): "failed", or
- *  "deleted" by the user in another app; else "". */
+ *  [original]: the video as it was recorded is there. [leave]: why it is not to be enhanced (again) by itself:
+ *  "failed", "stopped" by the user, or "deleted" by them in another app; else "". [asked]: when the user asked for it (ms), 0:
+ *  they did not. */
 data class Recording(val id: String, val uri: String, val name: String, val startedMs: Long, val channel: String,
                      val mhz: Double, val wide: Boolean, val mbit: Int, val seconds: Double, val bytes: Long, val done: Boolean,
-                     val enhanced: Enhanced? = null, val original: Boolean = true, val leave: String = "") {
+                     val enhanced: Enhanced? = null, val original: Boolean = true, val leave: String = "", val asked: Long = 0) {
     /** All its videos together. */
     val allBytes get() = (if (original) bytes else 0) + (enhanced?.bytes ?: 0)
 }
@@ -38,7 +39,7 @@ fun fileName(at: LocalDateTime, channel: String): String =
 fun encodeRecording(r: Recording): String = JSONObject()
     .put("id", r.id).put("uri", r.uri).put("name", r.name).put("startedMs", r.startedMs).put("channel", r.channel)
     .put("mhz", r.mhz).put("wide", r.wide).put("mbit", r.mbit).put("seconds", r.seconds).put("bytes", r.bytes).put("done", r.done)
-    .put("original", r.original).put("leave", r.leave)
+    .put("original", r.original).put("leave", r.leave).put("asked", r.asked)
     .put("enhanced", r.enhanced?.let { JSONObject().put("uri", it.uri).put("name", it.name).put("bytes", it.bytes) })   // (null: left out)
     .toString()
 
@@ -48,7 +49,7 @@ fun decodeRecording(json: String): Recording? = try {
         Recording(getString("id"), getString("uri"), getString("name"), getLong("startedMs"), getString("channel"),
             getDouble("mhz"), getBoolean("wide"), getInt("mbit"), getDouble("seconds"), getLong("bytes"), getBoolean("done"),
             optJSONObject("enhanced")?.run { Enhanced(getString("uri"), getString("name"), getLong("bytes")) },
-            optBoolean("original", true), optString("leave", ""))
+            optBoolean("original", true), optString("leave", ""), optLong("asked", 0))
     }
 } catch (e: org.json.JSONException) { null }
 

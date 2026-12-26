@@ -1,7 +1,9 @@
 package com.kepyur.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
 
@@ -21,12 +23,11 @@ class EnhanceRulesTest {
             assertEquals(x, decodeRecording(encodeRecording(x)))
     }
 
-    private val go = World(auto = true, recording = false, watching = false, battery = 80, charging = false, thermal = 0, freeBytes = 50_000_000_000)
+    private val go = World(recording = false, watching = false, battery = 80, charging = false, thermal = 0, freeBytes = 50_000_000_000)
     private val need = needBytes(134.5, 8)
 
     @Test fun `each reason to wait`() {
         assertNull(waitsFor(go, need, false))
-        assertEquals(Wait.OFF, waitsFor(go.copy(auto = false), need, false))
         assertEquals(Wait.RECORDING, waitsFor(go.copy(recording = true), need, false))
         assertEquals(Wait.WATCHING, waitsFor(go.copy(watching = true), need, false))
         assertEquals(Wait.BATTERY, waitsFor(go.copy(battery = 19), need, false))
@@ -47,8 +48,7 @@ class EnhanceRulesTest {
     }
 
     @Test fun `the reason that is said is the first`() {
-        var w = World(auto = false, recording = true, watching = true, battery = 1, charging = false, thermal = 5, freeBytes = 0)
-        assertEquals(Wait.OFF, waitsFor(w, need, true)); w = w.copy(auto = true)
+        var w = World(recording = true, watching = true, battery = 1, charging = false, thermal = 5, freeBytes = 0)
         assertEquals(Wait.RECORDING, waitsFor(w, need, true)); w = w.copy(recording = false)
         assertEquals(Wait.WATCHING, waitsFor(w, need, true)); w = w.copy(watching = false)
         assertEquals(Wait.BATTERY, waitsFor(w, need, true)); w = w.copy(battery = 50)
@@ -61,9 +61,8 @@ class EnhanceRulesTest {
             r.copy(id = "failed", startedMs = 3, leave = "failed"), r.copy(id = "deleted", startedMs = 3, leave = "deleted"),
             r.copy(id = "not whole", startedMs = 2, done = false), r.copy(id = "no notes", startedMs = 1))
         val notes = { x: Recording -> x.id != "no notes" }
-        assertEquals(listOf("old", "new"), toEnhance(all, notes).map { it.id })
-        assertEquals("old", nextToEnhance(all, notes)?.id)
-        assertNull(nextToEnhance(all.drop(2), notes))
+        assertEquals(listOf("old", "new"), toEnhance(all, true, notes).map { it.id })
+        assertEquals(emptyList<Recording>(), toEnhance(all.drop(2), true, notes))
     }
 
     @Test fun `the label`() {
@@ -79,7 +78,6 @@ class EnhanceRulesTest {
     @Test fun `the gallery's line`() {
         assertEquals("", enhanceLine(null, null, 0))
         assertEquals("", enhanceLine(Wait.BATTERY, null, 0))
-        assertEquals("", enhanceLine(Wait.OFF, null, 3))
         assertEquals("Enhancing 3 recordings, about 4 minutes left", enhanceLine(null, Progress("a", 1, 9, 230), 3))
         assertEquals("Enhancing, about a minute left", enhanceLine(null, Progress("a", 1, 9, 20), 1))
         assertEquals("Enhancing", enhanceLine(null, Progress("a", 0, 9, -1), 1))
@@ -120,6 +118,38 @@ class EnhanceRulesTest {
         assertEquals(listOf(Version("Enhanced", e.uri)), versions(r.copy(enhanced = e, original = false)))
         assertEquals("The video is removed from the phone too.", deleteText(r))
         assertEquals("Both videos, the original and the enhanced one, are removed from the phone too.", deleteText(r.copy(enhanced = e)))
+    }
+
+    @Test fun `asked for, it is made with Auto enhance off, and before the others`() {
+        val a = r.copy(id = "a", startedMs = 1); val b = r.copy(id = "b", startedMs = 2)
+        val c = r.copy(id = "c", startedMs = 3, asked = 20); val d = r.copy(id = "d", startedMs = 4, asked = 10)
+        val all = listOf(a, b, c, d)
+        assertEquals(listOf("d", "c"), toEnhance(all, auto = false) { true }.map { it.id })
+        assertEquals(listOf("d", "c", "a", "b"), toEnhance(all, auto = true) { true }.map { it.id })
+    }
+
+    @Test fun `what ended it once does not count when it is asked for`() {
+        for (why in listOf("failed", "deleted", "stopped")) {
+            assertFalse(wanted(r.copy(leave = why), notes = true, auto = true))
+            assertTrue(wanted(r.copy(leave = why, asked = 5), notes = true, auto = false))
+        }
+    }
+
+    @Test fun `nothing can be made without notes or original, or twice`() {
+        assertTrue(canEnhance(r, true)); assertFalse(canEnhance(r, false)); assertFalse(canEnhance(r.copy(enhanced = e), true))
+        assertFalse(canEnhance(r.copy(original = false, enhanced = e), true)); assertFalse(canEnhance(r.copy(done = false), true))
+        assertFalse(wanted(r.copy(asked = 5), notes = false, auto = true))
+    }
+
+    @Test fun `asked for, it does not wait for the battery, but for all else`() {
+        assertNull(waitsFor(go.copy(battery = 5), need, false, asked = true)); assertEquals(Wait.BATTERY, waitsFor(go.copy(battery = 5), need, false, asked = false))
+        assertEquals(Wait.HOT, waitsFor(go.copy(thermal = 2), need, false, asked = true)); assertEquals(Wait.SPACE, waitsFor(go.copy(freeBytes = 1), need, false, asked = true))
+        assertEquals(Wait.WATCHING, waitsFor(go.copy(watching = true), need, false, asked = true)); assertEquals(Wait.RECORDING, waitsFor(go.copy(recording = true), need, false, asked = true))
+    }
+
+    @Test fun `the mark is read back, and is not there in an old one`() {
+        assertEquals(r.copy(asked = 7, leave = "stopped"), decodeRecording(encodeRecording(r.copy(asked = 7, leave = "stopped"))))
+        assertEquals(0L, decodeRecording(encodeRecording(r).replace(Regex(",?\"asked\":\\d+"), ""))!!.asked)
     }
 
     @Test fun `only a crash of its own counts against a piece`() {

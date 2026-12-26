@@ -11,7 +11,9 @@ class EnhanceLoopTest {
     /** A phone with recordings of three pieces each. */
     private class Phone(vararg r: Recording) : EnhanceWork {
         val list = r.toMutableList()
-        var world = World(true, false, false, 80, false, 0, 50_000_000_000)
+        var world = World(false, false, 80, false, 0, 50_000_000_000)
+        var auto = true
+        var onFinish: Phone.() -> Unit = {}   // meanwhile
         val done = HashMap<String, Int>()   // pieces on the disk
         val log = ArrayList<String>()
         var hand: String? = null
@@ -21,7 +23,7 @@ class EnhanceLoopTest {
         var clock = 0.0
         override fun seconds() = clock
         override fun world() = world
-        override fun queue() = toEnhance(list) { true }
+        override fun queue() = toEnhance(list, auto) { true }
         override fun open(r: Recording): String { if (opens.isEmpty()) { assertNull(hand); hand = r.id; log += "open ${r.id}" }; return opens }
         override fun piece(): Piece {
             clock += 5
@@ -38,6 +40,7 @@ class EnhanceLoopTest {
         }
         override fun close() { if (hand != null) log += "close"; hand = null }
         override fun finish(r: Recording, seconds: Double): Check {
+            onFinish()
             if (check == Check.LIKE) set(r.copy(enhanced = Enhanced("e", "e", 1)))
             return check
         }
@@ -152,9 +155,9 @@ class EnhanceLoopTest {
 
     @Test fun `turned off in the middle it stays raw, and what was made goes`() {
         val p = Phone(rec("a", 1), rec("b", 2)); val l = EnhanceLoop(p)
-        l.step(); p.world = p.world.copy(auto = false)
+        l.step(); p.auto = false
         assertEquals(Next.End, l.step())
-        assertEquals(listOf("open a", "a 1", "close", "drop a", "drop b"), p.log)
+        assertEquals(listOf("open a", "a 1", "close", "drop a"), p.log)
         assertNull(l.progress); assertEquals(listOf("", ""), p.list.map { it.leave })
     }
 
@@ -162,14 +165,45 @@ class EnhanceLoopTest {
         val p = Phone(rec("a", 1), rec("b", 2)); val l = EnhanceLoop(p)
         l.step(); p.list.removeAt(0)
         assertEquals(Next.End, l.all())
-        assertEquals(listOf("open a", "a 1", "close", "open b", "b 1", "b 2", "b 3", "close"), p.log)
+        assertEquals(listOf("open a", "a 1", "close", "drop a", "open b", "b 1", "b 2", "b 3", "close"), p.log)   // (nothing is left to drop)
     }
 
     @Test fun `it says how long, once it knows`() {
         val p = Phone(rec("a", 1), rec("b", 2)); val l = EnhanceLoop(p)
         assertNull(l.progress)
         l.step()
-        assertEquals(Progress("a", 1, 3, 25), l.progress)   // (5 s for a third of 30 s; 50 s of video are left)
+        assertEquals(Progress("a", 1, 3, 25, own = 10), l.progress)   // (5 s for a third of 30 s; 50 s of video are left, 20 of them its own)
+    }
+
+    @Test fun `one asked for goes first, and the other goes on where it was`() {
+        val p = Phone(rec("a", 1), rec("b", 2)); val l = EnhanceLoop(p)
+        l.step(); p.list[1] = p.list[1].copy(asked = 9)
+        assertEquals(Next.End, l.all())
+        assertEquals(listOf("open a", "a 1", "close", "open b", "b 1", "b 2", "b 3", "close", "open a", "a 2", "a 3", "close"), p.log)
+    }
+
+    @Test fun `one asked for that has to wait after an error stops nobody`() {
+        val p = Phone(rec("a", 1), rec("b", 2).copy(asked = 9)).apply { due["b"] = 1000.0 }
+        assertEquals(Next.Waits(Wait.LATER), EnhanceLoop(p).all())
+        assertTrue(p.list[0].enhanced != null)
+    }
+
+    @Test fun `the one in hand is asked for and goes on, now on a low battery too`() {
+        val p = Phone(rec("a", 1)); val l = EnhanceLoop(p)
+        l.step(); p.world = p.world.copy(battery = 5); p.list[0] = p.list[0].copy(asked = 9)
+        assertEquals(Next.End, l.all()); assertEquals(listOf("open a", "a 1", "a 2", "a 3", "close"), p.log)
+    }
+
+    @Test fun `stopped in the middle, what was made goes and the next one's turn comes`() {
+        val p = Phone(rec("a", 1), rec("b", 2)); val l = EnhanceLoop(p)
+        l.step(); p.list[0] = p.list[0].copy(leave = "stopped")
+        assertEquals(Next.End, l.all()); assertEquals(listOf("open a", "a 1", "close", "drop a", "open b", "b 1", "b 2", "b 3", "close"), p.log)
+    }
+
+    @Test fun `stopped while it is looked over, it stays raw and that is no trouble`() {
+        val p = Phone(rec("a", 1).copy(asked = 9)).apply { auto = false; check = Check.UNREADABLE; onFinish = { list[0] = list[0].copy(asked = 0, leave = "stopped") } }
+        assertEquals(Next.End, EnhanceLoop(p).all())
+        assertNull(p.list[0].enhanced); assertTrue(p.tries.isEmpty()); assertEquals("stopped", p.list[0].leave)
     }
 
     @Test fun `hot once, it waits until it is cool`() {

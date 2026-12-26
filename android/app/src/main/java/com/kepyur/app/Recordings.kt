@@ -68,7 +68,7 @@ class Recordings(private val ctx: Context) {
     /** It is over. seconds as Native.dvrStop says: under 1 s it is removed; -1: left for finishKilled(). */
     fun end(r: Recording, seconds: Double) {
         if (seconds < 0) return
-        if (seconds < 1) return delete(r)
+        if (seconds < 1) { delete(r); return }
         val uri = Uri.parse(r.uri)
         try {
             val bytes = publish(uri, seconds)
@@ -145,8 +145,9 @@ class Recordings(private val ctx: Context) {
     fun endEnhanced(r: Recording, seconds: Double, deleteOriginal: Boolean): Boolean {
         try {
             val uri = Uri.parse(File(dir(r), "enhanced.uri").readText())
+            val now = find(r.id) ?: return false   // (what the user asked for meanwhile is in it)
             val bytes = publish(uri, seconds)
-            val e = r.copy(enhanced = Enhanced(uri.toString(), enhancedName(r.name), bytes))
+            val e = now.copy(enhanced = Enhanced(uri.toString(), enhancedName(r.name), bytes), leave = "", asked = 0)
             write(e)
             clearWork(r); fine(r)
             if (deleteOriginal) {
@@ -177,7 +178,16 @@ class Recordings(private val ctx: Context) {
     fun fine(r: Recording) { triesFile(r).delete() }
     private fun triesFile(r: Recording) = File(dir(r), "enhanced.tries")
 
-    fun leave(r: Recording, why: String) = try { dropEnhanced(r); write(r.copy(leave = why)) } catch (e: Exception) { Native.log("enhancing: $e") }
+    fun leave(r: Recording, why: String) { dropEnhanced(r); mark(r.id) { it.copy(leave = why, asked = 0) } }
+    /** The user wants it: whatever ended it before does not count. */
+    fun ask(id: String, nowMs: Long) = mark(id) { fine(it); it.copy(asked = nowMs, leave = "") }
+    /** And now they do not. */
+    fun stopped(id: String) = mark(id) { it.copy(asked = 0, leave = "stopped") }
+    private fun mark(id: String, how: (Recording) -> Recording) {
+        try { find(id)?.let { if (it.enhanced == null) write(how(it)) } } catch (e: Exception) { Native.log("enhancing: $e") }
+    }
+    /** Something was made of it, or tried. */
+    fun begun(r: Recording) = File(dir(r), "enhanced.uri").exists() || triesFile(r).exists()
 
     /** When each picture is shown, in microseconds. */
     private fun times(uri: Uri, stop: () -> Boolean): LongArray {
@@ -196,13 +206,15 @@ class Recordings(private val ctx: Context) {
 
     fun still(r: Recording): File? = File(dir(r), "still.jpg").takeIf { it.exists() }
 
-    fun delete(old: Recording) {
+    /** false: Android did not let it go; it stays as it is. */
+    fun delete(old: Recording): Boolean {
         val r = find(old.id) ?: old   // (it may have been enhanced since)
         try {
             for (u in listOfNotNull(if (r.original) r.uri else null, r.enhanced?.uri)) ctx.contentResolver.delete(Uri.parse(u), null, null)
-        } catch (e: Exception) { Native.log("recording: could not delete ${r.name}: $e"); return }
+        } catch (e: Exception) { Native.log("recording: could not delete ${r.name}: $e"); return false }
         dropEnhanced(r)
         dir(r).deleteRecursively()
+        return true
     }
 
     fun freeBytes(): Long = StatFs(Environment.getExternalStorageDirectory().path).availableBytes

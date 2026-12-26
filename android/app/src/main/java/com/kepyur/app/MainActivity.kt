@@ -835,11 +835,12 @@ open class MainActivity : Activity() {
         if ((key == "diversity" || key == "analog_rate") && lastRs?.watch != null && state == AppState.RUNNING) watch(watchingHz)
     }
 
-    /** For Auto enhance, one after the other. */
+    private var askedFor = false   // the user has a recording enhanced by hand
+    /** Android's questions, for Auto enhance and for one enhanced by hand, one after the other. */
     private fun askNext() {
         val notes = Asked(prefs.askedNotes, Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
         val back = Asked(prefs.askedBackground, getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
-        when (asks(prefs.autoEnhance, notes, back)) {
+        when (asks(prefs.autoEnhance || askedFor, notes, back)) {
             Ask.NOTIFICATION -> { prefs.askedNotes = true; if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) }
             Ask.BACKGROUND -> {
                 prefs.askedBackground = true

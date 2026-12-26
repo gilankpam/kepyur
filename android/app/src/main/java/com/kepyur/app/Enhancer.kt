@@ -51,6 +51,18 @@ object Enhancer {
     /** The host has to go. What was done stays. */
     fun stop() { stopping = true; halt(); thread?.interrupt() }
 
+    /** The user asks for these, or takes one back: by their hand it goes with Auto enhance off too (EnhanceRules.kt, wanted). */
+    fun askFor(ctx: Context, ids: List<String>) = change(ctx) { files ->
+        val now = System.currentTimeMillis()
+        ids.mapNotNull(files::find).sortedBy { it.startedMs }.forEachIndexed { i, r -> files.ask(r.id, now + i) }
+        halt()
+    }
+    fun takeBack(ctx: Context, id: String) = change(ctx) { files ->
+        files.stopped(id); letGo(id)
+        files.find(id)?.let { if (it.enhanced == null) files.dropEnhanced(it) }
+    }
+    private fun change(ctx: Context, f: (Recordings) -> Unit) { filesThread.execute { f(Recordings(ctx.applicationContext)) }; poke(ctx) }   // (one that is at its end just now: the activity pokes again)
+
     /** The piece in hand ends; what comes next is decided anew. */
     fun halt() { if (running) Native.enhanceStop() }
 
@@ -87,7 +99,7 @@ object Enhancer {
             loop.release()
             Native.log("enhancing: ${if (left) "stopped, ${waiting ?: "its host goes"}" else "nothing left"}")
             thread = null
-            if (!host.isJob) if (left) planJob(app) else dropJob(app)   // (a job is planned anew by its host)
+            if (!host.isJob) if (left) planJob(app, asked) else dropJob(app)   // (a job is planned anew by its host)
             host.ended(left)
         }
     }
@@ -100,7 +112,7 @@ object Enhancer {
         filesThread.execute {
             if (running) return@execute
             if (!look(PhoneWork(app))) return@execute dropJob(app)
-            planJob(app)   // (first: the app may be killed at any time)
+            planJob(app, asked)   // (first: the app may be killed at any time)
             if (waiting == null) startService(app)
         }
     }
@@ -118,13 +130,15 @@ object Enhancer {
 
     /** Is there something to do? And [waiting]: what is against it now. */
     private fun look(w: PhoneWork): Boolean {
-        val q = w.list()
+        val all = w.recordings.all(); val q = w.list(all)
         queued = q.size
         val next = q.firstOrNull(w::ready)
-        waiting = (next ?: q.firstOrNull())?.let { waitsFor(w.world(), needBytes(it.seconds, it.mbit), waiting == Wait.HOT) } ?: Wait.LATER.takeIf { next == null }
-        if (waiting == Wait.OFF) { progress = null; q.forEach { w.recordings.dropEnhanced(it) } }
-        return q.isNotEmpty() && waiting != Wait.OFF
+        waiting = (next ?: q.firstOrNull())?.let { waitsFor(w.world(), needBytes(it.seconds, it.mbit), waiting == Wait.HOT, it.asked > 0) } ?: Wait.LATER.takeIf { next == null }
+        if (q.isEmpty()) { waiting = null; progress = null }
+        w.dropUnwanted(all)
+        return q.isNotEmpty()
     }
+    @Volatile private var asked = false   // is there one the user asked for?
 
     /** It could be started, but not be what it is: its time for today is used up. */
     @Volatile var serviceFails = false
@@ -133,9 +147,9 @@ object Enhancer {
         catch (e: Exception) { Native.log("enhancing: no service now: $e"); false }   // (ForegroundServiceStartNotAllowedException)
 
     private const val JOB = 1
-    private fun planJob(ctx: Context) {
+    private fun planJob(ctx: Context, asked: Boolean) {
         ctx.getSystemService(JobScheduler::class.java).schedule(JobInfo.Builder(JOB, ComponentName(ctx, EnhanceJob::class.java))
-            .setPersisted(true).setRequiresBatteryNotLow(true).setMinimumLatency(60_000)
+            .setPersisted(true).setRequiresBatteryNotLow(!asked).setMinimumLatency(60_000)
             .setBackoffCriteria(60_000, JobInfo.BACKOFF_POLICY_LINEAR).build())
     }
     private fun dropJob(ctx: Context) = ctx.getSystemService(JobScheduler::class.java).cancel(JOB)
@@ -146,13 +160,15 @@ object Enhancer {
         // the list and the files are only touched on one thread, the recorder's
         private fun <T> onFiles(f: () -> T): T = filesThread.submit(Callable { f() }).get()
 
-        fun list() = toEnhance(recordings.all(), recordings::hasNotes)
-        override fun queue() = onFiles(::list)
+        fun list(all: List<Recording> = recordings.all()) = toEnhance(all, prefs.autoEnhance, recordings::hasNotes).also { asked = it.any { r -> r.asked > 0 } }
+        /** What was begun of those that are not to be enhanced any more (Auto enhance was turned off). */
+        fun dropUnwanted(all: List<Recording>) { for (r in all) if (r.enhanced == null && recordings.begun(r) && !wanted(r, recordings.hasNotes(r), prefs.autoEnhance)) recordings.dropEnhanced(r) }
+        override fun queue() = onFiles { list() }
         override fun seconds() = SystemClock.elapsedRealtime() / 1000.0
         override fun world(): World {
             val b = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             val level = b?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-            return World(prefs.autoEnhance, recording, watching,
+            return World(recording, watching,
                 if (level < 0) 100 else level * 100 / b!!.getIntExtra(BatteryManager.EXTRA_SCALE, 100),
                 b != null && b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0,
                 ctx.getSystemService(PowerManager::class.java).currentThermalStatus, recordings.freeBytes())
