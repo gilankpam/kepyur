@@ -592,7 +592,9 @@ minute, and after PAL became NTSC. A signal that is lost does not end it.
 - One phone, one encoder chip. Others may ignore `video-qp-max` or the High profile (it falls back), take longer to start
   (0.6 s here: the recording begins when it is ready), or stall for longer.
 - Going on by itself after a replug is tested as a sequence of calls (`RecordFlow`), not with an adapter.
-- Live: four recordings of 16 to 66 s at 40 MS/s on a vivo V2413, no field dropped. Not tried: a long flight, heat, the Quest's encoder.
+- Live, a vivo V2413 at 40 MS/s: four recordings of 16 to 66 s and one of 17 minutes, no field dropped by the recorder. In the long
+  one the adapter's stream stalled twice after 15 minutes and was opened anew, 1.5 s each; the cause is not known. The phone's
+  surface was at 45 °C at the end. Not tried: longer, the Quest's encoder.
 - Android removes a pending file after about 7 days (its documentation; not tried): after a kill the app has to be started within a week,
   or that video is gone.
 - After a reinstall the gallery is empty; the videos are still in `Movies/Kepyur`, without their notes.
@@ -654,7 +656,7 @@ says so.
 - **A phone maker's battery saver can stop it.** The vivo V2413 freezes the app 5 s after the screen goes off, although it
   has a foreground service and a wake lock, and within minutes of lying still it is in deep sleep, where Android holds jobs back
   too. It then goes on when the phone is used. With the app off the battery-optimisation list it works on with the screen
-  off: Android's dialog for that is shown once, when Auto enhance is turned on. Other makers' phones: not tried.
+  off: Android's dialog for that is shown once, when Auto enhance is turned on, after the one for the notification. Other makers' phones: not tried.
 - Takes with boost on that gain little: `r4-g15-20` 0.8 to 1.2 dB. A field that the decoder drew some lines off its place stays there.
   Fast hand-held pictures gain least where they were clean.
 - Thin wires can vanish, and streaks in a blown-out sky stay.

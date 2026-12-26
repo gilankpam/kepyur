@@ -70,9 +70,17 @@ fun wake(left: Boolean, running: Boolean, waiting: Wait?, service: () -> Boolean
     else -> Wake.WORK
 }
 
-/** Auto enhance was set [on] or off: ask Android's own question, whether Kepyur may run in the background? Some phones stop it with
- *  the screen off otherwise. Once: a no stays a no. */
-fun asksBackground(on: Boolean, asked: Boolean, allowed: Boolean) = on && !asked && !allowed
+/** One of Android's own questions: was it put, and does Kepyur have what it asks for? */
+data class Asked(val asked: Boolean, val allowed: Boolean) { val open get() = !asked && !allowed }
+enum class Ask { NOTIFICATION, BACKGROUND }
+/** Auto enhance was set [on] or off: what to ask now. The notification shows that it works; without the background some phones
+ *  stop it with the screen off. Each once: a no stays a no. */
+fun asks(on: Boolean, notes: Asked, background: Asked): Ask? = when {
+    !on -> null
+    notes.open -> Ask.NOTIFICATION
+    background.open -> Ask.BACKGROUND
+    else -> null
+}
 
 /** The one in hand. [secondsLeft]: for all that wait, -1: not known yet. */
 data class Progress(val id: String, val done: Int, val pieces: Int, val secondsLeft: Int)

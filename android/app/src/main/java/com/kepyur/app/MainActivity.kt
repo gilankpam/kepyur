@@ -1,5 +1,6 @@
 package com.kepyur.app
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
@@ -825,7 +826,7 @@ open class MainActivity : Activity() {
             "strips" -> { Native.setStrips(prefs.strips); Native.log("settings: strips ${prefs.strips}") }  // (from the next field or frame)
             "analog_rate" -> { Native.setWatchRate(rateSel(prefs.analogRate)); Native.log("settings: analog rate ${prefs.analogRate}") }
             "ridge" -> { Native.setRidge(prefs.ridge); Native.log("settings: weak signal boost ${prefs.ridge}") }
-            "auto_enhance" -> { Native.log("settings: auto enhance ${prefs.autoEnhance}"); Enhancer.halt(); Enhancer.poke(this); askBackground() }
+            "auto_enhance" -> { Native.log("settings: auto enhance ${prefs.autoEnhance}"); Enhancer.halt(); Enhancer.poke(this); askNext() }
             "keep_original" -> Native.log("settings: keep the original ${prefs.keepOriginal}")
             "stabilize" -> { Native.setStabilize(prefs.stabilize); Native.log("settings: stabilize ${prefs.stabilize}") }  // (from the next field)
         }
@@ -834,12 +835,21 @@ open class MainActivity : Activity() {
         if ((key == "diversity" || key == "analog_rate") && lastRs?.watch != null && state == AppState.RUNNING) watch(watchingHz)
     }
 
-    private fun askBackground() {
-        if (!asksBackground(prefs.autoEnhance, prefs.askedBackground, getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))) return
-        prefs.askedBackground = true
-        try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
-        catch (e: ActivityNotFoundException) { Native.log("enhancing: this phone has no question for the background") }
+    /** For Auto enhance, one after the other. */
+    private fun askNext() {
+        val notes = Asked(prefs.askedNotes, Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+        val back = Asked(prefs.askedBackground, getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
+        when (asks(prefs.autoEnhance, notes, back)) {
+            Ask.NOTIFICATION -> { prefs.askedNotes = true; if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) }
+            Ask.BACKGROUND -> {
+                prefs.askedBackground = true
+                try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
+                catch (e: ActivityNotFoundException) { Native.log("enhancing: this phone has no question for the background") }
+            }
+            null -> {}
+        }
     }
+    override fun onRequestPermissionsResult(code: Int, what: Array<String>, given: IntArray) { super.onRequestPermissionsResult(code, what, given); askNext() }
 
     /** Settings' Back. */
     internal open fun settingsBack() = closeSettings()

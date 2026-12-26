@@ -127,11 +127,13 @@ class EnhanceRulesTest {
         assertEquals(listOf(4, 5, 6, 7), (0..16).filter(::ownFault))
     }
 
-    @Test fun `running in the background is asked for once, when it is turned on`() {
-        assertEquals(true, asksBackground(on = true, asked = false, allowed = false))
-        assertEquals(false, asksBackground(on = false, asked = false, allowed = false))
-        assertEquals(false, asksBackground(on = true, asked = true, allowed = false))   // (the answer was no)
-        assertEquals(false, asksBackground(on = true, asked = false, allowed = true))
+    @Test fun `turned on, it asks for the notification and then for the background, each once`() {
+        assertEquals(Ask.NOTIFICATION, asks(true, notes = Asked(false, false), background = Asked(false, false)))
+        assertEquals(Ask.BACKGROUND, asks(true, notes = Asked(true, false), background = Asked(false, false)))   // (a no to the one is none to the other)
+        assertEquals(Ask.BACKGROUND, asks(true, notes = Asked(false, true), background = Asked(false, false)))
+        assertEquals(Ask.NOTIFICATION, asks(true, notes = Asked(false, false), background = Asked(true, true)))
+        for (a in listOf(Asked(true, false), Asked(false, true), Asked(true, true))) for (b in listOf(Asked(true, false), Asked(false, true))) assertNull(asks(true, a, b))
+        assertNull(asks(false, Asked(false, false), Asked(false, false)))
     }
 
     @Test fun `after trouble it waits longer each time, then it is given up`() {

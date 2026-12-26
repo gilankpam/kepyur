@@ -10,7 +10,8 @@
   recording: noise and torn spots are filled from the frames around them, using what the decoder knew of the signal. It goes on
   where it was if Android closes the app. The gallery says Raw, Enhancing or Enhanced, and the player switches between the two.
   Turn it on in Settings → DVR → Auto enhance, older recordings are done too; originals can be deleted once they are
-  enhanced. Some phones stop it while the screen is off: Android asks once whether Kepyur may go on. Tried on one phone.
+  enhanced. Some phones stop it while the screen is off: Android asks once whether Kepyur may go on. A
+  notification shows how far it is. Tried on one phone.
 
 ## v0.2.0 — 2026-12-26
 
