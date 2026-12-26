@@ -2,9 +2,11 @@
 // or .sigmf-data + .sigmf-meta) and print lock numbers. The bench for lock robustness.
 //
 //   kp_replay REC.cs16 [--offset HZ] [--start S] [--seconds S] [--cnr DB] [--frames] [--woven] [--stabilize] [-v]
-//       [--no-levels] [--no-flywheel] [--no-hold] [--no-coast] [--no-filter] [--ridge] [--hold-torn] [--noise-filter] [--follow]
+//       [--no-levels] [--no-flywheel] [--no-hold] [--no-coast] [--no-filter] [--ridge] [--clicks] [--hold-torn] [--noise-filter] [--follow]
 //       --hold-torn, --noise-filter: the picture switches of video.h (PictureOpts). --follow: the carrier followed while
 //       the signal is weak (DecoderOpts::follow_carrier; with --ridge: the ridge under where it has a picture).
+//       --clicks: black and white dots taken out (dsp/clicks.h). As the app with Weak signal boost on:
+//       --undc --ridge --follow --clicks --hold-torn --noise-filter.
 //       --brightness N, --contrast N, --saturation N: the picture adjusted, -100 to 100 each (PictureOpts::look).
 //       --no-half: 32-bit floats throughout, on a core that has 16-bit ones (DecoderOpts::half_floats).
 //       --ridge: the ridge demodulator while the signal is weak (dsp/ridge.h). The five --no-... before it:
@@ -118,7 +120,7 @@ int main(int argc, char **argv) {
     else if (k == "--no-half") o.half_floats = false;  // 32-bit floats throughout (DecoderOpts::half_floats)
     else if (k == "--follow") o.follow_carrier = true;  // Weak signal recovery (dsp/carrier_track.h)
     // banks of 8192 samples lost, BURST of them with KEEP kept after each, once a second at a place by SEED: cut out,
-    // as zeros (gaps the radio filled in, to 2026-12), or cut out and the decoder told (FrontEnd::lost)
+    // as zeros (gaps the radio filled in, to 2026-12), or cut out and the front end told (FrontEnd::missing)
     else if (k == "--burst") burst = std::atoi(v()), burst_keep = std::atoi(v()), burst_seed = std::atoi(v()), burst_as = v();
     else if (k == "--b") file_b = v();
     else if (k == "--only-b") only_b = true;
@@ -381,13 +383,13 @@ int main(int argc, char **argv) {
     const auto ta = std::chrono::steady_clock::now();
     t_combine += std::chrono::duration<double>(ta - tc).count();
     noisy.clear();
+    if (hole > 0 && burst_as == "told") fe.missing(hole);
+    hole = 0;
     if (half) fe.demod_halves(h16.data(), h16.data() + nn, nn, dbuf, &noisy);
     else fe.demod(x.data(), nn, dbuf, &noisy);
     const auto tb = std::chrono::steady_clock::now();
-    if (hole > 0 && burst_as == "told") fe.lost(hole);
-    hole = 0;
     fe.cut_at(fe.cuts());
-    fe.decode(dbuf, 0, noisy.empty() ? nullptr : noisy.data());
+    fe.decode(dbuf, 0, noisy.empty() ? nullptr : noisy.data(), fe.hole());
     t_demod += std::chrono::duration<double>(tb - ta).count();
     t_decode += std::chrono::duration<double>(std::chrono::steady_clock::now() - tb).count();
     done += n;

@@ -196,6 +196,13 @@ static_assert(sizeof(PictureOpts) == 4 && std::atomic<PictureOpts>::is_always_lo
 // 9 PAL.
 constexpr int kStripRows = 32;
 
+// A hole in a block of discriminator output (FrontEnd::hole): the stream goes on after it from sample `at` on, and
+// `seconds` of it are missing there (0: no hole).
+struct Hole {
+  size_t at = 0;
+  double seconds = 0;
+};
+
 class Decoder;
 class ChannelFilter;
 class Ridge;
@@ -227,8 +234,14 @@ public:
                     std::vector<uint8_t> *noisy = nullptr);
   bool takes_halves() const { return _half_demod != nullptr; }
   // noisy: of every 32 of d (TornLines::kMark), whether they are noise more than signal (null: not known).
-  void decode(const std::vector<float> &d, double t_end = 0, const uint8_t *noisy = nullptr);
-  // decode()'s side, ahead of the block after a hole in the stream: so many seconds of it are missing there.
+  // hole: hole() as of the demod() that made d.
+  void decode(const std::vector<float> &d, double t_end = 0, const uint8_t *noisy = nullptr, Hole hole = {});
+  // A hole in the stream, so many seconds of it missing. Ahead of demod(): missing(), ahead of the demod() of the block
+  // after it. The ridge and the clicks' repair hold the stream back, so it comes out in that block's output or a later
+  // one's: hole(), which goes with each block to decode(). Between the two halves, where whole outputs of demod() were
+  // dropped: lost(), decode()'s side, ahead of the decode() of the one after them.
+  void missing(double seconds);
+  Hole hole() const { return _hole; }
   void lost(double seconds);
   // At 10 MS/s the front end finds where to cut the band (seam.h), and a move of the cut through the signal makes a lock
   // from before it worthless. cuts(): demod()'s side, how many such moves lie ahead of the end of its last block. That goes
@@ -261,6 +274,8 @@ private:
   void bring_up(const cf *x, size_t n);
   Seam *_seam = nullptr;           // where the 10 MS/s band is cut (seam.h); null: not brought up
   unsigned _cuts = 0, _cuts_seen = 0;  // demod()'s side: cuts(); decode()'s: the last cut_at()
+  std::deque<Hole> _holes;         // demod()'s side: the holes on their way out, from the start of its next output ...
+  Hole _hole;                      // ... and hole()
   std::vector<float> _dbuf;
   std::atomic<PictureOpts> _picture;  // set_picture(): read by the decoder at each line
   // The carrier's offset from the stream centre (Hz), to bring to 0: the constructor's, for the front end's life (the

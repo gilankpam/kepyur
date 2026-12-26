@@ -83,6 +83,12 @@ void FrontEnd::bring_up(const cf *x, size_t n) {
   std::copy(_uxi.end() - D, _uxi.end(), _uxi.begin()), _uxi.resize(D);
 }
 
+// (The channel filter and the follower are late too, by some 30 samples: that falls into the line the hole cuts.)
+void FrontEnd::missing(double seconds) {
+  static_assert(Ridge::kDelay % TornLines::kMark == 0 && Clicks::kDelay % TornLines::kMark == 0);  // (decode()'s marks)
+  _holes.push_back({static_cast<size_t>((_ridge ? Ridge::kDelay : 0) + (_clicks ? Clicks::kDelay : 0)), seconds});
+}
+
 void FrontEnd::demod(const cf *xs, size_t n, std::vector<float> &out, std::vector<uint8_t> *noisy) {
   demod_any(xs, nullptr, nullptr, n, out, noisy);
 }
@@ -156,7 +162,6 @@ void FrontEnd::demod_any(const cf *xs, const uint16_t *hr, const uint16_t *hq, s
   // is seen to hold the wrong rows at a hand-over
   const auto late_marks = [&] {
     if ((!_ridge && !_clicks) || !_track || !noisy) return;
-    static_assert(Clicks::kDelay % TornLines::kMark == 0);
     const size_t then = _clicks ? Clicks::kDelay / TornLines::kMark : 0;  // (after the ridge)
     _late_marks.resize(std::max(_late_marks.size(), then + (_ridge ? Ridge::kDelay / TornLines::kMark : 0)), 0);
     for (uint8_t &g : *noisy) {
@@ -167,6 +172,10 @@ void FrontEnd::demod_any(const cf *xs, const uint16_t *hr, const uint16_t *hq, s
     }
   };
   const auto finish = [&] {
+    _hole = {};
+    for (; !_holes.empty() && _holes.front().at < out.size(); _holes.pop_front())
+      _hole = {_holes.front().at, _hole.seconds + _holes.front().seconds};
+    for (Hole &h : _holes) h.at -= out.size();
     if (_clicks) _clicks->run(out.data(), out.size(), _period.load(std::memory_order_relaxed));
     late_marks();
   };

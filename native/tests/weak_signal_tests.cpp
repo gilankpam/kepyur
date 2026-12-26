@@ -769,6 +769,63 @@ static void short_dips_leave_the_brightness() {
   }
 }
 
+// A signal whose sync depth changes for good, its picture with it (another transmitter on the channel, without a gap): the
+// depth is learnt anew (SyncLevels::measure), and the grey is what it was half a second later.
+static void another_sync_depth_is_learnt() {
+  DecoderOpts boost;
+  boost.follow_carrier = boost.ridge = boost.clicks = true;
+  const double above = 1.5;
+  for (const Tv *tv : kBothTv)
+    for (const float times : {0.6f, 1.5f}) {
+      Signal s = video(1.0, on_the_grid, nullptr, *tv);
+      for (size_t i = s.d.size() / 2; i < s.d.size(); i++) s.d[i] *= times;
+      const Watched w = watch(on_a_carrier(s, 99, above), above, boost);
+      const auto grey = [](const Picture &p) { return static_cast<int>(p.px[4 * (240 * 720 + 360) + 1]); };
+      CHECK(w.pics.size() > 40);
+      if (w.pics.size() <= 40) return;
+      const int before = grey(w.pics[15]), after = grey(w.pics.back());
+      const bool ok = std::abs(after - before) <= 4;
+      CHECK(ok);
+      if (shown(ok)) std::fprintf(stderr, "  %s, the depth times %.1f: a grey of %d, and then %d\n", tv->std.name, times, before, after);
+    }
+}
+
+// The follower's marks (FrontEnd::demod's noisy) come out as late as the clicks' repair makes the stream: those of a front
+// end with it are those of one without, Clicks::kDelay samples on.
+static void the_marks_wait_for_the_clicks_repair() {
+  const double above = 1.5;
+  const Signal s = bar_video(kNtscTv, 0.6);
+  std::vector<cf> x = on_a_carrier(s, 6, above);
+  const std::vector<cf> gone = on_a_carrier(s, -12, above);
+  for (size_t i = 0; i < x.size(); i++)
+    if (i % 23456 < 1500) x[i] = gone[i];
+  const auto marks = [&](bool clicks) {
+    DecoderOpts o;
+    o.follow_carrier = true, o.clicks = clicks;
+    FrontEnd fe(kFs, above * 1e6, [](const Frame &) {}, o);
+    std::vector<uint8_t> all, noisy;
+    std::vector<float> d;
+    for (size_t at = 0; at + 4096 <= x.size(); at += 4096) {
+      fe.demod(x.data() + at, 4096, d, &noisy);
+      fe.decode(d, 0, noisy.data());
+      all.insert(all.end(), noisy.begin(), noisy.end());
+    }
+    return all;
+  };
+  const std::vector<uint8_t> with = marks(true), without = marks(false);
+  // of the marks set in the second half (the filter is in), how many are set in the other so many marks on
+  const auto same = [&](size_t on) {
+    size_t set = 0, both = 0;
+    for (size_t i = without.size() / 2; i + on < with.size(); i++) set += without[i] != 0, both += without[i] && with[i + on];
+    return static_cast<double>(both) / static_cast<double>(std::max<size_t>(1, set));
+  };
+  constexpr size_t kLate = Clicks::kDelay / 32;  // (TornLines::kMark)
+  const bool ok = same(kLate) > 0.99 && same(0) < 0.5;
+  CHECK(ok);
+  if (shown(ok))
+    std::fprintf(stderr, "  %.2f of the marks are there %zu later, %.2f at once\n", same(kLate), kLate, same(0));
+}
+
 // ... and without the boost a signal that stays weak is drawn against the levels it has in the noise, nearer to each
 // other than the transmitter's: the picture's are too, and against the transmitter's own it would come out flat.
 static void a_weak_signal_keeps_its_contrast_without_the_boost() {
@@ -790,6 +847,64 @@ static void a_weak_signal_keeps_its_contrast_without_the_boost() {
   const bool ok = w.st.holding && after > 0.75 * before;
   CHECK(ok);
   if (shown(ok)) std::fprintf(stderr, "  %.0f of 255 between dark and bright, and weak %.0f (held: %d)\n", before, after, w.st.holding);
+}
+
+// Blocks missing ahead of demod() (the radio's), and outputs of demod() dropped on the way to decode() (its queue), of a
+// clean signal of bars, all lines alike: no row is torn, with the boost, which holds the stream back (Clicks::kDelay,
+// Ridge::kDelay), and without. (One line a hole is not drawn: it keeps what it had, which is the same.)
+static void a_hole_tears_no_line_with_the_boost() {
+  DecoderOpts boost;
+  boost.follow_carrier = boost.ridge = boost.clicks = true;
+  const double above = 1.5;
+  constexpr int kEvery = 37;  // blocks: the holes come at other places of a line and of a field
+  for (const Tv *tv : kBothTv) {
+    const std::vector<cf> x = on_a_carrier(bar_video(*tv, 0.7), 99, above);
+    for (const bool boosted : {false, true})
+      for (const auto &[ahead, behind] : {std::pair{1, 0}, std::pair{0, 1}, std::pair{2, 1}, std::pair{2, 2}}) {
+        std::vector<Picture> pics;
+        FrontEnd fe(kFs, above * 1e6, [&](const Frame &f) {
+          if (f.finished()) pics.push_back(Picture{std::vector<uint8_t>(f.data, f.data + static_cast<size_t>(f.width) * f.height * 4), f.times});
+        }, boosted ? boost : DecoderOpts{});
+        std::vector<float> d;
+        double missing = 0, dropped = 0;
+        size_t before = 0;  // pictures ahead of the first hole
+        int holes = 0;
+        for (int i = 0; static_cast<size_t>(i + 1) * 4096 <= x.size(); i++) {
+          const int k = i < 1500 ? -1 : (i - 1500) % kEvery;  // (0.3 s in: it has its colour)
+          if (k >= 0 && k < ahead) {
+            if (k == 0 && holes++ == 0) before = pics.size();
+            missing += 4096 / kFs;
+            continue;
+          }
+          if (missing > 0) fe.missing(std::exchange(missing, 0));
+          fe.demod(x.data() + static_cast<size_t>(i) * 4096, 4096, d);
+          if (k >= ahead && k < ahead + behind) {  // (what of the hole ahead comes out in it is gone with it)
+            if (k == 0 && holes++ == 0) before = pics.size();
+            dropped += 4096 / kFs + fe.hole().seconds;
+            continue;
+          }
+          if (dropped > 0) fe.lost(std::exchange(dropped, 0));
+          fe.decode(d, 0, nullptr, fe.hole());
+        }
+        CHECK(before > 5 && pics.size() > before + 10);
+        if (before <= 5 || pics.size() <= before + 10) return;
+        size_t torn = 0;
+        const std::vector<uint8_t> &still = pics[before - 1].px;
+        for (size_t p = before; p < pics.size(); p++)
+          for (size_t y = 4; y < static_cast<size_t>(tv->std.window.frame_lines()) - 4; y++) {
+            int off = 0;
+            for (size_t c = 0; c < 720; c++) off += std::abs(pics[p].px[4 * (y * 720 + c) + 1] - still[4 * (y * 720 + c) + 1]) > 40;
+            torn += off > 8;
+          }
+        const DecoderStats st = fe.stats();
+        const bool ok = torn == 0 && st.rephases == 0 && st.losses == 0;
+        CHECK(ok);
+        if (shown(ok))
+          std::fprintf(stderr, "  %s, boost %s, %d blocks missing and %d dropped: %.1f rows torn a hole (%d holes), %llu re-phases\n",
+                       tv->std.name, boosted ? "on" : "off", ahead, behind, static_cast<double>(torn) / holes, holes,
+                       (unsigned long long)st.rephases);
+      }
+  }
 }
 
 // The follower and the ridge together (FrontEnd::hand_over), on the same still scene. While the follower has a
@@ -1307,7 +1422,10 @@ static const TestCase kCases[] = {
     KP_CASE(clicks_go_and_posts_stay),
     KP_CASE(a_weak_picture_has_fewer_clicks),
     KP_CASE(short_dips_leave_the_brightness),
+    KP_CASE(another_sync_depth_is_learnt),
+    KP_CASE(the_marks_wait_for_the_clicks_repair),
     KP_CASE(a_weak_signal_keeps_its_contrast_without_the_boost),
+    KP_CASE(a_hole_tears_no_line_with_the_boost),
     KP_CASE(the_ridge_takes_over_under_the_follower),
     KP_CASE(the_noise_filter_takes_pals_grain_as_ntscs),
     KP_CASE(a_fade_leaves_no_lock_beside_the_signal),

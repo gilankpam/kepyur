@@ -196,6 +196,13 @@ watch has no zeros for them either. To try it: `kp_replay --burst 25 1 1 cut|zer
 Live, Chrome on a PAL camera at 40 MS/s, a minute each: 19 and 20 dark spells before (783 and 984 banks lost), none in
 three runs after (819 to 1248 lost). Quest 3S, the same camera at 40 MS/s, 3 minutes: 250 blocks dropped by the decode
 queue, no re-phase (that day before: 853 dropped and 96 re-phases, 3864 and 502).
+With Weak signal boost on the stream comes out of `demod` 4800 samples late (the ridge 3488, the clicks' repair 1312), and
+so does a hole ahead of it; one the decode queue makes does not. Told at once, the first kind tore the lines still on
+their way. So (2026-12-26) `FrontEnd::missing` takes a hole ahead of `demod`, `FrontEnd::hole` says where it comes out, and
+`decode` splits the block there; `FrontEnd::lost` is for the decode queue's alone. 25 analog recordings, 10 to 40 MS/s,
+up to three start points of 2.5 s, 5 holes of 8192 samples a second, rows that are not those of the same run without
+holes: 19014 → 11348 (most of what is left on `home-10` and `far-5770`, where 28 and 61 % of the lines lock), clean ones about 60
+a run → 0; boost off, and without holes: the same pictures as before. ctest `a_hole_tears_no_line_with_the_boost`. Not run live.
 
 **Brightness, contrast, saturation** (`PictureOpts`, -100 to 100 each, 0: the picture as sent): `Y' = Y (1 + c/100) +
 b/200` and `U', V' = U, V (1 + c/100) (1 + s/100)`, in black-to-white units, where a line becomes pixels and ahead of the
@@ -668,15 +675,12 @@ channel filter and the follower are in. Two samples next to each other more than
 either side are a click, unless the line above and the line below both have it too (a post, by multipath); its six
 samples get the middle one of the line above, the line below and what is either side. The stream is 1312 samples late
 for it, always. First tried by the envelope, which has to vanish at a click: on carriers with known clicks that found
-46 to 80 % of them, two samples 85 to 100 % (52 % behind a +-3.5 MHz filter, 12 % behind +-2.8).
+46 to 80 % of them, two samples 85 to 100 %.
 Five PAL takes at 20 MS/s, one antenna, lines that find their hsync (and re-phases), boost without → with: 91.05 → 92.95
 % (2 → 0), 91.74 → 93.01 (4 → 3), 94.51 → 96.21 (3 → 0), 95.65 → 96.82 (3 → 0), the strong one 97.55 both. Against
 the picture without the noise that was added: 21.8 → 23.2 dB and 24.6 → 24.4 (two ways, two depths of fade), 29.9 →
 30.8 at 8 dB, 34.4 → 34.5 at 12. `home-` and `pal-` at 10, 20 and 40 MS/s: within 0.1 dB with noise added, 70 dB and more
-or the same without. Dense clicks (a sky in a deep dip) are thinned out, not gone: the lines they would be filled from
-have them too. In the test's fade that leaves the lock beside the signal (`a_fade_leaves_no_lock_beside_the_signal`)
-the picture is back after 1.0 to 1.4 s and not 0.7 to 0.9; in 48 fades made on two recordings there was no difference.
-PC, demod: about 10 ms more a second of signal; a Quest 3S: 20 to 24 (below). Not run live.
+or the same without.
 
 **The levels keep their distance** (2026-12-26; `sync_levels.h`). One transmitter's levels slide by 1.7 MHz within every
 field (AC coupling: sky over ground), its sync 2.3 MHz deep all the while. In a dip of a few milliseconds one line's porch
@@ -687,9 +691,7 @@ Only drawn: put into the kept levels it lost `gone-for-good-20` 500 to 800 lines
 And not in a hold without the follower: noise flattens the picture as it does the levels (`home-40`, boost off: 2.7 → 6.4 %
 of the rows wrong with it, 2.5 without). Rows in a wrong brightness (two thirds of a row more than 30 of 255 off the
 middle of the five pictures around, of both versions), the five PAL takes above, boost on: 0.04 → 0.00 %, 4.0 → 1.1, 3.7 → 1.1, 0.7 → 0.1, 1.0 → 0.3.
-`kp_replay` prints that figure beside the lines locked, which say nothing of it (by its own pictures alone, so a camera that
-turns fast counts a little). ctest `short_dips_leave_the_brightness`, `a_weak_signal_keeps_its_contrast_without_the_boost`.
-Not run live.
+`kp_replay` prints that figure beside the lines locked, which say nothing of it.
 
 What the last two and the colour noise by place cost on a Quest 3S (2026-12-26, `kp_replay`, two antennas, one core at
 2.36 GHz, the app not running), ms of CPU a second of signal, combine + demod + decode, boost on: main (f9a240b) → colour noise
@@ -919,8 +921,8 @@ Limits:
 - Behind a narrow channel filter most spikes are too smooth to be found (52 % found at +-3.5 MHz, 12 % at +-2.8).
 - The picture comes one line (0.07 ms) later, and it costs 20 to 24 ms of CPU a second of signal on a
   Quest 3S (3 to 6 %), about 10 on the PC.
-- After one kind of simulated fade the picture is back after 1.0 to 1.4 s instead of 0.7 to 0.9. Not seen in 48 fades
-  made on two recordings.
+- After one kind of simulated fade (ctest `a_fade_leaves_no_lock_beside_the_signal`) the picture is back after 1.0 to
+  1.4 s instead of 0.7 to 0.9. Not seen in 48 fades made on two recordings.
 
 If a wider transmitter turns up: make the limit follow the sync depth, which the decoder now learns.
 
@@ -954,7 +956,8 @@ Record it flying until the picture breaks up, then compare:
 
 (`--b rec-b.cs16` for the second antenna.) It prints the lines locked and the rows in a wrong brightness; leave
 `--clicks` out to see what the dot repair does. A camera that turns fast raises the second number a little.
-Tests: `clicks_go_and_posts_stay`, `a_weak_picture_has_fewer_clicks`, `short_dips_leave_the_brightness`,
+Tests: `clicks_go_and_posts_stay`, `a_weak_picture_has_fewer_clicks`, `the_marks_wait_for_the_clicks_repair`,
+`short_dips_leave_the_brightness`, `another_sync_depth_is_learnt`,
 `a_weak_signal_keeps_its_contrast_without_the_boost`. The simulations of other hardware above are not among them.
 
 ## Analog Auto gain: how its numbers were chosen

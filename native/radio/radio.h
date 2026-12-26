@@ -351,7 +351,8 @@ private:
     float usb_q_ms, demod_ms;      // its bank's wait for the DSP thread; from there to the end of its demod
     Clock::time_point t_done;      // when the demod thread queued it
     std::vector<uint8_t> noisy = {};  // the carrier follower's marks of d (FrontEnd::decode; empty: none)
-    double span = 0, lost = 0;     // MBlock's
+    double span = 0, lost = 0;     // s of the stream it holds, and how many this queue let go of ahead of it
+    Hole hole = {};                // FrontEnd::hole() as of d (MBlock::lost, where it comes out)
     unsigned cuts = 0;             // FrontEnd::cuts() as of d
   };
   // latency (see note_display): the block being decoded (decode thread), sums over this second's frames

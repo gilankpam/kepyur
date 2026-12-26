@@ -990,11 +990,17 @@ DecoderStats FrontEnd::stats() const {
   return s;
 }
 
-void FrontEnd::decode(const std::vector<float> &d, double t_end, const uint8_t *noisy) {
+void FrontEnd::decode(const std::vector<float> &d, double t_end, const uint8_t *noisy, Hole hole) {
   // (the filter demod() has in use now: this block's, or with the two halves on two threads that of a block
   // a moment after it, which matters to a few lines' colour when the filter changes)
   if (_chan) _dec->filtered_by(_chan->in_use());
-  _dec->push_block(d.data(), d.size(), t_end, noisy);
+  size_t at = 0;
+  if (hole.seconds > 0) {
+    at = hole.at / TornLines::kMark * TornLines::kMark;
+    if (at) _dec->push_block(d.data(), at, t_end > 0 ? t_end - static_cast<double>(d.size() - at) / _fs_out : 0, noisy);
+    _dec->lost(hole.seconds);
+  }
+  _dec->push_block(d.data() + at, d.size() - at, t_end, noisy ? noisy + at / TornLines::kMark : nullptr);
   const double seconds = static_cast<double>(d.size()) / _fs_out;
   if (_stuck && _stuck->stuck(_dec->wanting(), seconds)) {
     KP_LOGI("video: lost lock (the signal scores %.2f without the filter, which was at %+.2f MHz), re-acquiring without it",
