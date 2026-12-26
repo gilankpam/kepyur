@@ -40,9 +40,13 @@ double next_watch(const std::vector<Pilot> &list, double resume_hz, int64_t scan
 // the best of this scan, else idle).
 bool drop_gone(std::vector<Pilot> &list, double resume_hz, int64_t scan_t0_ms);
 
-// The centres of one pass of a looping scan, in scan order, Hz, 40 MS/s and 20 MHz apart: 5652..5932 MHz (the common
-// bands), then with the low band 5370..5630 MHz.
-std::vector<double> scan_centres(bool low_band);
+// What a pass goes over: the common bands (A, B, E, F, R: 5645..5945 MHz), the low band (L: 5362..5621), or both.
+enum class ScanBand { Main, Low, Both };
+// The centres of one pass, in scan order, Hz, 40 MS/s and 20 MHz apart: main 5652..5932 MHz, low 5370..5630, both the
+// main ones first.
+std::vector<double> scan_centres(ScanBand band);
+// A band's outer steps hear past its end: what they find of the other band (the border 5635 MHz) is dropped from `list`.
+void drop_other_band(std::vector<Pilot> &list, ScanBand band);
 
 // One step of the 10 MS/s scan (Radio::set_narrow): the chip's centre and the carriers it covers (none: a filler).
 struct NarrowStep {

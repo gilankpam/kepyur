@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The radio's scan and watch through kp_sim (a recording played back as a tunable adapter, real time), on rec/
 (KEPYUR_REC). Skipped where the recording is not there.
-usage: check_sim.py KP_SIM"""
+usage: check_sim.py KP_SIM [scan|watch|weak]   (that part alone)"""
 import json, os, select, subprocess, sys, time
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
@@ -37,10 +37,50 @@ def check(cond, what, st):
     print('ok  ', what)
 
 
-def analog(sim):
+def analog_env():
     name = 'ab-still'  # 40 MS/s at 5770 MHz, a camera on R4, both antennas
     meta = json.load(open(os.path.join(AREC, name + '.json')))
-    env = dict(KP_SIM_FILE=os.path.join(AREC, name + '.cs16'), KP_SIM_CENTRE='%d' % meta['centre_hz'])
+    return name, dict(KP_SIM_FILE=os.path.join(AREC, name + '.cs16'), KP_SIM_CENTRE='%d' % meta['centre_hz'])
+
+
+def analog_scan(sim):
+    name, env = analog_env()
+    # the looping scan (survey): pass after pass over the main band, nothing watched
+    st, _ = run(sim, ['--survey'], 10, **env)
+    check(st['mode'] == 'scan' and st.get('passes', 0) >= 2 and [q['name'] for q in st['pilots']] == ['R4'],
+          '%s survey: still scanning after %d passes, R4 listed' % (name, st.get('passes', 0)), st)
+    passes = [s.get('passes', 0) for s in LINES]
+    first = next((i for i, s in enumerate(LINES) if s['pilots']), len(LINES))
+    check(passes == sorted(passes) and all('R4' in [q['name'] for q in s['pilots']] for s in LINES[first:]),
+          'survey: passes never go down (%s), R4 listed from line %d on' % (passes, first), st)
+    check({s.get('scan_steps') for s in LINES} == {15}, 'survey: 15 steps, the main band only', st)
+    def band_peak(what):
+        sp = json.loads(next((l for l in ERR if l.startswith('spectrum ')), 'spectrum {}')[9:])
+        near = [d for i, d in enumerate(sp.get('db', [])) if d is not None and abs(sp['first_mhz'] + i * sp['bin_mhz'] - 5769) <= 4]
+        check(near and max(near) >= 10, '%s: the band picture peaks at %.1f dB by R4' % (what, max(near or [0])), sp)
+    band_peak('survey')
+    # Low band 4 s in, in mid-pass: at once 14 steps, and the main band's channel gone for good
+    st, _ = run(sim, ['--survey', '--low-band-at', '4'], 10, **env)
+    low = [s for s in LINES if s.get('scan_steps') == 14]
+    before = [s for s in LINES if s.get('scan_steps') == 15]
+    check(any(s['pilots'] for s in before) and len(low) >= 4 and not any(s['pilots'] for s in low),
+          'low band: 14 steps, R4 off the list at once and not back', st)
+    st, _ = run(sim, ['--survey', '--low-band-at', '4'], 12, **{**env, 'KP_SIM_CENTRE': '5436800000'})
+    before = [s for s in LINES if s.get('scan_steps') == 15]
+    check(before and not any(s['pilots'] for s in before) and [q['name'] for q in st['pilots']] == ['L3'],
+          'low band: L3 listed, and only once the low band is on', st)
+    # the web's multi-window mode (Radio::set_narrow): every stream at 10 MS/s, the scan through the standard
+    # channels' 10 MHz placements (more steps than the 40 MS/s pass's 15)
+    st, _ = run(sim, ['--survey', '--narrow'], 14, **env)
+    steps = {s.get('scan_steps') for s in LINES if s.get('mode') == 'scan'}
+    check(steps and min(steps) > 15, 'narrow survey: more steps than the 40 MS/s pass (%s)' % steps, st)
+    check(any(abs(q['mhz'] - 5769) < 3 and q['name'] == 'R4' for q in st.get('pilots', [])),
+          'narrow survey: R4 listed (as R4, not B3, which shares its step)', st)
+    band_peak('narrow survey')
+
+
+def analog(sim):
+    name, env = analog_env()
     st, _ = run(sim, ['--scan'], 12, **env)
     p = st['pilots']
     check(len(p) == 1 and p[0]['name'] == 'R4' and p[0]['std'] in ('NTSC', 'PAL'),
@@ -53,30 +93,6 @@ def analog(sim):
     st, out = run(sim, ['--scan', '--frames'], 14, **env)
     check(len(st['pilots']) == 1 and st['video']['locked'] and len(out) > 100 * 720 * 480 * 4,
           '%s scan with --frames: R4 watched, %d MB of frames' % (name, len(out) >> 20), st)
-    # the looping scan (survey): pass after pass and nothing watched; the low band turned on 4 s in, from the next
-    # pass on (no restart: the passes go on counting, the list is kept)
-    st, _ = run(sim, ['--survey', '--low-band-at', '4'], 14, **env)
-    check(st['mode'] == 'scan' and st.get('passes', 0) >= 2 and [q['name'] for q in st['pilots']] == ['R4'],
-          '%s survey: still scanning after %d passes, R4 listed' % (name, st.get('passes', 0)), st)
-    passes = [s.get('passes', 0) for s in LINES]
-    first = next((i for i, s in enumerate(LINES) if s['pilots']), len(LINES))
-    check(passes == sorted(passes) and all('R4' in [q['name'] for q in s['pilots']] for s in LINES[first:]),
-          'survey: passes never go down (%s), R4 listed from line %d on' % (passes, first), st)
-    check(LINES[0].get('scan_steps') == 15 and any(s.get('scan_steps') == 29 for s in LINES),
-          'survey: 15 steps a pass, 29 once the low band is on (%s)' % [s.get('scan_steps') for s in LINES], st)
-    def band_peak(what):
-        sp = json.loads(next((l for l in ERR if l.startswith('spectrum ')), 'spectrum {}')[9:])
-        near = [d for i, d in enumerate(sp.get('db', [])) if d is not None and abs(sp['first_mhz'] + i * sp['bin_mhz'] - 5769) <= 4]
-        check(near and max(near) >= 10, '%s: the band picture peaks at %.1f dB by R4' % (what, max(near or [0])), sp)
-    band_peak('survey')
-    # the web's multi-window mode (Radio::set_narrow): every stream at 10 MS/s, the scan through the standard
-    # channels' 10 MHz placements (more steps than the 40 MS/s pass's 15)
-    st, _ = run(sim, ['--survey', '--narrow'], 14, **env)
-    steps = {s.get('scan_steps') for s in LINES if s.get('mode') == 'scan'}
-    check(steps and min(steps) > 15, 'narrow survey: more steps than the 40 MS/s pass (%s)' % steps, st)
-    check(any(abs(q['mhz'] - 5769) < 3 and q['name'] == 'R4' for q in st.get('pilots', [])),
-          'narrow survey: R4 listed (as R4, not B3, which shares its step)', st)
-    band_peak('narrow survey')
     # an idle stream follows too: opened at 40 MS/s, idle, then narrow (a second window opens) -> 10 MS/s
     st, _ = run(sim, ['--idle', '--narrow-at', '2'], 5, **env)
     fs = [s['fs'] for s in LINES]
@@ -158,12 +174,13 @@ def weak_analog(sim):
 
 
 def main():
-    if os.path.exists(os.path.join(AREC, 'ab-still.cs16')):
-        analog(sys.argv[1])
-    else:
-        print('skip: no', AREC)
-    if os.path.exists(os.path.join(AREC, 'snow40.cs16')):
-        weak_analog(sys.argv[1])
+    for part, rec, cases in (('scan', 'ab-still', analog_scan), ('watch', 'ab-still', analog), ('weak', 'snow40', weak_analog)):
+        if len(sys.argv) > 2 and sys.argv[2] != part:
+            continue
+        if os.path.exists(os.path.join(AREC, rec + '.cs16')):
+            cases(sys.argv[1])
+        else:
+            print('skip %s: no %s in %s' % (part, rec, AREC))
 
 
 if __name__ == '__main__':

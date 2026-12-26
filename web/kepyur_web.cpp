@@ -18,7 +18,7 @@
 //   ridge 0|1                  Settings' Weak signal boost (Radio::set_ridge), from the next bank
 //   watchrate 1|2|3|-1         analog watch at 40 / 20 / 10 MS/s or Auto, from the next watch (Settings' Analog rate)
 //   narrow 0|1                 every stream at 10 MS/s, from the next open, watch or scan; an idle stream at once
-//   survey 0|1                 loop the scan as the band picture (1 = the low band too)
+//   survey 0|1                 loop the scan as the band picture (1 = the low band, 0 = the main one)
 //   spectrum LO_HZ HI_HZ       text = the band picture's JSON (as Native.spectrum)
 //   test RATE_SEL SECS         stream test (?debug)
 // Events: "status" every 250 ms.

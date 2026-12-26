@@ -2,7 +2,7 @@
 // same program against a recording played back as a tunable adapter (tools/sim_receiver.cpp).
 //   kp_live --scan                          scan, then watch the best pilot
 //   kp_live --survey                        the looping scan (Radio::survey: pass after pass, nothing watched)
-//   ... --low-band-at S                     after S seconds, the looping scan takes the low band too
+//   ... --low-band-at S                     after S seconds, the looping scan goes over to the low band
 //   kp_live --watch 5769                    watch one frequency (MHz), whether or not anything is there
 //   kp_live --test 1 60                     stream test: rate_sel (1 = 40 MS/s, 2 = 20 MS/s), seconds
 //   kp_live --idle                          open the adapter and stay idle (the stream runs, nothing tuned)

@@ -61,9 +61,10 @@ public:
   // not watched.
   void scan(double prefer_hz = 0);
   // The looping scan (the Android apps): pass after pass over the bands, nothing watched, each pass's spectrum into
-  // the band picture (spectrum_json). A pass is the common bands, then the low band when low_band; after each pass the
-  // pilots it did not see are dropped (rules.h drop_unseen). Called while one runs: only the flag changes, from the
-  // next pass on (no new pass, the list kept). scan(), watch() and stop_scan() end it.
+  // the band picture (spectrum_json). A pass is the low band when low_band, else the common bands; only that band's
+  // pilots are listed (rules.h drop_other_band), and after each pass those it did not see are dropped (drop_unseen).
+  // Called for the other band while one runs: it starts there at once; for the same band: nothing changes. scan(),
+  // watch() and stop_scan() end it.
   void survey(bool low_band);
   // Tune to hz and decode it. Needs no scan and nothing has to be there.
   void watch(double hz);
@@ -78,8 +79,8 @@ public:
   // Auto at 40 again.
   void set_watch_rate(int rate_sel);
   // Web multi-window: while on, every stream is 10 MS/s (rate_sel 3): open, idle, every watch whatever set_watch_rate
-  // says, and the scan, which steps through narrow_scan_plan of the standard channels (main band, then the low band as
-  // now) instead of 40 MHz spans. From the next open, watch or scan pass; an idle stream retunes at once. Off (the
+  // says, and the scan, which steps through narrow_scan_plan of the standard channels (of the
+  // band scanned) instead of 40 MHz spans. From the next open, watch or scan pass; an idle stream retunes at once. Off (the
   // default): as before.
   void set_narrow(bool on);
   // Gain from the next tune on. >= kGainAuto (the default): one of three rungs, 30 dB for a weak signal, 15 or 0 for
@@ -179,7 +180,7 @@ private:
   // pass's first). True when it was its pass's last.
   bool scan_next();
   // A step's sightings into the list; after a pass's last step (last), what next.
-  void scan_found(const std::vector<Pilot> &found, bool last);
+  void scan_found(std::vector<Pilot> found, bool last);
   void handle_test(Bank &b);
   // Debug recording, by the watch in hand: record_begin gives how many of this bank's ns samples to write to
   // _rec (and _rec_b), 0 when none; record_wrote closes the take when it is complete.
@@ -227,7 +228,8 @@ private:
   uint64_t _rec_left = 0, _rec_samples = 0;
   double _rec_fs = 0, _rec_centre = 0, _rec_shift = 0;
   std::vector<Pilot> _pilots;
-  bool _loop = false, _low_band = false;  // survey(): a looping scan; its pass takes the low band
+  bool _loop = false;                     // survey(): a looping scan
+  ScanBand _scan_band = ScanBand::Both;   // what its pass goes over (scan(): both)
   uint64_t _passes = 0;                   // the looping scan's finished passes
   double _at_hz = 0;                      // the hardware centre of the scan step being taken
   BandMap _band{5300e6, 6000e6, 0.5e6};   // every scan step's spectrum

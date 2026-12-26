@@ -68,14 +68,22 @@ static void test_scan_prefers_watched_over_best() {
   assert(next_watch(list, 0, kT0) == 5658e6);
 }
 
-static void test_scan_centres_without_low_band() {
-  auto c = scan_centres(false);
-  assert(c.size() == 15 && c.front() == 5652e6 && c.back() == 5932e6);
+static void test_scan_centres_of_each_band() {
+  const auto m = scan_centres(ScanBand::Main), l = scan_centres(ScanBand::Low), b = scan_centres(ScanBand::Both);
+  assert(m.size() == 15 && m.front() == 5652e6 && m.back() == 5932e6);
+  assert(l.size() == 14 && l.front() == 5370e6 && l.back() == 5630e6);
+  assert(b.size() == 29 && b.front() == 5652e6 && b.back() == 5630e6);
 }
 
-static void test_scan_centres_with_low_band() {
-  auto c = scan_centres(true);
-  assert(c.size() == 29 && c[15] == 5370e6 && c.back() == 5630e6);
+static void test_a_band_lists_only_its_own() {
+  const std::vector<Pilot> all{A(5645e6, 30, kNow), A(5621e6, 30, kNow), A(5362e6, 30, kNow), A(5945e6, 30, kNow)};
+  auto m = all, l = all, b = all;
+  drop_other_band(m, ScanBand::Main);
+  drop_other_band(l, ScanBand::Low);
+  drop_other_band(b, ScanBand::Both);
+  assert(m.size() == 2 && m[0].hz == 5645e6 && m[1].hz == 5945e6);  // E4 is the main band's
+  assert(l.size() == 2 && l[0].hz == 5621e6 && l[1].hz == 5362e6);  // L8 the low band's
+  assert(b.size() == 4);
 }
 
 static void test_drop_unseen_keeps_seen_in_pass() {
@@ -429,8 +437,8 @@ int main() {
   test_drop_oldest_tells_the_next();
   test_analog_centre();
   test_analog_gain();
-  test_scan_centres_without_low_band();
-  test_scan_centres_with_low_band();
+  test_scan_centres_of_each_band();
+  test_a_band_lists_only_its_own();
   test_drop_unseen_keeps_seen_in_pass();
   test_scan_nothing_ever();
   test_scan_nothing_keeps_watched_channel();

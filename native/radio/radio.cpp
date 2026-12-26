@@ -306,15 +306,19 @@ void Radio::scan(double prefer_hz) {
   else if (_mode == Mode::Watch) _resume_hz = _watch_hz;
   else _resume_hz = 0;
   _loop = false, _passes = 0;
+  _scan_band = ScanBand::Both;
   _mode = Mode::Scan;
   _mode_epoch++;
 }
 
 void Radio::survey(bool low_band) {
   std::lock_guard<std::mutex> l(_m);
-  _low_band = low_band;
+  const ScanBand band = low_band ? ScanBand::Low : ScanBand::Main;
+  const bool same = band == _scan_band;
+  _scan_band = band;
+  drop_other_band(_pilots, band);
   _band.forget(5300e6, 6000e6, now_ms() - 60000);  // (as fpvDROID's sweep start; the toggle too, for a stale L picture)
-  if (_mode == Mode::Scan && _loop) return;  // (read at the next pass's start)
+  if (_mode == Mode::Scan && _loop && same) return;
   _loop = true, _passes = 0;
   _mode = Mode::Scan;
   _mode_epoch++;
@@ -567,18 +571,17 @@ void Radio::handle_scan(Bank &b) {
 void Radio::plan_pass() {
   std::vector<ScanStep> plan;
   std::lock_guard<std::mutex> l(_m);  // (status_json and stop_scan read _plan and _step)
-  // the common bands first (A, B, E, F, R: 5645..5945), then the low band (L: 5362..5621)
   _scan_rate = _narrow ? 3 : 1;
   if (_narrow) {
     for (const auto &[lo, hi] : {std::pair{5645.0, 5945.0}, {5300.0, 5640.0}}) {
-      if (lo < 5645 && _loop && !_low_band) break;
+      if (_scan_band == (lo < 5645 ? ScanBand::Main : ScanBand::Low)) continue;
       std::vector<double> cs;
       for (const FpvChannel &ch : fpv_channels())
         if (ch.mhz >= lo && ch.mhz <= hi) cs.push_back(ch.mhz * 1e6);
       for (const NarrowStep &n : narrow_scan_plan(cs)) plan.push_back({n.centre_hz, n.carriers_hz});
     }
   } else {
-    for (double hz : scan_centres(!_loop || _low_band)) plan.push_back({hz, {}});
+    for (double hz : scan_centres(_scan_band)) plan.push_back({hz, {}});
   }
   _plan.swap(plan);
   _step = 0;
@@ -593,7 +596,7 @@ bool Radio::scan_next() {
       std::lock_guard<std::mutex> l(_m);
       loop = _loop;
     }
-    if (loop) plan_pass();  // the next pass at once, the low band as it is asked for now
+    if (loop) plan_pass();  // the next pass at once
   }
   // start the next retune now; the chip settles while this step is analysed
   if (_step < _plan.size()) {
@@ -603,8 +606,9 @@ bool Radio::scan_next() {
   return last;
 }
 
-void Radio::scan_found(const std::vector<Pilot> &found, bool last) {
+void Radio::scan_found(std::vector<Pilot> found, bool last) {
   std::lock_guard<std::mutex> l(_m);
+  drop_other_band(found, _scan_band);  // (also of a step taken before the band was switched)
   merge_pilots(_pilots, found);
   if (!last || _mode_epoch != _epoch_seen) return;  // (a mode asked for meanwhile stands)
   if (_loop) {  // (scan_next has started the next pass: _loop changes only with a new mode)
