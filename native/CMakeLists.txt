@@ -107,6 +107,12 @@ if(NOT ANDROID)
   target_compile_options(kp_spectrum_tests PRIVATE -O1 -g -Wall -Wextra -UNDEBUG)
   add_test(NAME spectrum COMMAND kp_spectrum_tests)
   set_tests_properties(spectrum PROPERTIES LABELS kp)
+  # the picture a scan step keeps of the video it finds
+  add_executable(kp_snapshot_tests tests/snapshot_tests.cpp)
+  target_link_libraries(kp_snapshot_tests PRIVATE kepyur_dsp)
+  target_compile_options(kp_snapshot_tests PRIVATE -O2 -Wall -Wextra)
+  add_test(NAME snapshot COMMAND kp_snapshot_tests)
+  set_tests_properties(snapshot PROPERTIES LABELS kp)
 
   # the adapter's DC filter undone, on a carrier put through a model of the chip (fpvDROID's tests)
   add_executable(kp_dc_tests tests/dc_restore_tests.cpp)

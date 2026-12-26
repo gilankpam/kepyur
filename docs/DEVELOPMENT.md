@@ -546,20 +546,39 @@ layer (its quad's pose) instead of redrawing the pixels. The lines marked `short
 2026-12-20. The phone's and the Quest's Channels screen is a scan screen: the band's spectrum on the left, the
 channel list on the right.
 
-- **Survey and scan.** `Radio::survey(low_band)` (Android only) is a scan that loops: pass after pass until a
-  pick, Stop or leaving, each pass dropping the pilots it did not see. `Radio::scan()` is as before, one pass and then
-  watch: the web version and the tools use it. The low band is read at the start of each pass.
-- **Steps.** 40 MS/s, 20 MHz apart: 15 steps (5652 to 5932 MHz), 29 with the low band (5370 to 5630 MHz, scanned after the main band; `scan()` for the web and tools always takes it, 29 steps). On
-  the simulator a pass takes about 2 s, about 5 s with the low band.
+- **Survey and scan.** `Radio::survey(low_band)` (phone, Quest and web) is a scan that loops: pass after pass until a
+  pick, Stop or leaving, each pass dropping the pilots it did not see. `Radio::scan()` is one pass and then watch: the
+  tools use it.
+- **One band at a time** (2026-12-26). A survey's pass is the main band or, with Low band on, the low band alone; the
+  border is 5635 MHz. A switch takes effect at once: the pass starts over and the other band's pilots leave the list.
+  The switch is remembered, so an empty list says when it is on.
+- **Steps.** 40 MS/s, 20 MHz apart: 15 steps for the main band (5652 to 5932 MHz), 14 for the low one (5370 to
+  5630 MHz); `scan()` takes both, 29. On the simulator a pass of the main band takes 2.8 s with one channel on air.
+- **Channel pictures** (2026-12-26). A step with a hump is decoded to tell whether it is video (`check_video`); the last
+  whole picture of that decode, 240 x 180, is kept with the pilot. The status has only its number (`"pic"`), and the
+  app asks for the picture by it (`Radio::snapshot`), so a picture never lands on another channel's row. The newest one
+  wins, also when the sighting is too weak to replace the measurements. Older than 15 s it is dimmed.
+  - The capture is 120 ms (180 ms at 10 MS/s), it was 90: the first whole picture is there after 77 to 100 ms, the one
+    with all its colour after 94 to 120 ms, at 10 MS/s up to 178 ms (recordings of a few cameras, NTSC and PAL).
+  - The check judges at 90 ms and at the end, and either is enough. At the end alone, a signal that faded in the added
+    time lost its channel. 40 start points in each of 9 recordings (10, 20 and 40 MS/s): none lost, two recordings
+    list one start more.
+  - It costs 0.03 s a pass and channel at 40 MS/s, 0.09 s at 10 MS/s (simulator on a PC). The added capture is the
+    same everywhere, the decoding is not: a slower CPU takes longer.
+  - Limits: a signal too weak for the check is not listed, so has no picture, as before. A picture is one instant: it
+    can be torn or grey where the signal dips. The
+    capture has no room to spare for the colour: a camera that locks slower than ours can give a grey or tinted one.
 - **Band picture.** fpvDROID's `BandMap` (upstream 6f9343c, `native/dsp/spectrum.cpp`): 5300 to 6000 MHz in 0.5 MHz
   bins, each step's 12 ms spectrum fed into it. `Radio::spectrum_json` gives it to the app (`Native.spectrum`); the
   chart rules (axis, peak labels) are in `Spectrum.kt`.
 - **Quest.** Opening the menu does not scan; Scan starts it. Closing the menu window (Home included) during a scan
   ends it and goes back to the channel watched before.
 - **Test.** `kp_live --survey` and `--low-band-at S` (low band on after S seconds); ctest `sim` has a survey case
-  (passes never go down, 15 then 29 steps, the picture peaks at the VTX), `spectrum` the band picture's tests.
+  (passes never go down, 15 steps then 14, the band picture peaks at the VTX, the channel has a new picture each pass), `spectrum` the band picture's tests,
+  `snapshot` the channel picture's. `kp_live --survey --snapshots PREFIX` writes the channel pictures as files.
 
-Not verified: nothing of this on a phone, a Quest or a real adapter; the simulator's times above are the only ones.
+Not verified: the channel pictures and the one-band scan were not run on a phone, a Quest or a real adapter; the
+simulator's times above are the only ones.
 
 ## Two antennas
 

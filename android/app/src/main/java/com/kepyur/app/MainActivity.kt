@@ -512,7 +512,7 @@ open class MainActivity : Activity() {
         if (testRunning && m == "idle") {
             s.optJSONObject("test")?.let { if (it.optBoolean("done")) { testResults.add(it.toString()); nextTest() } }
         }
-        panel.render(rs, watching, channels, prefs.last)
+        panel.render(rs, watching, channels, prefs.last, prefs.wide, prefs.lowBand)
         if (spectrum.isShown) {   // not into a hidden pane (the Quest's, while its menu is closed or on another page)
             val axis = spectrumAxis(prefs.lowBand)
             spectrum.show(parseSpectrum(Native.spectrum(axis.start, axis.endInclusive)), rs.pilots, prefs.lowBand,
@@ -736,9 +736,9 @@ open class MainActivity : Activity() {
 
     // Stop pauses the scan and keeps the session (and the screen); Scan starts it again
     internal fun newPanel(ctx: Context) = ChannelPanel(ctx, { p -> pick(Tuned(p.mhz * 1e6)) }, { openScan() }, { Native.stopScan() },
-        { openTune() }, { leaveScan() }, { pick(it) }, { openSettings() })
+        { openTune() }, { leaveScan() }, { pick(it) }, { openSettings() }, Native::snapshot)
 
-    // the low band from the next pass of a running scan; a paused one takes it when Scan starts it again
+    // a running scan goes over to the other band at once; a paused one when Scan starts it again
     internal fun newSpectrum(ctx: Context) = SpectrumPane(ctx, { p -> pick(Tuned(p.mhz * 1e6)) }, { on ->
         prefs.lowBand = on
         if (lastRs?.mode == "scan") Native.survey(on)

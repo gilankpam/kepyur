@@ -35,6 +35,18 @@ test('cmd_times_out', async () => {
   expect(await caught).toBe('timeout: open');
 });
 
+test('a_late_reply_is_not_the_next_ones', async () => { // the bridge answers every command, in order, however late
+  vi.useFakeTimers();
+  const worker = fakeWorker({ silent: ['snapshot'] });
+  const radio = createRadio(worker, { timeoutMs: 15000 });
+  const first = radio.cmd('snapshot 1').catch((e) => e.message);
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(await first).toBe('timeout: snapshot');
+  const second = radio.cmd('snapshot 2');
+  for (const text of ['one', 'two']) worker.onmessage({ data: { t: 'ev', json: { ev: 'reply', cmd: 'snapshot', ok: true, text } } });
+  expect((await second).text).toBe('two');
+});
+
 test('connect_happy_path', async () => {
   let stateAtOpen = null;
   const s = setup({ replies: { open: () => { stateAtOpen = s.app.state; return { ok: true, text: 'USB 3' }; } } });
@@ -361,6 +373,27 @@ test('survey_again_keeps_the_channel_to_go_back_to', async () => {
   s.app.survey(true); // the Low band toggle, or Scan after Stop
   s.app.endSurvey(null);
   expect(s.worker.sent.at(-1)).toBe('watch 5658000000');
+});
+
+test('snapshot_is_the_pictures_bytes_or_null', async () => {
+  const whole = 'BwcH'.repeat((240 * 180 * 4) / 3); // every byte 7
+  const s = setup({ replies: { snapshot: [whole, { ok: false, text: 'gone' }, 'AAAA'] } });
+  await s.app.connect(false);
+  const got = await s.app.snapshot(5);
+  expect(s.worker.sent.at(-1)).toBe('snapshot 5');
+  expect([got.length, got[0], got.at(-1)]).toEqual([240 * 180 * 4, 7, 7]);
+  expect(await s.app.snapshot(5)).toBe(null); // its channel was dropped meanwhile
+  expect(await s.app.snapshot(5)).toBe(null); // not a whole picture
+});
+
+test('a_long_reply_is_cut_in_the_log', async () => { // a picture is 230 KB of text
+  const radio = createRadio(fakeWorker({ replies: { snapshot: 'A'.repeat(5000), open: 'USB 3' } }));
+  const log = [];
+  radio.on('log', (t) => log.push(t));
+  expect((await radio.cmd('snapshot 1')).text.length).toBe(5000);
+  await radio.cmd('open');
+  expect(log.every((t) => t.length < 250)).toBe(true);
+  expect(log.at(-1)).toBe('< open: USB 3');
 });
 
 test('spectrum_and_close', async () => {

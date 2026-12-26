@@ -11,9 +11,15 @@ int Pilot::bars() const { return snr_bars(snr_db); }
 void merge_pilots(std::vector<Pilot> &list, const std::vector<Pilot> &found) {
   for (const auto &f : found) {
     auto it = std::find_if(list.begin(), list.end(), [&](const Pilot &p) { return std::fabs(p.hz - f.hz) < 4e6; });
-    if (it == list.end()) list.push_back(f);
-    else if (f.snr_db < it->snr_db - 3) it->seen_ms = f.seen_ms;
+    if (it == list.end()) {
+      list.push_back(f);
+      continue;
+    }
+    const uint64_t id = it->id;
+    const auto [pic_id, pic] = f.pic ? std::pair{f.pic_id, f.pic} : std::pair{it->pic_id, it->pic};
+    if (f.snr_db < it->snr_db - 3) it->seen_ms = f.seen_ms;
     else *it = f;
+    it->id = id, it->pic_id = pic_id, it->pic = pic;
   }
   std::stable_sort(list.begin(), list.end(), [](const Pilot &a, const Pilot &b) {
     if (a.bars() != b.bars()) return a.bars() > b.bars();
@@ -42,12 +48,18 @@ bool drop_gone(std::vector<Pilot> &list, double resume_hz, int64_t scan_t0_ms) {
 // analog scan: a hump up to ~13 MHz wide is fully inside some step's span
 constexpr double kScanStep = 20e6;
 
-std::vector<double> scan_centres(bool low_band) {
+std::vector<double> scan_centres(ScanBand band) {
   std::vector<double> c;
-  for (double hz = 5652e6; hz <= 5940e6; hz += kScanStep) c.push_back(hz);
-  if (low_band)
+  if (band != ScanBand::Low)
+    for (double hz = 5652e6; hz <= 5940e6; hz += kScanStep) c.push_back(hz);
+  if (band != ScanBand::Main)
     for (double hz = 5370e6; hz <= 5630e6; hz += kScanStep) c.push_back(hz);
   return c;
+}
+
+void drop_other_band(std::vector<Pilot> &list, ScanBand band) {
+  if (band == ScanBand::Both) return;
+  std::erase_if(list, [&](const Pilot &p) { return (p.hz < 5635e6) != (band == ScanBand::Low); });
 }
 
 std::vector<NarrowStep> narrow_scan_plan(const std::vector<double> &carriers_hz) {

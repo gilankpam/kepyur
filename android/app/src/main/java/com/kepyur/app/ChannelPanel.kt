@@ -1,6 +1,7 @@
 package com.kepyur.app
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.text.TextUtils
@@ -13,13 +14,21 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.nio.ByteBuffer
 import kotlin.math.abs
 
-fun rowState(p: Pilot, watching: Boolean): Pair<String, Tone> = when {
-    watching -> "Watching" to Tone.ACCENT
-    p.ageS <= 15 -> "Live" to Tone.MUTED
-    else -> "seen ${p.ageS}s ago" to Tone.CAUTION
+/** What an empty list says under its title. Low band is remembered, so it may be on from another day. */
+fun emptyText(scanning: Boolean, lowBand: Boolean) = when {
+    lowBand -> "Only the low band is scanned. Turn off Low band for the usual channels."
+    scanning -> "Still scanning. A channel shows up here as soon as a video transmitter powers on."
+    else -> "Tap Scan to look again."
 }
+
+const val SNAP_W = 240; const val SNAP_H = 180   // dsp/snapshot.h
+const val LIVE_S = 15L   // heard this lately: live
+
+/** The channel was not heard lately (the scan stopped): its picture is an old one, and dimmed. */
+fun isStale(p: Pilot) = p.ageS > LIVE_S
 
 // pilots come only from scans: a channel watched from Last used or by hand gets a row of its own, first
 fun panelRows(pilots: List<Pilot>, w: Watch?): List<Pilot> =
@@ -45,15 +54,16 @@ fun pilotLabel(p: Pilot, channels: List<Channel>) =
  *  the start screen: held open, Last used on top. */
 class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: () -> Unit, onStop: () -> Unit,
                    private val onTuneManually: () -> Unit, onClose: () -> Unit, private val onLast: (Tuned) -> Unit,
-                   onSettings: () -> Unit) : LinearLayout(ctx) {
-    private class Row(val p: Pilot, val view: LinearLayout, val bar: View, val name: TextView, val state: TextView,
-                      val bars: SignalBars) { var tone: Tone? = null }
+                   onSettings: () -> Unit, private val snapshot: (Long) -> ByteArray?) : LinearLayout(ctx) {
+    private class Row(val p: Pilot, val view: LinearLayout, val bar: View, val pic: ImageView, val name: TextView,
+                      val bars: SignalBars) { var on: Boolean? = null; var shown: Bitmap? = null }
 
     private val count = label(ctx, "", 12f, 500, K.TEXT3, mono = true)
     private val rows = LinearLayout(ctx)
     private val list = ScrollView(ctx)
     private val empty = LinearLayout(ctx)
     private val items = ArrayList<Row>()
+    private val pics = HashMap<Long, Bitmap>()   // the listed channels' pictures by number (the rows are made anew with each pass)
     private val close = ImageView(ctx)
     private val lastRow = LinearLayout(ctx)
     private val lastName = label(ctx, "", 14f, 600, K.ACCENT, mono = true)
@@ -134,7 +144,7 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
         })
     }
 
-    fun render(s: RadioStatus, watching: Tuned?, channels: List<Channel>, last: Tuned?) {
+    fun render(s: RadioStatus, watching: Tuned?, channels: List<Channel>, last: Tuned?, wide: Boolean, lowBand: Boolean) {
         val scanning = s.mode == "scan"
         // Last used: one tap back to it while nothing is watched
         val showLast = watching == null && last != null
@@ -151,12 +161,12 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
         val nothing = ps.isEmpty()
         if (nothing) {
             emptyTitle.put(if (scanning) "Nothing on air yet" else "Scan paused")
-            emptyBody.put(if (scanning) "Still scanning. A channel shows up here as soon as a video transmitter powers on."
-                          else "Tap Scan to look again.")
+            emptyBody.put(emptyText(scanning, lowBand))
         }
         empty.visibility = if (nothing) VISIBLE else GONE
         list.visibility = if (nothing) GONE else VISIBLE
 
+        pics.keys.retainAll(ps.mapTo(HashSet()) { it.pic })
         // ages and bars tick every status; the rows themselves only change when the list does
         if (!sameRows(ps)) {
             rows.removeAllViews(); items.clear()
@@ -165,17 +175,26 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
         for ((i, r) in items.withIndex()) {
             val p = ps[i]
             val on = watching != null && abs(watching.hz - p.mhz * 1e6) < 4e6
-            val (word, tone) = rowState(p, on)
-            r.state.put(word)
-            if (r.tone != tone) {   // restyle only on a change: setTextColor and setBackgroundColor allocate
-                r.tone = tone
-                r.state.setTextColor(toneColor(tone))
+            val pic = picture(p.pic)
+            if (r.shown !== pic) { r.shown = pic; r.pic.setImageBitmap(pic) }
+            r.pic.alpha = if (isStale(p)) 0.35f else 1f
+            // the camera's 4:3 as the picture is shown: stretched to 16:9, else cropped to the box
+            r.pic.scaleType = if (wide) ImageView.ScaleType.FIT_XY else ImageView.ScaleType.CENTER_CROP
+            if (r.on != on) {   // restyle only on a change: setTextColor and setBackgroundColor allocate
+                r.on = on
+                r.view.isSelected = on   // said by a screen reader
                 r.name.setTextColor(if (on) K.ACCENT else K.TEXT)
                 r.bar.setBackgroundColor(if (on) K.ACCENT else 0)
                 r.view.setBackgroundColor(if (on) K.SELECTED else 0)
             }
             if (r.bars.level != p.bars) r.bars.level = p.bars
         }
+    }
+
+    /** The picture with this number; null: none (yet), or its channel has just left the list. */
+    private fun picture(id: Long): Bitmap? = if (id == 0L) null else pics[id] ?: snapshot(id)?.let { px ->
+        Bitmap.createBitmap(SNAP_W, SNAP_H, Bitmap.Config.ARGB_8888)
+            .apply { copyPixelsFromBuffer(ByteBuffer.wrap(px)) }.also { pics[id] = it }
     }
 
     private fun sameRows(ps: List<Pilot>) = ps.size == items.size && items.indices.all {
@@ -190,18 +209,15 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
         }
         val bar = View(context)
         v.addView(bar, LayoutParams(dp(3f), -1))
+        val pic = ImageView(context).apply {   // (without a picture: its ground)
+            background = box(K.RAISED, 5f, context); foreground = box(0, 5f, context, K.LINE)
+            clipToOutline = true
+        }
+        v.addView(pic, LayoutParams(dp(76f), dp(43f)).apply { marginStart = dp(9f) })
         val name = label(context, pilotLabel(p, channels), 15f, 600, K.TEXT, mono = true)
-        val state = label(context, "", 12f, 500, K.TEXT3)
-        val col = LinearLayout(context).apply { orientation = VERTICAL }
-        col.addView(name)
-        col.addView(LinearLayout(context).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            addView(sourceBadge(context, p.std.ifEmpty { "Analog" }))
-            addView(state, LayoutParams(-2, -2).apply { marginStart = dp(8f) })
-        }, LayoutParams(-2, -2).apply { topMargin = dp(6f) })
-        v.addView(col, LayoutParams(0, -2, 1f).apply { marginStart = dp(13f) })
+        v.addView(name, LayoutParams(0, -2, 1f).apply { marginStart = dp(12f) })
         val bars = SignalBars(context)
         v.addView(bars, LayoutParams(-2, -2).apply { marginStart = dp(10f); marginEnd = dp(16f) })
-        return Row(p, v, bar, name, state, bars)
+        return Row(p, v, bar, pic, name, bars)
     }
 }

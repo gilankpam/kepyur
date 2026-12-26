@@ -2,12 +2,13 @@
 // same program against a recording played back as a tunable adapter (tools/sim_receiver.cpp).
 //   kp_live --scan                          scan, then watch the best pilot
 //   kp_live --survey                        the looping scan (Radio::survey: pass after pass, nothing watched)
-//   ... --low-band-at S                     after S seconds, the looping scan takes the low band too
+//   ... --low-band-at S                     after S seconds, the looping scan goes over to the low band
 //   kp_live --watch 5769                    watch one frequency (MHz), whether or not anything is there
 //   kp_live --test 1 60                     stream test: rate_sel (1 = 40 MS/s, 2 = 20 MS/s), seconds
 //   kp_live --idle                          open the adapter and stay idle (the stream runs, nothing tuned)
 //   ... --antennas 2|best                   both of the adapter's antennas: combined, or the better one at a
 //                                           time (default 1: antenna A)
+//   ... --snapshots PREFIX                  each picture of a listed channel, as PREFIX-NAME-NUMBER.ppm
 //   ... --stop-after S                      end the scan after S seconds (watch what it found, else idle)
 //   ... --retune S MHZ                      after S seconds, watch MHZ instead
 //   ... --rate 40|20|10|auto                the watch's sample rate, MS/s (default 20; auto: Radio::set_watch_rate)
@@ -26,6 +27,7 @@
 //                                           (PAL: 720x576)
 // Status JSON goes to stderr once a second; on exit, `spectrum ` and the band picture's JSON (5630..5955 MHz).
 #include <map>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -38,6 +40,7 @@
 
 #include "log.h"
 #include "radio.h"
+#include "snapshot.h"
 
 using namespace kp;
 static std::atomic<bool> g_stop{false};
@@ -45,7 +48,8 @@ static std::atomic<bool> g_stop{false};
 int main(int argc, char **argv) {
   std::string mode = "scan";
   double mhz = 5769, secs = 60, rec_secs = 0, stop_after = -1, retune_s = -1, retune_mhz = 0, low_band_at = -1, narrow_at = -1, gain = Radio::kGainAuto;
-  std::string rec_prefix;
+  std::string rec_prefix, snap_prefix;
+  uint64_t snap_last = 0;
   int rate = 1, watch_rate = 2;
   Diversity diversity = Diversity::One;
   bool frames = false, strips = false, stabilize = false, ridge = false, undc = true, narrow = false;
@@ -63,6 +67,7 @@ int main(int argc, char **argv) {
       const std::string r = argv[++i];
       watch_rate = r == "auto" ? kRateAuto : r == "40" ? 1 : r == "10" ? 3 : 2;
     }
+    else if (k == "--snapshots" && i + 1 < argc) snap_prefix = argv[++i];
     else if (k == "--stop-after" && i + 1 < argc) stop_after = std::atof(argv[++i]);
     else if (k == "--retune" && i + 2 < argc) { retune_s = std::atof(argv[++i]); retune_mhz = std::atof(argv[++i]); }
     else if (k == "--frames") frames = true;
@@ -79,7 +84,7 @@ int main(int argc, char **argv) {
     else if (k == "-v") set_log_debug(true);
     else {
       std::fprintf(stderr, "usage: kp_live [--scan [--stop-after SECONDS] | --survey [--low-band-at SECONDS] | --idle | --watch MHZ [--retune SECONDS MHZ] | --test RATE_SEL SECONDS] "
-                           "[--antennas 1|2|best] [--rate 40|20|10|auto] [--gain DB|auto] [--record SECONDS PREFIX] [--frames] [--strips] [--stabilize] [--ridge] [--narrow] [--narrow-at SECONDS] [-v]\n");
+                           "[--antennas 1|2|best] [--rate 40|20|10|auto] [--gain DB|auto] [--record SECONDS PREFIX] [--frames] [--strips] [--stabilize] [--ridge] [--narrow] [--narrow-at SECONDS] [--snapshots PREFIX] [-v]\n");
       return 2;
     }
   }
@@ -137,6 +142,20 @@ int main(int argc, char **argv) {
       low_band_at = -1;
     }
     if (tick % 10) continue;
+    if (!snap_prefix.empty()) {
+      uint64_t newest = snap_last;
+      for (const Pilot &p : radio.pilots()) {
+        if (p.pic_id <= snap_last) continue;
+        newest = std::max(newest, p.pic_id);
+        const auto px = radio.snapshot(p.pic_id);
+        FILE *f = px.empty() ? nullptr : std::fopen((snap_prefix + "-" + p.name + "-" + std::to_string(p.pic_id) + ".ppm").c_str(), "wb");
+        if (!f) continue;
+        std::fprintf(f, "P6\n%d %d\n255\n", kSnapWidth, kSnapHeight);
+        for (size_t i = 0; i < px.size(); i += 4) std::fwrite(&px[i], 1, 3, f);
+        std::fclose(f);
+      }
+      snap_last = newest;
+    }
     const std::string st = radio.status_json();
     std::fprintf(stderr, "%s\n", st.c_str());
     if (mode == "test" && st.find("\"done\":true") != std::string::npos) break;

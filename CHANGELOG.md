@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **See who is on a channel before you pick it** (phone, Quest and web): each channel the scan finds shows a picture from
+  its camera, a new one on every pass, dimmed when it is old. Tried on recordings, not live.
+- **Low band scans the low band only** (phone, Quest and web): it used to add it to the main one. Off, the scan takes the
+  main band only, and a switch takes effect at once. It is remembered, and an empty list tells you when it is on.
 - **No more rainbow snow on a weak signal** (phone, Quest and web): in short dips parts of the picture filled with specks of
   every colour, because the decoder judged the colour's noise at the edge of each line only. It now looks in the picture
   itself, and smooths the colour just where it is noisy. PAL and NTSC, all sample rates. Colours are a little paler there.

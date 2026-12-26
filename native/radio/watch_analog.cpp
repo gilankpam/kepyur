@@ -19,7 +19,11 @@ namespace {
 constexpr double kEdge = 16.5e6;     // usable +- span at 40 MS/s (BW40 DFIR is flat to ~17 MHz)
 constexpr double kEdge10 = 4.4e6;    // ... at 10 MS/s (the chip's 10 MHz channel: rules.h narrow_centre)
 constexpr double kNearCarrier = 3e6;  // a narrow step: a hump this close to a standard channel makes it a candidate
-constexpr double kCapture = 0.09;    // s of IQ per scan step (60 ms acquisition + ~300 lines)
+// s of IQ per scan step with a candidate: the check's 90 ms (check_video) and on to a whole picture in colour, which at
+// 10 MS/s comes later (the band's cut moved, seam.h, and the signal acquired again). Measured on recordings of a few
+// cameras: a whole picture after 77-100 ms, one in full colour after 94-120 ms, at 10 MS/s up to 178. So there is room
+// for the picture but none for its colour: from a camera that locks slower it can be grey or tinted.
+constexpr double capture_s(double fs) { return fs < 20e6 ? 0.18 : 0.12; }
 constexpr double kPsdSpan = 0.012;   // s of it for the spectrum
 
 #if defined(__aarch64__)
@@ -552,7 +556,7 @@ void Radio::scan_analog(Bank &b) {
     _cap.emplace_back(static_cast<int16_t>(wsdr::la_i(w)), static_cast<int16_t>(wsdr::la_q(w)));
   }
   if (_cap.size() < _cap_need) return;
-  if (_cap_need < static_cast<size_t>(kCapture * fs)) {
+  if (_cap_need < static_cast<size_t>(capture_s(fs) * fs)) {
     // spectrum first: a step with no candidate is done now; otherwise keep capturing for the sync check
     std::vector<cf> x(_cap.size());
     for (size_t i = 0; i < _cap.size(); i++) x[i] = cf(_cap[i].real(), _cap[i].imag());
@@ -581,7 +585,7 @@ void Radio::scan_analog(Bank &b) {
       _humps.swap(cand);
     }
     if (!_humps.empty()) {
-      _cap_need = static_cast<size_t>(kCapture * fs);
+      _cap_need = static_cast<size_t>(capture_s(fs) * fs);
       return;
     }
   }
@@ -596,12 +600,13 @@ void Radio::scan_analog_done() {
   for (size_t i = 0; i < x.size(); i++) x[i] = cf(_cap[i].real(), _cap[i].imag());
   std::vector<Pilot> found;
   for (const auto &h : _humps) {
-    const auto vc = check_video(x.data(), x.size(), fs, h.offset_hz);
+    auto vc = check_video(x.data(), x.size(), fs, h.offset_hz);
     const double mhz = (centre + h.offset_hz) / 1e6;
     KP_LOGI("scan: %.1f MHz hump %+.2f MHz (%.1f MHz wide, %.1f dB) -> %s %s lock %.2f", centre / 1e6,
             h.offset_hz / 1e6, h.width_hz / 1e6, h.snr_db, vc.video ? "VIDEO" : "no video", vc.std_name, vc.lock);
     if (!vc.video) continue;
     Pilot pl;
+    pl.id = ++_pilot_id;
     pl.hz = mhz * 1e6;
     const auto *ch = nearest_channel(mhz);
     pl.name = ch ? ch->name : "";
@@ -609,6 +614,10 @@ void Radio::scan_analog_done() {
     pl.snr_db = h.snr_db;
     pl.width_hz = h.width_hz;
     pl.seen_ms = now_ms();
+    if (!vc.picture.empty()) {
+      pl.pic_id = ++_pic_id;
+      pl.pic = std::make_shared<const std::vector<uint8_t>>(std::move(vc.picture));
+    }
     found.push_back(pl);
   }
   _cap.clear();

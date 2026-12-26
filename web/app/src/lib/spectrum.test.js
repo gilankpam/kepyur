@@ -29,15 +29,12 @@ describe('spectrum', () => {
   it('live_part_of_the_pass', () => {
     expect(isLive(5500, 0)).toBe(true);
     expect(isLive(5635, 5700)).toBe(true); expect(isLive(5750, 5700)).toBe(false);
-    expect(isLive(5500, 5700)).toBe(false);
     expect(isLive(5400, 5450)).toBe(true); expect(isLive(5500, 5450)).toBe(false);
-    expect(isLive(5800, 5450)).toBe(true);
-    expect(isLive(5620, 5630)).toBe(true); expect(isLive(5900, 5630)).toBe(true);
   });
 
   it('axis_ranges', () => {
     expect(spectrumAxis(false)).toEqual([5630, 5955]);
-    expect(spectrumAxis(true)).toEqual([5340, 5955]);
+    expect(spectrumAxis(true)).toEqual([5340, 5640]);
   });
 
   it('labels_at_highest_bin_near_pilot', () => {
@@ -64,9 +61,9 @@ describe('spectrum', () => {
 
   it('axis_channels_low_band', () => {
     const all = [...raceband, ...low];
-    expect(axisChannels(true, all).length).toBe(16);
-    expect(axisChannels(true, all)[0].name).toBe('L1');
-    expect(axisChannels(false, all).length).toBe(8);
+    const names = (band) => Array.from({ length: 8 }, (_, i) => `${band}${i + 1}`);
+    expect(axisChannels(true, all).map((c) => c.name)).toEqual(names('L'));
+    expect(axisChannels(false, all).map((c) => c.name)).toEqual(names('R'));
   });
 
   it('top_follows_the_peak_in_15_db_steps_never_under_45', () => {

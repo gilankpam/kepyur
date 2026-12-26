@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "snapshot.h"
+
 namespace kp {
 
 // fpvDROID's (32c072e: carrier_span.cpp's); fft_inplace below stays kepyur's own
@@ -357,16 +359,30 @@ std::vector<Carrier> find_carriers(const std::vector<float> &db, double first_hz
   return out;
 }
 
+// s of IQ enough to tell video by: 60 ms of acquisition and ~300 lines
+constexpr double kJudgeS = 0.09;
+
 VideoCheck check_video(const cf *x, size_t n, double fs, double offset_hz) {
-  DecoderOpts o;
-  FrontEnd fe(fs, offset_hz, nullptr, o);
-  fe.feed(x, n);
-  const DecoderStats s = fe.stats();
   VideoCheck r;
-  r.video = s.acquisitions > 0 && s.lines > 200 && s.lock_recent > 0.6f;
-  r.std_name = s.std_name;
-  r.lock = s.lock_recent;
-  r.dev_mhz = 3.5f * (s.blank - s.tip);
+  FrontEnd fe(fs, offset_hz, [&](const Frame &f) {
+    if (f.finished()) r.picture = shrink_rgba(f.data, f.width, f.height, kSnapWidth, kSnapHeight);
+  });
+  const auto judge = [&] {
+    const DecoderStats s = fe.stats();
+    const bool video = s.acquisitions > 0 && s.lines > 200 && s.lock_recent > 0.6f;
+    if (r.video && !video) return;
+    r.video = video;
+    r.std_name = s.std_name;
+    r.lock = s.lock_recent;
+    r.dev_mhz = 3.5f * (s.blank - s.tip);
+  };
+  // judged at kJudgeS and at the end: what comes after is there for the picture, and does not lose a channel
+  const size_t first = std::min(n, static_cast<size_t>(kJudgeS * fs));
+  fe.feed(x, first);
+  judge();
+  fe.feed(x + first, n - first);
+  judge();
+  if (!r.video) r.picture.clear();
   return r;
 }
 

@@ -1,8 +1,7 @@
 // ported from android/app/src/test/java/com/kepyur/app/PanelTest.kt, case for case
 import { test, expect } from 'vitest';
-import { rowState } from './panel.js';
+import { isStale, emptyText } from './panel.js';
 import { diversityFrom } from './prefs.js';
-import { Tone } from './tone.js';
 
 test('diversity_first_read', () => {
   expect(diversityFrom(null, null)).toBe('combine');
@@ -15,8 +14,13 @@ test('diversity_first_read', () => {
 
 const p = (age) => ({ mhz: 5695.0, name: 'R2', std: 'NTSC', bars: 3, ageS: age });
 
-test('row_state_live_stale', () => {
-  expect(rowState(p(3))).toEqual(['Live', Tone.MUTED]);
-  expect(rowState(p(15))).toEqual(['Live', Tone.MUTED]);
-  expect(rowState(p(30))).toEqual(['seen 30s ago', Tone.CAUTION]);
+test('a_picture_is_old_after_15_s', () => {
+  expect([3, 15, 16, 30].map((s) => isStale(p(s)))).toEqual([false, false, true, true]);
+});
+
+test('an_empty_list_says_which_band', () => {
+  expect(emptyText(true, false)).toBe('Looking across the 5.8 GHz band…');
+  expect(emptyText(false, false)).toBe('Nothing found');
+  for (const scanning of [true, false])
+    expect(emptyText(scanning, true)).toBe('Only the low band is scanned. Turn off Low band for the usual channels.');
 });

@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -17,17 +18,20 @@ namespace kp {
 
 // A video signal a scan found.
 struct Pilot {
+  uint64_t id = 0;       // its own number for as long as it is listed: hz moves from pass to pass (2.5 MHz in pal-40)
   double hz = 0;         // carrier, as measured
   std::string name;      // nearest standard channel ("R4"), "" if none
   std::string std_name;  // NTSC / PAL
   float snr_db = 0;      // the hump over the noise floor
   double width_hz = 0;   // the hump's width: where the video's energy lies (a 10 MS/s watch places the chip by it)
   int64_t seen_ms = 0;   // steady-clock ms of the last scan that saw it
+  uint64_t pic_id = 0;   // its last picture's number, a new one for each (0: none yet) ...
+  std::shared_ptr<const std::vector<uint8_t>> pic;  // ... and the picture (dsp/snapshot.h)
   int bars() const;      // 1..4
 };
 
 // Merge sightings into `list`. The same pilot (within 4 MHz) is replaced by the newer sighting unless that has over
-// 3 dB less SNR, then only seen_ms is updated. Sorted best first: most bars, then SNR.
+// 3 dB less SNR, then only seen_ms is updated; its picture is the newest one either way, its id the first one. Sorted best first: most bars, then SNR.
 void merge_pilots(std::vector<Pilot> &list, const std::vector<Pilot> &found);
 
 // What to watch after a scan that began at scan_t0_ms; 0 = go idle. In order: the listed pilot within 4 MHz of
@@ -40,9 +44,13 @@ double next_watch(const std::vector<Pilot> &list, double resume_hz, int64_t scan
 // the best of this scan, else idle).
 bool drop_gone(std::vector<Pilot> &list, double resume_hz, int64_t scan_t0_ms);
 
-// The centres of one pass of a looping scan, in scan order, Hz, 40 MS/s and 20 MHz apart: 5652..5932 MHz (the common
-// bands), then with the low band 5370..5630 MHz.
-std::vector<double> scan_centres(bool low_band);
+// What a pass goes over: the common bands (A, B, E, F, R: 5645..5945 MHz), the low band (L: 5362..5621), or both.
+enum class ScanBand { Main, Low, Both };
+// The centres of one pass, in scan order, Hz, 40 MS/s and 20 MHz apart: main 5652..5932 MHz, low 5370..5630, both the
+// main ones first.
+std::vector<double> scan_centres(ScanBand band);
+// A band's outer steps hear past its end: what they find of the other band (the border 5635 MHz) is dropped from `list`.
+void drop_other_band(std::vector<Pilot> &list, ScanBand band);
 
 // One step of the 10 MS/s scan (Radio::set_narrow): the chip's centre and the carriers it covers (none: a filler).
 struct NarrowStep {

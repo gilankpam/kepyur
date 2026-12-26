@@ -9,3 +9,4 @@ rec/
 docs/superpowers/
 node_modules/
 .kotlin/
+__pycache__/

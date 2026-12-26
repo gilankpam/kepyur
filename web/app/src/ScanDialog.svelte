@@ -5,12 +5,11 @@
   import Button from './widgets/Button.svelte';
   import Toggle from './widgets/Toggle.svelte';
   import SignalBars from './widgets/SignalBars.svelte';
-  import SourceBadge from './widgets/SourceBadge.svelte';
+  import Snapshot from './widgets/Snapshot.svelte';
   import SpectrumChart from './SpectrumChart.svelte';
-  import { rowState, pilotLabel } from './lib/panel.js';
+  import { emptyText, isStale, pilotLabel } from './lib/panel.js';
   import { spectrumAxis } from './lib/spectrum.js';
   import { scanHeader, watchersOf } from './lib/windows.js';
-  import { Tone, toneVar } from './lib/tone.js';
   import { AppState } from './lib/signal.js';
   let { shell, onpick, onclose, ontune, onsettings } = $props();
 
@@ -49,17 +48,12 @@
     return () => clearInterval(t);
   });
 
-  // the low band from the next pass of a running scan; a stopped one takes it when Scan starts it again
+  // a running scan goes over to the other band at once; a stopped one when Scan starts it again
   function toggleLow() {
     lowBand = shell.prefs.lowBand = !lowBand;
     if (scanning) app.survey(lowBand);
   }
 
-  function row(p) {
-    const ws = watchersOf(p.mhz * 1e6, others, n);
-    const [word, tone] = ws.length ? [`Watching · window ${ws.join(', ')}`, Tone.ACCENT] : rowState(p);
-    return { on: ws.length > 0, word, tone };
-  }
 </script>
 
 <div class="scrim" onclick={onclose} role="presentation"></div>
@@ -92,18 +86,19 @@
       </div>
     {/if}
     <div class="list">
-      {#each pilots as p (p.mhz)}
-        {@const r = row(p)}
-        <button class="row" class:on={r.on} onclick={() => onpick(p.mhz * 1e6)}>
+      {#each pilots as p (p.id)}
+        {@const ws = watchersOf(p.mhz * 1e6, others, n)}
+        <button class="row" class:on={ws.length > 0} onclick={() => onpick(p.mhz * 1e6)}>
           <span class="mark"></span>
+          <Snapshot {app} id={p.pic} stale={isStale(p)} />
           <span class="rcol">
             <span class="name">{pilotLabel(p, app?.channels ?? [])}</span>
-            <span class="meta"><SourceBadge std={p.std || 'Analog'} /><span class="state" style:color={toneVar(r.tone)}>{r.word}</span></span>
+            {#if ws.length}<span class="state">Watching · window {ws.join(', ')}</span>{/if}
           </span>
           <SignalBars level={p.bars} />
         </button>
       {:else}
-        <p class="empty">{scanning ? 'Looking across the 5.8 GHz bands…' : 'Nothing found'}</p>
+        <p class="empty">{emptyText(scanning, lowBand)}</p>
       {/each}
     </div>
     <div class="rule"></div>
@@ -150,11 +145,11 @@
   .row:hover { background: var(--raised); }
   .mark { width: 3px; align-self: stretch; }
   .on .mark { background: var(--accent); }
-  .rcol { flex: 1; display: flex; flex-direction: column; gap: 6px; margin-left: 13px; min-width: 0; }
+  .rcol { flex: 1; display: flex; flex-direction: column; gap: 6px; margin-left: 12px; min-width: 0; }
   .name { font: 600 15px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .on .name { color: var(--accent); }
-  .meta { display: flex; align-items: center; gap: 8px; }
-  .state { font: 500 12px var(--sans); }
+  .state { font: 500 12px var(--sans); color: var(--accent); }
+  .row :global(canvas) { margin-left: 9px; }
   .row :global(.bars) { margin: 0 16px 0 10px; }
   .foot { flex: none; display: flex; gap: 8px; padding: 10px 12px; }
   .grow { flex: 1; display: grid; }

@@ -17,7 +17,8 @@ export function createRadio(worker, { timeoutMs = 15000, readyMs = 30000 } = {})
     else if (m.t === 'ev') {
       const e = typeof m.json === 'string' ? JSON.parse(m.json) : m.json;
       if (e.ev === 'reply') {
-        fire('log', `< ${e.cmd}: ${e.text}`);
+        const text = String(e.text ?? '');
+        fire('log', `< ${e.cmd}: ${text.length > 200 ? `${text.slice(0, 200)}…` : text}`); // (a snapshot is 230 KB)
         const q = waiting.get(e.cmd);
         const w = q?.shift();
         if (w) {
@@ -48,8 +49,7 @@ export function createRadio(worker, { timeoutMs = 15000, readyMs = 30000 } = {})
       return new Promise((resolve, reject) => {
         const w = { resolve, timer: 0 };
         w.timer = setTimeout(() => {
-          const q = waiting.get(op);
-          q?.splice(q.indexOf(w), 1);
+          // (it stays in the queue: its answer still comes, and must not go to the next one)
           reject(new Error(`timeout: ${op}`));
         }, timeoutMs);
         if (!waiting.has(op)) waiting.set(op, []);

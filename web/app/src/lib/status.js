@@ -15,7 +15,7 @@ export function parseStatus(json) {
     mode: o.mode ?? 'idle', freqHz: num(o.freq_hz), scanStep: num(o.scan_step), scanSteps: num(o.scan_steps), watch,
     antSnrDb: Array.isArray(o.ant_snr_db) ? o.ant_snr_db.map((x) => (typeof x === 'number' ? x : NaN)) : [],
     snrDb: 'snr_db' in o && o.snr_db != null ? num(o.snr_db, NaN) : null,
-    pilots: (o.pilots ?? []).map((p) => ({ mhz: num(p.mhz), name: p.name ?? '', std: p.std ?? '', bars: num(p.bars), ageS: num(p.age_s) })),
+    pilots: (o.pilots ?? []).map((p) => ({ id: num(p.id), mhz: num(p.mhz), name: p.name ?? '', std: p.std ?? '', bars: num(p.bars), ageS: num(p.age_s), pic: num(p.pic) })),
     dspLoad: num(o.dsp_load), dropped: num(o.dropped), decodeDropped: num(o.decode_dropped), gainDb: num(o.gain_db),
     latency: o.latency ?? {}, chip: o.chip ?? '', usb3: o.usb3 === true,
     antActive: typeof o.ant_active === 'number' ? o.ant_active : null, // Diversity "Best": the antenna receiving now (0 = A)
