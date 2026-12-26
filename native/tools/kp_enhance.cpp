@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <thread>
 
+#include "lost_fields.h"
 #include "repair.h"
 
 using namespace kp;
@@ -18,6 +19,7 @@ int main(int argc, char **argv) {
   const int notes_fd = open(argv[2], O_RDONLY);
   if (!in || !out || notes_fd < 0) return std::perror("kp_enhance"), 1;
   const NotesReader notes(notes_fd);
+  const std::vector<bool> lost = lost_fields(notes);
   const size_t fields = notes.fields(), size = static_cast<size_t>(720 * height * 3 / 2);
   constexpr size_t kPiece = 50, kReach = Repair::kReach;
 
@@ -37,6 +39,7 @@ int main(int argc, char **argv) {
     for (size_t i = 0; ok && i < n.size(); i++) {
       ok = std::fread(picture.data(), 1, size, in) == size;
       hand.push_back(field_of(picture.data(), height, std::move(n[i])));
+      hand.back().lost = lost[have + i];
     }
     ok = ok && repair.run(hand, first - at, count, [&](size_t, const uint8_t *i420) {
       picture_of(i420, height, picture.data());

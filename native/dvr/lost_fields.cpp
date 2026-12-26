@@ -1,0 +1,66 @@
+// Which fields of a recording are static and nothing else. See lost_fields.h.
+#include "lost_fields.h"
+
+#include <algorithm>
+
+namespace kp {
+
+namespace {
+
+// Where only noise is, the carrier's reading (RowNote::over, as the file has it) is 2.4 to 3.8 on average over a field, and
+// up to 2 % of the rows are taken for having a sync: measured on two takes whose signal goes away (20 and 40 MS/s) and on
+// four faded into noise (10, 20, 40 MS/s), two antennas, Weak signal boost on and off. From 4 to 4.6 on the repair gets a
+// faint picture out of what looks like static, so the line is no higher: static that is not found becomes a softer grey,
+// no harm, and that happens with one antenna at 40 MS/s (4.6, made up) and often at 10 (the reading is missing or too high
+// where the channel takes the noise beside the signal that it goes by).
+constexpr double kNoise = 4, kSyncs = 0.03;
+constexpr int kAround = 2;           // looked at over so many fields either side, no further away than kNear: single ones waver
+constexpr uint64_t kNear = 9000;     // 0.1 s
+constexpr uint64_t kLeast = 45000;   // half a second: less is a dropout, which the repair fills
+
+struct Sum {
+  uint64_t pts;
+  double over = 0, known = 0, syncs = 0, rows = 0;
+};
+Sum sum_of(const StoredField &f) {
+  Sum s{f.pts};
+  for (const RowNote &r : f.rows) {
+    s.rows++, s.syncs += (r.flags & RowNote::kLocked) != 0;
+    for (const uint8_t o : r.over)
+      if (o != RowNote::kUnknown) s.over += o, s.known++;
+  }
+  return s;
+}
+
+}  // namespace
+
+std::vector<bool> lost_fields(const NotesReader &notes) {
+  std::vector<Sum> all;
+  std::vector<StoredField> some;
+  for (size_t at = 0; at < notes.fields(); at += NotesWriter::kChunk) {
+    const size_t n = std::min(NotesWriter::kChunk, notes.fields() - at);
+    if (notes.read(at, n, some))
+      for (const StoredField &f : some) all.push_back(sum_of(f));
+    else all.resize(at + n, Sum{0});
+  }
+  const size_t n = all.size();
+  std::vector<bool> noise(n), lost(n);
+  for (size_t i = 0; i < n; i++) {
+    double over = 0, known = 0, syncs = 0, rows = 0;
+    for (size_t k = i - std::min<size_t>(i, kAround); k < std::min(n, i + kAround + 1); k++)
+      if (std::max(all[k].pts, all[i].pts) - std::min(all[k].pts, all[i].pts) < kNear) over += all[k].over, known += all[k].known, syncs += all[k].syncs, rows += all[k].rows;
+    // (most of it has to be known)
+    noise[i] = known > rows * RowNote::kCells / 2 && over <= kNoise * known && syncs <= kSyncs * rows;
+  }
+  for (size_t i = 0; i < n;) {
+    size_t end = i + 1;
+    while (noise[i] && end < n && noise[end]) end++;
+    // from the last field that shows something to the next one: where the decoder drew nothing there was no more to see
+    const uint64_t from = all[i ? i - 1 : 0].pts, to = all[std::min(end, n - 1)].pts;
+    if (noise[i] && to - from >= kLeast) std::fill(lost.begin() + static_cast<long>(i), lost.begin() + static_cast<long>(end), true);
+    i = end;
+  }
+  return lost;
+}
+
+}  // namespace kp

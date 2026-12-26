@@ -182,7 +182,7 @@ int main(int argc, char **argv) {
 #endif
   double fade_hz = 0, fade_k = 2;
   unsigned fade_seed = 1;
-  double offset = NAN, start = 0, seconds = 0, cnr = 0, fs = 40e6, mix = 0;
+  double offset = NAN, start = 0, seconds = 0, cnr = NAN, fs = 40e6, mix = 0;
   bool frames = false, woven = false, as20 = false, stabilize = false, only_b = false, select = false, undc = false;
   PictureOpts pic;
   int skew = -1;
@@ -420,7 +420,7 @@ int main(int argc, char **argv) {
   std::mt19937 rng(1);
   std::normal_distribution<float> nd(0.f, 1.f);
   float noise_sd = 0;
-  if (cnr > 0) {  // add white noise for this carrier-to-noise ratio in an 18 MHz video channel
+  if (!std::isnan(cnr)) {  // add white noise for this carrier-to-noise ratio in an 18 MHz video channel
     double p = 0;
     const size_t n = read_block(1 << 16);
     for (size_t i = 0; i < n; i++) p += std::norm(x[i]);
