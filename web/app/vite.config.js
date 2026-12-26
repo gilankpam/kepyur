@@ -18,5 +18,6 @@ export default defineConfig({
   base: './', // GitHub Pages serves the site under /kepyur/
   define: { __BUILD__: JSON.stringify(build) },
   build: { outDir: '../../build/web/site', emptyOutDir: true, target: 'es2022' },
-  test: { environment: 'node', include: ['src/**/*.test.js'] },
+  resolve: process.env.VITEST ? { conditions: ['browser'] } : undefined, // (test-env.js)
+  test: { environment: './test-env.js', include: ['src/**/*.test.js'] },
 });

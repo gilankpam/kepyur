@@ -1,4 +1,5 @@
 // The app's state and actions: MainActivity.kt's connect / render / pick / scan / settings, mapped to WebUSB.
+import { untrack } from 'svelte';
 import { parseStatus } from './status.js';
 import { parseChannels } from './channels.js';
 import { SignalTracker, AppState, Sheet, sheetFor } from './signal.js';
@@ -6,6 +7,7 @@ import { DIV_BEST, DIV_COMBINE } from './kinds.js';
 import { cutLog, reportText } from './report.js';
 import { rateSel } from './prefs.js';
 import { parseSpectrum } from './spectrum.js';
+import { SNAP_W, SNAP_H } from './panel.js';
 
 // T4U v3, T3U, T3U Plus; BUFFALO WI-U3-866DHP; Realtek's own 8812BU id (public/pin.js has a copy: the worker counts the same ones)
 export const ADAPTERS = [0x0115, 0x012d, 0x0138].map((productId) => ({ vendorId: 0x2357, productId }))
@@ -56,7 +58,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     attachCanvas: (c) => { const off = c.transferControlToOffscreen(); radio.post({ t: 'canvas', canvas: off }, [off]); },
 
     connect, retry, pick, command: (t) => cmd(t), stopScan, setPref, startUsbTest, details, report, logLines: () => log,
-    setNarrow, survey, endSurvey, spectrum, close,
+    setNarrow, survey, endSurvey, spectrum, snapshot, close,
     get unplugged() { return app.flying && app.state === AppState.NO_ADAPTER; },
   });
 
@@ -351,6 +353,14 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
   async function spectrum(loHz, hiHz) {
     const r = await cmd(`spectrum ${Math.round(loHz)} ${Math.round(hiHz)}`).catch(() => null); // polled: a timeout is a missed frame
     return r?.ok ? parseSpectrum(r.text) : null;
+  }
+
+  /** The scan's picture with this number (a pilot's pic), SNAP_W x SNAP_H RGBA; null: gone, or no answer. */
+  async function snapshot(id) {
+    const r = await untrack(() => cmd(`snapshot ${id}`)).catch(() => null); // (asked from an effect: the log it writes is state)
+    if (!r?.ok) return null;
+    const px = Uint8ClampedArray.from(atob(r.text), (c) => c.charCodeAt(0));
+    return px.length === SNAP_W * SNAP_H * 4 ? px : null;
   }
 
   // the window closed: the radio too (a stuck one cannot hold the close up past its timeout)

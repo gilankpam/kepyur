@@ -20,12 +20,14 @@
 //   narrow 0|1                 every stream at 10 MS/s, from the next open, watch or scan; an idle stream at once
 //   survey 0|1                 loop the scan as the band picture (1 = the low band, 0 = the main one)
 //   spectrum LO_HZ HI_HZ       text = the band picture's JSON (as Native.spectrum)
+//   snapshot ID                text = the picture with this number (status "pilots", "pic"), RGBA in base64; else "gone"
 //   test RATE_SEL SECS         stream test (?debug)
 // Events: "status" every 250 ms.
 #include <emscripten.h>
 #include <emscripten/threading.h>
 #include <libusb.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -65,6 +67,18 @@ std::string jstr(const std::string &s) {
     o += c;
   }
   return o + "\"";
+}
+
+std::string base64(const std::vector<uint8_t> &b) {
+  static const char *abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string o;
+  o.reserve((b.size() + 2) / 3 * 4);
+  for (size_t i = 0; i < b.size(); i += 3) {
+    const size_t n = std::min<size_t>(3, b.size() - i);
+    const uint32_t w = b[i] << 16 | (n > 1 ? b[i + 1] << 8 : 0) | (n > 2 ? b[i + 2] : 0);
+    for (size_t k = 0; k < 4; k++) o += k <= n ? abc[w >> (18 - 6 * k) & 63] : '=';
+  }
+  return o;
 }
 
 void reply(const std::string &cmd, bool ok, const std::string &text) {
@@ -202,6 +216,11 @@ void run(const std::string &line) {
       double lo = 0, hi = 0;
       if (!args(lo, hi)) return;
       reply(op, true, g_radio->spectrum_json(lo, hi));
+    } else if (op == "snapshot") {
+      uint64_t id = 0;
+      if (!args(id)) return;
+      const auto px = g_radio->snapshot(id);
+      reply(op, !px.empty(), px.empty() ? "gone" : base64(px));
     } else if (op == "test") {
       int r = 2;
       double secs = 20;

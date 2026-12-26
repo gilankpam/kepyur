@@ -81,6 +81,7 @@ export function fakeSite(n) {
         return 'closed';
       },
       spectrum: (line) => w.spectrum(line),
+      snapshot: (line) => fakePicture(Number(line.split(' ')[1])),
     } });
     const i = workers.push(w);
     fakeScenario(w, { lose: n === 4 && i === 3 });
@@ -89,12 +90,30 @@ export function fakeSite(n) {
   return { usb, makeWorker, workers };
 }
 
+/** A sky and a ground, a tint and a slope of their own for each channel (ID's last digit): base64 RGBA. */
+function fakePicture(id) {
+  const ch = id % 10, slope = ((ch * 7) % 5 - 2) / 12;
+  let s = '';
+  for (let y = 0; y < 180; y++) for (let x = 0; x < 240; x++) {
+    const sky = y < 85 + (x - 120) * slope + 4 * Math.sin(x / 19 + id);
+    const c = sky ? [110 + 20 * ch, 160, 200] : [80, 95 - 10 * ch, 60];
+    s += String.fromCharCode(...c.map((v) => Math.min(255, v + ((x * 31 + y * 17) % 13))), 255);
+  }
+  return btoa(s);
+}
+
 /** ?fake: a scan finds F4 and R1 (the Low band's L3 alone), then a locked watch on R1 with two antennas (the Scan dialog's survey loops instead);
  *  lose: the picture goes 6 s into a watch and stays gone. */
 export function fakeScenario(w, { lose = false } = {}) {
   let mode = 'idle', step = 0, watch = null, t0 = 0, looping = false, low = false;
   const pilots = [];
-  const found = (p) => pilots.some((x) => x.mhz === p.mhz) || pilots.push(p);
+  let shots = 0;
+  const found = (p) => {
+    const i = pilots.findIndex((x) => x.mhz === p.mhz);
+    p.pic = ++shots * 10 + (p.mhz % 10 ? 1 : 2);
+    p.seen = Date.now();
+    if (i < 0) pilots.push(p); else pilots[i] = p;
+  };
   w.onCmd = (line) => {
     const [op, a] = line.split(' ');
     if (op === 'scan' || op === 'survey') { mode = 'scan'; step = 0; looping = op === 'survey'; }
@@ -106,9 +125,9 @@ export function fakeScenario(w, { lose = false } = {}) {
   const timer = setInterval(() => {
     if (mode === 'scan') {
       step++;
-      if (low) step === 9 && found({ mhz: 5436, name: 'L3', std: 'PAL', bars: 3, age_s: 0 });
-      else if (step === 8) found({ mhz: 5800, name: 'F4', std: 'PAL', bars: 4, age_s: 0 });
-      else if (step === 20) found({ mhz: 5658, name: 'R1', std: 'NTSC', bars: 3, age_s: 0 });
+      if (low) step === 9 && found({ mhz: 5436, name: 'L3', std: 'PAL', bars: 3 });
+      else if (step === 8) found({ mhz: 5800, name: 'F4', std: 'PAL', bars: 4 });
+      else if (step === 20) found({ mhz: 5658, name: 'R1', std: 'NTSC', bars: 3 });
       if (step >= 28 && looping) step = 0;
       else if (step >= 28) { mode = 'watch'; watch = { mhz: 5658 }; t0 = Date.now(); }
     }
@@ -121,7 +140,7 @@ export function fakeScenario(w, { lose = false } = {}) {
       watch_hz: watch ? watch.mhz * 1e6 : 0,
       watch: mode === 'watch' ? { mhz: watch.mhz, name, locked, fps: locked ? 59.94 : 0, bars: 4, antennas: 2,
         latency_ms: 38 + jitter, dropped: 0, usb: 'ok' } : undefined,
-      ant_snr_db: mode === 'watch' ? [27 + jitter, 19 - jitter] : [], pilots, dsp_load: 0.42, dropped: 0, decode_dropped: 0, gain_db: 30,
+      ant_snr_db: mode === 'watch' ? [27 + jitter, 19 - jitter] : [], pilots: pilots.map((p) => ({ ...p, age_s: Math.floor((Date.now() - p.seen) / 1000) })), dsp_load: 0.42, dropped: 0, decode_dropped: 0, gain_db: 30,
       latency: { usb_q: 1.2, demod: 6.1, decode_q: 0.4, decode: 9.8, field: 7.9, display: 4.1 },
     } });
   }, 250);

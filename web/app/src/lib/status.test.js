@@ -16,6 +16,10 @@ test('parse_watching_analog_two_antennas', () => {
   expect(s.pilots.length).toBe(1); expect(s.pilots[0].mhz).toBe(5658); expect(s.pilots[0].ageS).toBe(2);
 });
 
+test('a_pilots_picture_number', () => { // none yet, or a radio that takes none: 0
+  expect(parseStatus('{"mode":"scan","pilots":[{"mhz":5658,"pic":7},{"mhz":5800}]}').pilots.map((p) => p.pic)).toEqual([7, 0]);
+});
+
 test('picture_poor_parsed', () => {
   expect(parseStatus('{"mode":"watch","watch":{"locked":true,"picture":"poor"},"pilots":[]}').watch.poor).toBe(true);
 });

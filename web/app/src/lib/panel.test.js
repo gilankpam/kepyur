@@ -1,8 +1,7 @@
 // ported from android/app/src/test/java/com/kepyur/app/PanelTest.kt, case for case
 import { test, expect } from 'vitest';
-import { rowState } from './panel.js';
+import { isStale } from './panel.js';
 import { diversityFrom } from './prefs.js';
-import { Tone } from './tone.js';
 
 test('diversity_first_read', () => {
   expect(diversityFrom(null, null)).toBe('combine');
@@ -15,8 +14,6 @@ test('diversity_first_read', () => {
 
 const p = (age) => ({ mhz: 5695.0, name: 'R2', std: 'NTSC', bars: 3, ageS: age });
 
-test('row_state_live_stale', () => {
-  expect(rowState(p(3))).toEqual(['Live', Tone.MUTED]);
-  expect(rowState(p(15))).toEqual(['Live', Tone.MUTED]);
-  expect(rowState(p(30))).toEqual(['seen 30s ago', Tone.CAUTION]);
+test('a_picture_is_old_after_15_s', () => {
+  expect([3, 15, 16, 30].map((s) => isStale(p(s)))).toEqual([false, false, true, true]);
 });
