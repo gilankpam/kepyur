@@ -736,6 +736,62 @@ static void a_weak_picture_has_fewer_clicks() {
   }
 }
 
+// A transmitter whose levels slide with its picture (decoder_tests.h: sliding), gone for 3 ms now and then: a line's sync
+// is then half noise, and the levels must not go after it. A level grey field keeps its brightness, but for a few rows.
+static void short_dips_leave_the_brightness() {
+  DecoderOpts boost;
+  boost.follow_carrier = boost.ridge = boost.clicks = true;
+  const PictureOpts three{.hold_torn = true, .noise_filter = true};
+  const double above = 1.5;
+  for (const Tv *tv : kBothTv) {
+    const Signal s = moved(video(1.5, on_the_grid, nullptr, *tv), sliding(0.85 * (kBlank - kTip)));
+    const std::vector<cf> fine = on_a_carrier(s, 99, above), weak = on_a_carrier(s, -6, above);
+    std::vector<cf> x = fine;
+    for (size_t i = static_cast<size_t>(0.3 * kFs); i < x.size(); i++)
+      if (std::fmod(static_cast<double>(i) / kFs, 0.0231) < 0.003) x[i] = weak[i];
+    const auto row = [](const Picture &p, size_t y) {
+      int sum = 0;
+      for (size_t c = 100; c < 620; c++) sum += p.px[4 * (y * 720 + c) + 1];
+      return sum / 520;
+    };
+    const Watched w = watch(x, above, boost, three), still = watch(fine, above, boost, three);
+    CHECK(!still.pics.empty());
+    if (still.pics.empty()) return;
+    const int grey = row(still.pics.back(), 240);
+    size_t off = 0, rows = 0;
+    for (const Picture &p : w.pics)
+      for (size_t y = 20; y < 460; y++, rows++) off += std::abs(row(p, y) - grey) > 30;
+    const bool ok = rows > 20000 && off * 100 < rows && w.st.losses == 0;
+    CHECK(ok);
+    if (shown(ok))
+      std::fprintf(stderr, "  %s: %.2f %% of the rows in a brightness that is not theirs, %llu losses\n", tv->std.name,
+                   100.0 * static_cast<double>(off) / static_cast<double>(rows), (unsigned long long)w.st.losses);
+  }
+}
+
+// ... and without the boost a signal that stays weak is drawn against the levels it has in the noise, nearer to each
+// other than the transmitter's: the picture's are too, and against the transmitter's own it would come out flat.
+static void a_weak_signal_keeps_its_contrast_without_the_boost() {
+  const double above = 1.5;
+  const Signal s = colour_video(kNtscTv, 1.6, [](double us) { return Yuv{us < 36 ? 0.5 : 3.5, 0, 0}; });
+  std::vector<cf> x = on_a_carrier(s, 99, above);
+  const std::vector<cf> weak = on_a_carrier(s, -2, above);
+  std::copy(weak.begin() + static_cast<long>(0.6 * kFs), weak.end(), x.begin() + static_cast<long>(0.6 * kFs));
+  const Watched w = watch(x, above);
+  const auto contrast = [](const Picture &p) {
+    double sum = 0;
+    for (size_t y = 100; y < 380; y++)
+      for (size_t c = 0; c < 200; c++) sum += p.px[4 * (y * 720 + 450 + c) + 1] - p.px[4 * (y * 720 + 70 + c) + 1];
+    return sum / (280 * 200);
+  };
+  CHECK(w.pics.size() > 60);
+  if (w.pics.size() <= 60) return;
+  const double before = contrast(w.pics[20]), after = contrast(w.pics.back());
+  const bool ok = w.st.holding && after > 0.75 * before;
+  CHECK(ok);
+  if (shown(ok)) std::fprintf(stderr, "  %.0f of 255 between dark and bright, and weak %.0f (held: %d)\n", before, after, w.st.holding);
+}
+
 // The follower and the ridge together (FrontEnd::hand_over), on the same still scene. While the follower has a
 // picture the ridge stays out and the pictures are no noisier than the follower's own. Faded to where the follower
 // has snow (a reading of about -5 dB) the ridge is in, and there is much less noise. Faded to nothing it is out
@@ -1250,6 +1306,8 @@ static const TestCase kCases[] = {
     KP_CASE(torn_lines_are_counted_without_holding_them),
     KP_CASE(clicks_go_and_posts_stay),
     KP_CASE(a_weak_picture_has_fewer_clicks),
+    KP_CASE(short_dips_leave_the_brightness),
+    KP_CASE(a_weak_signal_keeps_its_contrast_without_the_boost),
     KP_CASE(the_ridge_takes_over_under_the_follower),
     KP_CASE(the_noise_filter_takes_pals_grain_as_ntscs),
     KP_CASE(a_fade_leaves_no_lock_beside_the_signal),

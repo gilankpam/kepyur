@@ -24,6 +24,11 @@
 //    move: so for kFastLines lines after a jump the gated levels follow a quarter of the way a line, not a 64th,
 //    and the rest of the slide is followed line by line (else in steps, each a jump of its own, and the picture's
 //    brightness with them).
+//  - kepyur: ... all by the sync's depth. The levels slide and jump, but how far apart they are is the transmitter's
+//    own and stays (learnt). A line whose tip and porch are not that far apart has noise in one of them and moves
+//    nothing: followed, one burst put blanking a whole depth up, and a band of the picture came out dark. And a weak
+//    signal's levels, which the fold has nearer to each other than they are (line_hold.h), find the pulses, but with
+//    the carrier followed the picture is drawn against the depth learnt (drawn).
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -70,6 +75,10 @@ public:
   // The lock is lost: the sync-gated measurement starts over, and a jump half seen is forgotten.
   void restart();
 
+  bool depth_known() const { return _depth_n >= kDepthLines; }
+  // The levels a line is drawn against: the kept ones' middle, as far apart as the transmitter has them.
+  LevelPair drawn() const;
+
   // The sync-gated measurement has settled. Until it has, every sample of the sync path goes to track().
   bool settled() const { return _gated >= kSettle; }
   void track(float m);
@@ -79,12 +88,13 @@ public:
   void measure(const SampleRings &R, double ls);
   // Does the line that began at ls (its hsync found there, or only due there) have its sync at other levels than
   // the kept ones? It does when there is an hsync at ls by its shape (a pulse flat at its bottom, between two
-  // porches at one level, as deep as the sync was) and both its levels are off the kept ones the same way by more
-  // than a quarter of that depth. (A click moves one of the two, noise neither that far; where the grid is off
-  // the signal there is no such pulse, and a broad pulse has no porch behind it: one PAL transmitter's dip 2 us
-  // into its broad pulses, as deep again as the sync, would else pass for an hsync one depth down.) The
-  // kJumpLines-th such line in a row at the same new levels moves the kept levels onto them. A line with an hsync
-  // where the levels were ends the run at once, lines that cannot say (the vertical interval's) after a few.
+  // porches at one level, as deep as the sync was) and its levels' middle is off the kept ones' by more than a
+  // quarter of that depth (how far apart the kept ones are may be off too: drawn). (A click moves one of the two,
+  // noise neither that far; where the grid is off the signal there is no such pulse, and a broad pulse has no porch
+  // behind it: one PAL transmitter's dip 2 us into its broad pulses, as deep again as the sync, would else pass for
+  // an hsync one depth down.) The kJumpLines-th such line in a row at the same new levels moves the kept levels onto
+  // them. A line with an hsync where the levels were ends the run at once, lines that cannot say (the vertical
+  // interval's) after a few.
   // (Without `follow`, no line says anything.)
   LineLevels look(const SampleRings &R, double ls);
 
@@ -103,6 +113,10 @@ private:
   // of such an average.
   static constexpr int kDriftLines = 8, kScatterLines = 32;
   static constexpr float kSlideSigmas = 3;
+  // The depth is learnt over so many lines; a line off it by more than this much of it moves nothing, unless so many
+  // in a row are (then it is learnt anew).
+  static constexpr int kDepthLines = 64;
+  static constexpr float kDepthOff = 0.25f;
 
   // The histograms of survey and track: kBins bins over [kLo, kHi) MHz, by the polarity.
   static constexpr int kBins = 800;
@@ -120,6 +134,8 @@ private:
   // How far the lines lately were off the kept levels (tip and blanking together) on average, and how much they
   // scatter about that (mean square): a slide is the first being more than the second makes of it.
   float _drift = 0, _scatter = 0;
+  float _depth = 0;                   // the sync's depth, the mean over ...
+  int _depth_n = 0, _off = 0;         // ... so many lines; and lines in a row that were off it
   int _run = 0, _gap = 0;             // lines that have said the levels moved, and lines since that could not say
   float _run_tip = 0, _run_blank = 0;  // the levels they said (their mean)
 };

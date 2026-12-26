@@ -13,6 +13,9 @@
   moment, noise painted black dots in the sky and on roads, and white ones in dark places. They are now found, and filled
   in from the lines above and below. Dense noise is thinned out, not gone. The picture comes a line (0.07 ms) later. Tried
   on recordings, not live.
+- **Fewer dark and bright bands on a weak signal** (phone, Quest and web): with a video transmitter whose signal moves
+  with the brightness of the scene, a short dropout left a band of the picture too dark or too bright. Bands are down by
+  about 70 to 80 % on recordings of one, with Weak signal boost on. Tried on recordings, not live.
 - **Walk around with the room on** (Quest): leaving the headset's boundary no longer minimizes the app while your room
   shows, however faint: get up, change the battery and come back. With the room off the boundary works as before. Tried
   on a Quest 3S.

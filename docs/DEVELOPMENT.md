@@ -676,6 +676,19 @@ have them too. In the test's fade that leaves the lock beside the signal (`a_fad
 the picture is back after 1.0 to 1.4 s and not 0.7 to 0.9; in 48 fades made on two recordings there was no difference.
 PC, demod: 11 to 13 ms more a second of signal. Not run on a Quest or a phone, nor live.
 
+**The levels keep their distance** (2026-12-26; `sync_levels.h`). One transmitter's levels slide by 1.7 MHz within every
+field (AC coupling: sky over ground), its sync 2.3 MHz deep all the while. In a dip of a few milliseconds one line's porch
+or tip was noise, the levels went after it, and a band of the picture came out dark or bright; and out of a hold the two
+came too near to each other for good lines to be believed. So the depth is learnt (64 lines), a line off it by a quarter
+moves nothing, a good line counts in a hold too, and with the carrier followed the picture is drawn against that depth.
+Only drawn: put into the kept levels it lost `gone-for-good-20` 500 to 800 lines a second (the hold finds the sync by them).
+And not in a hold without the follower: noise flattens the picture as it does the levels (`home-40`, boost off: 2.7 → 6.4 %
+of the rows wrong with it, 2.5 without). Rows in a wrong brightness (two thirds of a row more than 30 of 255 off the
+middle of the five pictures around, of both versions), the five PAL takes above, boost on: 0.04 → 0.00 %, 4.0 → 1.1, 3.7 → 1.1, 0.7 → 0.1, 1.0 → 0.3.
+`kp_replay` prints that figure beside the lines locked, which say nothing of it (by its own pictures alone, so a camera that
+turns fast counts a little). ctest `short_dips_leave_the_brightness`, `a_weak_signal_keeps_its_contrast_without_the_boost`.
+Not run live.
+
 **The front end's filters in 16-bit floats** (2026-12-23; `DecoderOpts::half_floats`, on; `kp_replay --no-half` for
 32-bit). On an arm64 core with ARMv8.2's FP16 (`half::cpu_has_fp16`; a Quest 3S has it) fpvDROID's 16-bit code runs,
 eight values to a register where 32-bit floats are four: the channel filter and the follower's narrower filter at

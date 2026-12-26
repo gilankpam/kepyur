@@ -356,15 +356,13 @@ private:
     }
     const double ls = line_start;
     count_line(locked);
-    LineLevels sync;
-    if (!hold.holding()) {  // (held by the fold, the levels are the fold's)
-      const float was = levels.tip;
-      sync = levels.look(R, ls);
-      if (sync.jumped) {
-        KP_LOGD("video: the levels moved by %+.2f MHz, to tip %.2f blank %.2f, at line %lld of the field",
-                levels.tip - was, levels.tip, levels.blank, line_in_field());
-        pending_start.reset();  // the field start that waits (close_line) was the signal dropping
-      }
+    const float was = levels.tip;
+    // (held by the fold the levels are the fold's, but for a line whose sync is as deep as it should be)
+    const LineLevels sync = !hold.holding() || levels.depth_known() ? levels.look(R, ls) : LineLevels{};
+    if (sync.jumped) {
+      KP_LOGD("video: the levels moved by %+.2f MHz, to tip %.2f blank %.2f, at line %lld of the field",
+              levels.tip - was, levels.tip, levels.blank, line_in_field());
+      pending_start.reset();  // the field start that waits (close_line) was the signal dropping
     }
     render_line(ls, locked, sync.own);
     close_line(next_start, sync.own.has_value());
@@ -637,8 +635,12 @@ private:
     return c;
   }
 
-  // The levels a line is drawn against: its own, where its sync was at other levels than the kept ones.
-  LevelPair drawn_against(const LineInfo &l) const { return l.own.value_or(LevelPair{levels.tip, levels.blank}); }
+  // The levels a line is drawn against: its own, where its sync was at other levels than the kept ones. (Held by the
+  // fold, without the carrier followed: the fold's. The picture is as much flatter in the noise as they are nearer.)
+  LevelPair drawn_against(const LineInfo &l) const {
+    if (l.own) return *l.own;
+    return hold.holding() && !o.follow_carrier ? LevelPair{levels.tip, levels.blank} : levels.drawn();
+  }
 
   // Row k of the field being built, as pixels.
   uint32_t *field_row(int64_t k) {
