@@ -4,13 +4,16 @@
 
 - **Record your flights** (phone): tap REC at the top of the live picture; it shows for how long it has been going. Menu →
   Recordings plays, shares and deletes them, and they are in Movies/Kepyur for every other app. If the phone kills Kepyur in
-  mid-flight the video is finished at the next start. Quality is in Settings → DVR. Tried with recorded signals on one phone,
-  not live.
+  mid-flight the video is finished at the next start. Quality is in Settings → DVR. Tried on one phone, live for up
+  to about a minute.
 - **Recordings repair themselves** (phone): while you are not watching, Kepyur makes a second, cleaner video of each
   recording: noise and torn spots are filled from the frames around them, using what the decoder knew of the signal. It goes on
   where it was if Android closes the app. The gallery says Raw, Enhancing or Enhanced, and the player switches between the two.
   Turn it on in Settings → DVR → Auto enhance, older recordings are done too; originals can be deleted once they are
-  enhanced. Some phones stop it while the screen is off: Android asks once whether Kepyur may go on. Tried on recordings on one phone, not on a flight.
+  enhanced. Some phones stop it while the screen is off: Android asks once whether Kepyur may go on. Tried on one phone.
+
+## v0.2.0 — 2026-12-26
+
 - **See who is on a channel before you pick it** (phone, Quest and web): each channel the scan finds shows a picture from
   its camera, a new one on every pass, dimmed when it is old. Tried on recordings, not live.
 - **Low band scans the low band only** (phone, Quest and web): it used to add it to the main one. Off, the scan takes the

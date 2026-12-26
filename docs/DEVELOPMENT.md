@@ -592,7 +592,7 @@ minute, and after PAL became NTSC. A signal that is lost does not end it.
 - One phone, one encoder chip. Others may ignore `video-qp-max` or the High profile (it falls back), take longer to start
   (0.6 s here: the recording begins when it is ready), or stall for longer.
 - Going on by itself after a replug is tested as a sequence of calls (`RecordFlow`), not with an adapter.
-- Not tried: a live signal, a long flight, heat, the Quest's encoder.
+- Live: four recordings of 16 to 66 s at 40 MS/s on a vivo V2413, no field dropped. Not tried: a long flight, heat, the Quest's encoder.
 - Android removes a pending file after about 7 days (its documentation; not tried): after a kill the app has to be started within a week,
   or that video is gone.
 - After a reinstall the gallery is empty; the videos are still in `Movies/Kepyur`, without their notes.
