@@ -162,6 +162,7 @@ private:
   // draw()'s passes
   static void fir(const T *in, T *out, const T *h, int n);
   void grey(uint32_t *row, const Line &l, const Look &look);
+  bool noise_shows(const Line *up, const Line &mid, const Line *dn, bool goes_on);
   void separate(const Line *up, const Line &mid, const Line *dn);
   void mean_with_above(bool there);
   void size_by_brightness(const Line &l);
@@ -524,11 +525,18 @@ template <typename N> void Separator<N>::refer(const LineColour &c) {
 template <typename N> bool Separator<N>::draw(uint32_t *row, const Look &look) {
   const Line &cur = back(0), &mid = back(_lag), &up = back(2 * _lag);
   if (mid.at.field != cur.at.field || mid.at.k != cur.at.k - _lag) return false;
+  // A line to comb with: in colour as this one is, in row k of its field, on the same side of any jump in the
+  // stream. (One whose own burst was off still counts: the reference is the lock's, smoothed over lines.)
+  const auto beside = [&](const Line &x, int64_t k) {
+    return mid.col && x.col && x.at.field == mid.at.field && x.at.k == k && x.at.epoch == mid.at.epoch ? &x : nullptr;
+  };
+  const Line *const over = beside(up, mid.at.k - _lag), *const under = beside(cur, mid.at.k + _lag);
+  const bool below = mid.at.field == _drawn.field && mid.at.k == _drawn.k + 1;
   // (what runs on from the row above, if that is the row drawn last: PAL's mean if it was in colour too, calm
   // colour if its colour was calm too, the noise filter if it was filtered too, and for its colour if that was not
-  // drawn calm instead)
-  const bool calm = mid.col && mid.calm, filter = mid.col && mid.noise.filter > 0;
-  const bool below = mid.at.field == _drawn.field && mid.at.k == _drawn.k + 1;
+  // drawn calm instead. Its colour is calm where the bursts say it is noisy, or where the picture shows it)
+  const bool noisy = mid.col && noise_shows(over, mid, under, below);
+  const bool calm = mid.col && (mid.calm || noisy), filter = mid.col && mid.noise.filter > 0;
   const bool above_col = below && mid.col && _drawn.col, runs_on = below && calm && _drawn.calm;
   const bool filter_on = below && _drawn.filtered, colour_on = filter_on && !_drawn.calm;
   _drawn = {mid.at.field, mid.at.k, mid.col, calm, filter};
@@ -537,12 +545,7 @@ template <typename N> bool Separator<N>::draw(uint32_t *row, const Look &look) {
   } else if (!mid.col) {
     grey(row, mid, look);
   } else {
-    // A line to comb with: in colour as this one is, in row k of its field, on the same side of any jump in the
-    // stream. (One whose own burst was off still counts: the reference is the lock's, smoothed over lines.)
-    const auto beside = [&](const Line &x, int64_t k) {
-      return x.col && x.at.field == mid.at.field && x.at.k == k && x.at.epoch == mid.at.epoch ? &x : nullptr;
-    };
-    separate(beside(up, mid.at.k - _lag), mid, beside(cur, mid.at.k + _lag));
+    separate(over, mid, under);
     if (_pal) mean_with_above(above_col);
     // (One or the other. With the noise filter's pass ahead of the cells a weak signal's colours were a tenth of a level
     // nearer to the scene's, of 8 to 9, and a little noisier, for 4 to 6 % more of the decoder's time on a PC.)
@@ -594,6 +597,16 @@ template <typename N> void Separator<N>::grey(uint32_t *row, const Line &l, cons
   });
 }
 
+// Is mid's colour noisy somewhere, by the picture itself (ColourCells::look)? goes_on: the row above was drawn last.
+template <typename N>
+bool Separator<N>::noise_shows(const Line *up, const Line &mid, const Line *dn, bool goes_on) {
+  if (!up || !dn) return _cells.look_at_none(goes_on);
+  const auto band = [](const Line &l) {
+    return typename ColourCells<N>::Band{l.qr.data() + kPre / 2, l.qi.data() + kPre / 2};
+  };
+  return _cells.look(band(*up), band(mid), band(*dn), mid.k_uv, goes_on);
+}
+
 // The 3-line comb: mid with up and dn where they are given (the lines lag() rows above and below it). Its brightness
 // into _y, and its colour, on the reference, into _u and _v.
 template <typename N> void Separator<N>::separate(const Line *up, const Line &mid, const Line *dn) {
@@ -629,7 +642,8 @@ template <typename N> void Separator<N>::separate(const Line *up, const Line &mi
     const V pu = wu * (ed + near2), pd = wd * (eu + near2), ws = N::over(vmax(pu + pd, tiny));
     const V nr = (pu * ur + pd * dr) * ws, ni = (pu * ui + pd * di) * ws;
     const V hr = cr - half * m * (cr - nr), hi = ci - half * m * (ci - ni);
-    // (the colour drawn, faded where neither neighbour matches: a calm line's is not, it is smoothed, _cells)
+    // (the colour drawn, faded where neither neighbour matches: a line's that the bursts call noisy is not, it is
+    // smoothed, _cells)
     const V g = calm ? one : m;
     return std::array<V, 4>{hi * vr + hr * rr, hi * vi - hr * ri, hr * g, hi * g};
   };
