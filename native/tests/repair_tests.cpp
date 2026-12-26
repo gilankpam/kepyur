@@ -180,6 +180,111 @@ static void text_stays_sharp() {
   }
 }
 
+// A door of slats, a fence: stripes `apart` pixels from each other in the middle third, moving with the picture by more than
+// half of that a field, so that the nearest stripe that looks the same is the wrong one.
+static Paint stripes(double apart, double by) {
+  return [=](double x, double y, int t) {
+    const double at = x - by * t, plain = scene(at, y);
+    if (at < 200 || at >= 440) return plain;
+    return std::clamp(0.05 * (plain - 120) + 120 + 45 * std::tanh(3 * std::sin(2 * M_PI * at / apart)), 20.0, 230.0);
+  };
+}
+static void stripes_follow_the_picture() {
+  for (const double apart : {6.0, 10.0, 16.0, 24.0})
+    for (const double sigma : {3.0, 15.0}) {
+      const double by = 0.6 * apart;
+      const Clip c = clip(288, 13, stripes(apart, by), [=](int, int) { return sigma; });
+      Repair r(288, 4);
+      const std::atomic<bool> stop = false;
+      r.run(c.in, 0, 13, [](size_t, const uint8_t *) {}, stop);
+      std::vector<double> off;
+      int wrong = 0;
+      for (int y = 24; y < 264; y += 8)
+        for (int x = 216; x < 424; x += 16) off.push_back(std::fabs(r.motion(c.in[6].notes.pts, x + static_cast<int>(by * 6), y).x - by)), wrong += off.back() > 1.5;
+      std::nth_element(off.begin(), off.begin() + static_cast<long>(off.size() / 2), off.end());
+      check(off[off.size() / 2] <= 0.55, "stripes: the motion, px off", off[off.size() / 2]);
+      check(wrong * 7 <= static_cast<int>(off.size()), "stripes: places with another motion, %", 100. * wrong / static_cast<double>(off.size()));
+    }
+}
+static void stripes_stay_straight() {
+  for (const double apart : {6.0, 10.0, 16.0, 24.0}) {
+    const double by = 0.6 * apart;
+    const Clip c = clip(288, 13, stripes(apart, by), [](int, int) { return 15.0; });
+    const auto out = repaired(c);
+    const int x0 = 208 + static_cast<int>(by * 6), x1 = x0 + 224;
+    const double was = psnr(c.in[6].i420, c.truth[6], x0, x1), is = psnr(out[6], c.truth[6], x0, x1);
+    check(is >= was, "stripes: not worse than before", is - was);
+    // how far each row's stripes lie from where they belong: by the phase of their period
+    double most = 0;
+    for (int y = 16; y < 272; y += 4) {
+      const auto phase = [&](const std::vector<uint8_t> &p) {
+        double a = 0, b = 0;
+        for (int v = y; v < y + 4; v++)
+          for (int x = x0; x < x0 + static_cast<int>(apart) * static_cast<int>(224 / apart); x++) {
+            const double w = 2 * M_PI * x / apart;
+            a += p[static_cast<size_t>(v * kW + x)] * std::cos(w), b += p[static_cast<size_t>(v * kW + x)] * std::sin(w);
+          }
+        return std::atan2(b, a);
+      };
+      const double d = std::remainder(phase(out[6]) - phase(c.truth[6]), 2 * M_PI) / (2 * M_PI) * apart;
+      most = std::max(most, std::fabs(d));
+    }
+    check(most <= 0.5, "stripes: the most that one is bent, px", most);
+  }
+}
+
+// A plain wall beside a textured picture, in the noise as Weak signal boost leaves it: streaks along the rows, other ones
+// in each field. They are not to be followed: the wall moves with the rest.
+static void streaks_are_no_motion() {
+  Clip c = clip(288, 13, [](double x, double y, int t) { const double at = x - 3 * t; return at > 240 ? 130 + 2 * std::sin(at / 40) : scene(at, y - t); },
+                [](int, int) { return 14.0; });
+  Noise n{9};
+  for (RepairField &f : c.in) f.notes.mends = true;
+  for (size_t t = 0; t < c.in.size(); t++)
+    for (int y = 0; y < 288; y++) {
+      double streak = 0;
+      for (int x = 0; x < kW; x++) {
+        const size_t i = static_cast<size_t>(y * kW + x);
+        streak = 0.98 * streak + n.normal2(14 * 0.199).first;
+        c.in[t].i420[i] = static_cast<uint8_t>(std::clamp(std::lround(c.truth[t][i] + streak), 0l, 255l));
+      }
+    }
+  Repair r(288, 4);
+  const std::atomic<bool> stop = false;
+  std::vector<uint8_t> out;
+  r.run(c.in, 0, 13, [&](size_t i, const uint8_t *p) { if (i == 6) out.assign(p, p + kW * 288); }, stop);
+  double sum = 0;
+  int count = 0;
+  for (int y = 24; y < 264; y += 8)
+    for (int x = 340; x < 700; x += 16) {
+      const Repair::Shift s = r.motion(c.in[6].notes.pts, x, y);
+      sum += 4 * s.y * s.y, count++;
+    }
+  check(std::sqrt(sum / count) <= 3, "streaks: the wall moves up and down by", std::sqrt(sum / count));
+}
+
+// Weak signal boost, a weak signal: rows that were left as they were frames ago (black, and the notes tell of the signal
+// that is not shown), and rows whose sync was not found. The clean field between them does not get their black.
+static void black_streaks_stay_away() {
+  Clip c = clip(288, 13, moving(3, 0), [](int, int) { return 9.0; });
+  Noise n{4};
+  for (RepairField &f : c.in) {
+    f.notes.mends = true;
+    for (RowNote &r : f.notes.rows) std::fill_n(r.over, RowNote::kCells, uint8_t{13});
+  }
+  for (const size_t t : {3u, 4u, 5u, 7u, 8u, 9u})
+    for (int y = 60; y < 200; y++)
+      if (n.uniform() < 0.6) {
+        RowNote &r = c.in[t].notes.rows[static_cast<size_t>(y)];
+        if (t % 2) r.flags |= RowNote::kKept;
+        else r.flags &= static_cast<uint8_t>(~RowNote::kLocked), std::fill_n(r.over, RowNote::kCells, uint8_t{3});
+        for (int x = 80 + static_cast<int>(100 * n.uniform()); x < 400; x++) c.in[t].i420[static_cast<size_t>(y * kW + x)] = static_cast<uint8_t>(20 + 8 * n.uniform());
+      }
+  const auto out = repaired(c);
+  const double was = psnr(c.in[6].i420, c.truth[6], 80, 400, 60, 200), is = psnr(out[6], c.truth[6], 80, 400, 60, 200);
+  check(is >= was - 1.5, "black rows of the fields around", is - was);
+}
+
 static void a_gap_is_no_neighbour() {
   Clip c = clip(288, 14, moving(0, 0), [](int t, int) { return t == 6 ? 3.0 : 20.0; });
   const auto near = repaired(c);
@@ -309,7 +414,7 @@ int main(int argc, char **argv) {
   if (argc == 3 && !std::strcmp(argv[1], "--made")) return made(argv[2]);
   static constexpr TestCase kCases[] = {
       KP_CASE(a_clean_picture_is_left_alone), KP_CASE(noise_goes_down), KP_CASE(motion_is_found), KP_CASE(a_bad_field_is_made_from_its_neighbours),
-      KP_CASE(a_dip_the_notes_do_not_know), KP_CASE(a_cut_does_not_blend), KP_CASE(text_stays_sharp), KP_CASE(a_gap_is_no_neighbour),
+      KP_CASE(a_dip_the_notes_do_not_know), KP_CASE(a_cut_does_not_blend), KP_CASE(text_stays_sharp), KP_CASE(streaks_are_no_motion), KP_CASE(black_streaks_stay_away), KP_CASE(stripes_follow_the_picture), KP_CASE(stripes_stay_straight), KP_CASE(a_gap_is_no_neighbour),
       KP_CASE(a_lost_field_is_passed_on), KP_CASE(the_split_does_not_matter), KP_CASE(stop_stops), KP_CASE(rows_in_another_brightness),
       KP_CASE(the_black_rows_stay_black), KP_CASE(the_margins_stand_still), KP_CASE(ntsc_and_pal)};
   run_cases(kCases, argc, argv);

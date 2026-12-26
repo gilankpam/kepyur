@@ -41,6 +41,11 @@ constexpr Means kColour[] = {{1, 10, 11},     {5, 9.5f, 10.5f}, {9, 8.5f, 9.5f},
                              {21, 4.5f, 4.8f}, {23, 4, 4.3f},    {25, 3.7f, 3.7f}, {27, 3.3f, 3.3f}, {29, 2.8f, 3}, {34, 2.3f, 2.5f}, {61, 2, 2.2f}};
 constexpr float kTorn[2] = {24, 40};    // ... at least, in a row whose longest run of noise is kTornRun or more, or by a mended dot
 constexpr int kTornRun = 3;
+// A row left as it was some frames before (Hold torn lines): the reading is of the signal that is not shown. And one whose
+// sync was not found: its levels and its place are a guess.
+// (Measured with the table; the second for boost and a reading of kNoSignal or less.)
+constexpr float kKeptRow = 35, kUnlocked = 40, kUnlockedWeak = 90;
+constexpr int kNoSignal = 11;
 constexpr float kNotDrawn = 170, kNoColour = 15;
 constexpr int kUnknownAs = 25;          // a reading that is not known is taken for this one
 
@@ -119,6 +124,7 @@ struct Search {
   const Pyramid &here, &there;
   int node_rows;
   const std::vector<float> *sure;  // of `here`, or null
+  bool streaks;  // the noise lies along the rows: Weak signal boost's filter leaves it so
 
   void level(int l, Flow &o, int turns) const;
   void smooth(Flow &o, float pull) const;
@@ -170,6 +176,9 @@ inline Sums look(const uint8_t *p, int w, int ax, int ay, const int16_t *t, cons
 }
 #endif
 
+// How much of what does not fit is taken for the noise's own slopes, up and down more where the noise lies along the rows.
+// (0.15 to 0.5 score alike on ten takes; 1 and more loses fast movement)
+constexpr float kHold = 0.3f, kHoldStreaks = 1;
 // Inverse search: the patch's own slopes say which way a difference points. Its mean is left out of it, so that a change
 // of brightness is no motion.
 void Search::level(int l, Flow &o, int turns) const {
@@ -191,11 +200,11 @@ void Search::level(int l, Flow &o, int turns) const {
           sx += dx[k], sy += dy[k], xx += dx[k] * dx[k], xy += dx[k] * dy[k], yy += dy[k] * dy[k];
         }
       }
-      const float a = 0.25f * (static_cast<float>(xx) - static_cast<float>(sx) * static_cast<float>(sx) / 64) + 40;
+      const float A = 0.25f * (static_cast<float>(xx) - static_cast<float>(sx) * static_cast<float>(sx) / 64) + 40;
       const float b = 0.25f * (static_cast<float>(xy) - static_cast<float>(sx) * static_cast<float>(sy) / 64);
-      const float c = 0.25f * (static_cast<float>(yy) - static_cast<float>(sy) * static_cast<float>(sy) / 64) + 40;
-      const float det = 1 / (a * c - b * b);
-      float fx = o.x[g] * scale, fy = o.y[g] * scale, best_x = fx, best_y = fy, best = 1e9f;
+      const float C = 0.25f * (static_cast<float>(yy) - static_cast<float>(sy) * static_cast<float>(sy) / 64) + 40;
+      const float from_x = o.x[g] * scale, from_y = o.y[g] * scale;
+      float fx = from_x, fy = from_y, best_x = fx, best_y = fy, best = 1e9f;
       for (int turn = 0;; turn++) {
         const float px = std::clamp(static_cast<float>(x0) + fx, 0.f, static_cast<float>(w) - 9.01f);
         const float py = std::clamp(static_cast<float>(y0) + fy, 0.f, static_cast<float>(h) - 9.01f);
@@ -208,11 +217,15 @@ void Search::level(int l, Flow &o, int turns) const {
         if (turn == turns) break;
         const float u = 0.125f * (static_cast<float>(s.dx) - static_cast<float>(s.d) * static_cast<float>(sx) / 64);
         const float v = 0.125f * (static_cast<float>(s.dy) - static_cast<float>(s.d) * static_cast<float>(sy) / 64);
-        const float by_x = std::clamp((c * u - b * v) * det, -4.f, 4.f), by_y = std::clamp((a * v - b * u) * det, -4.f, 4.f);
+        // What does not fit is noise as well, and noise has slopes of its own: the start is held on to by as much, so that
+        // a plain wall goes with its surroundings and not with its noise.
+        const float hold_x = kHold * off, hold_y = streaks ? kHoldStreaks * off : hold_x, a = A + hold_x, c = C + hold_y, det = 1 / (a * c - b * b);
+        const float p = u + hold_x * (fx - from_x), q = v + hold_y * (fy - from_y);
+        const float by_x = std::clamp((c * p - b * q) * det, -4.f, 4.f), by_y = std::clamp((a * q - b * p) * det, -4.f, 4.f);
         fx -= by_x, fy -= by_y;
         if (by_x * by_x + by_y * by_y < 4e-4f) break;
       }
-      const float half = 0.5f * (a + c), least = half - std::sqrt(std::max(0.f, half * half - (a * c - b * b)));  // the smaller eigenvalue
+      const float half = 0.5f * (A + C), least = half - std::sqrt(std::max(0.f, half * half - (A * C - b * b)));  // the smaller eigenvalue
       const float known = sure ? (*sure)[static_cast<size_t>(std::min(here.h[0] - 1, gy * 4 + 2) * kSW + gx * 4 + 2)] : 1;
       o.sure[g] = least / (least + 600) * 64 / (64 + best) * std::min(1.f, known * 100);
       if (std::fabs(best_x - o.x[g] * scale) > 8 || std::fabs(best_y - o.y[g] * scale) > 8) o.sure[g] *= 0.1f;
@@ -471,9 +484,10 @@ void Blend::mix(int y, const Row &r, const float (*off)[8]) const {
     for (int i = 0; i < n; i++) {
       weight[i] = near[i] = 0;
       if (v[i] < 0) continue;
+      // (not the field's own: where it alone is off the middle, that may be a blurred one)
       const float miss = std::max(0.f, 0.2f * off[std::max(0, b - 1)][i] + 0.6f * off[b][i] + 0.2f * off[std::min(blocks - 1, b + 1)][i]);
       if (shares) shares->misses[static_cast<size_t>((y / 2 * kNodes + b / 2) * 8 + i)] += 0.25f * miss;
-      weight[i] = 1 / (v[i] + 2 * miss), near[i] = 1 / (3 * std::sqrt(v[i] + 16));
+      weight[i] = 1 / (v[i] + (i ? 2 * miss : 0)), near[i] = 1 / (3 * std::sqrt(v[i] + 16));
       most = std::max(most, weight[i]);
     }
     // each pixel: those far off the middle count for less
@@ -612,6 +626,8 @@ void Repair::Plan::noise(size_t t) const {
     for (int c = 0; c < RowNote::kCells; c++) {
       float s = table.luma[n.mends][r.over[c] & 63];
       if (r.dots[c] || r.torn_run >= kTornRun) s = std::max(s, kTorn[!n.mends]);
+      if (r.flags & RowNote::kKept) s = std::max(s, kKeptRow);
+      else if (!(r.flags & RowNote::kLocked)) s = std::max(s, n.mends && r.over[c] <= kNoSignal ? kUnlockedWeak : kUnlocked);
       if (!(r.flags & RowNote::kDrawn)) s = kNotDrawn;
       luma[c] = s * s;
       s = !(r.flags & RowNote::kDrawn) ? kNotDrawn : !(r.flags & RowNote::kColour) ? kNoColour : table.colour[n.mends][r.over[c] & 63];
@@ -641,14 +657,24 @@ void Repair::Plan::guide(size_t t) const {
   const size_t n = static_cast<size_t>(kSW * small);
   static thread_local std::vector<float> a, w, a2, w2;
   a.resize(n), w.resize(n), a2.resize(n), w2.resize(n);
-  for (int y = 0; y < small; y++)
-    for (int x = 0; x < kSW; x++) {
-      const int row = std::clamp(2 * y, kEdge, rows - kEdge - 2);
-      const uint8_t *p = Y + row * kW + 4 * x, *q = p + kW;
-      const float u = 1 / f.luma[static_cast<size_t>(row * kBlocks + x / 2)], v = 1 / f.luma[static_cast<size_t>((row + 1) * kBlocks + x / 2)];
-      a[static_cast<size_t>(y * kSW + x)] = 0.25f * (u * static_cast<float>(p[0] + p[1] + p[2] + p[3]) + v * static_cast<float>(q[0] + q[1] + q[2] + q[3]));
-      w[static_cast<size_t>(y * kSW + x)] = u + v;
+  // Eight pixels across for one, 1 1 2 2 2 2 1 1: of stripes 6 px apart nothing is left, and little of those up to 10. By
+  // four pixels alone they come out as other, wider ones, which move the other way.
+  float value[kW / 2 + 2], weight[kW / 2 + 2];  // of two pixels, both rows; one more at each end
+  for (int y = 0; y < small; y++) {
+    const int row = std::clamp(2 * y, kEdge, rows - kEdge - 2);
+    const uint8_t *p = Y + row * kW, *q = p + kW;
+    const float *n0 = &f.luma[static_cast<size_t>(row * kBlocks)], *n1 = n0 + kBlocks;
+    for (int b = 0; b < kBlocks; b++) {
+      const float u = 1 / n0[b], v = 1 / n1[b];
+      for (int x = b * 4; x < b * 4 + 4; x++)
+        value[x + 1] = u * static_cast<float>(p[2 * x] + p[2 * x + 1]) + v * static_cast<float>(q[2 * x] + q[2 * x + 1]), weight[x + 1] = u + v;
     }
+    value[0] = value[1], weight[0] = weight[1], value[kW / 2 + 1] = value[kW / 2], weight[kW / 2 + 1] = weight[kW / 2];
+    for (int x = 0; x < kSW; x++) {
+      const float *g = &value[2 * x], *h = &weight[2 * x];
+      a[static_cast<size_t>(y * kSW + x)] = (g[0] + 2 * g[1] + 2 * g[2] + g[3]) / 12, w[static_cast<size_t>(y * kSW + x)] = (h[0] + 2 * h[1] + 2 * h[2] + h[3]) / 6;
+    }
+  }
   for (int y = 0; y < small; y++) {
     const size_t u = static_cast<size_t>(std::max(0, y - 1) * kSW), c = static_cast<size_t>(y * kSW), d = static_cast<size_t>(std::min(small - 1, y + 1) * kSW);
     for (size_t x = 0; x < kSW; x++) a2[c + x] = a[u + x] + 2 * a[c + x] + a[d + x], w2[c + x] = w[u + x] + 2 * w[c + x] + w[d + x];
@@ -682,7 +708,7 @@ void Repair::Plan::motion(size_t t, bool again) const {
     }
     there.build(again ? work[*j]->clean : work[*j]->guide, small);
     if (again) o = f.first[d];
-    Search{here, there, node_rows, again ? nullptr : &f.guide_sure}.run(o, again ? 1 : Pyramid::kLevels - 1);
+    Search{here, there, node_rows, again ? nullptr : &f.guide_sure, in[t].notes.mends}.run(o, again ? 1 : Pyramid::kLevels - 1);
   }
 }
 
