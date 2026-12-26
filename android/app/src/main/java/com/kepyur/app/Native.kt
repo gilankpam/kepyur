@@ -78,9 +78,11 @@ object Native {
     /** {"on","seconds","dropped","end"}: "seconds" is 0 until its first picture; "on" false with an "end" when it ended by
      *  itself ("format": PAL to NTSC or back, "full": no room, else an error). It still wants dvrStop() then. */
     @JvmStatic external fun dvrStatus(): String
-    /** Ends it and makes the file whole: the same JSON, "seconds" the video's length (0: there is none). Blocking (< 1 s). */
+    /** Ends it and makes the file whole: the same JSON, "seconds" the video's length, 0: there is none, -1: there is, but it
+     *  could not be made whole (no room), dvrFinish() later. Blocking (< 1 s). */
     @JvmStatic external fun dvrStop(): String
-    /** Makes a recording whole whose app was killed: its seconds, 0 when there is nothing of it to keep. */
+    /** Makes a recording whole whose app was killed: its seconds, 0 when there is nothing of it to keep, -1 when
+     *  it could not be done now. */
     @JvmStatic external fun dvrFinish(fd: Int, dir: String): Double
     @JvmStatic external fun log(msg: String)
 }

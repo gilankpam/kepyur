@@ -432,8 +432,8 @@ JNIEXPORT jdouble JNICALL Java_com_kepyur_app_Native_dvrFinish(JNIEnv *env, jcla
   if (index < 0) return 0;
   const Finished f = finish_mp4(fd, index);
   close(index);
-  KP_LOGI("recording: one that was cut off: %s, %.1f s", f.ok ? "finished" : "nothing of it to keep", f.seconds);
-  return f.ok ? f.seconds : 0;
+  KP_LOGI("recording: one that was cut off: %s, %.1f s", f.ok ? "finished" : f.samples ? "could not be finished" : "nothing of it to keep", f.seconds);
+  return f.ok ? f.seconds : f.samples ? -1 : 0;
 }
 
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_log(JNIEnv *env, jclass, jstring msg) {

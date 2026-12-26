@@ -287,6 +287,23 @@ void the_disk_fills() {
   const RecordStatus e = r->stop();
   CHECK(e.end == "full" && std::fabs(e.seconds - 29 * 0.02) < 0.001 && finish_mp4(f.mp4.fd, f.index.fd).samples == 29);
 }
+// ... and still full when it is to be finished: that is said, and it can be done later. (The app removes an empty one.)
+void still_full_at_the_end() {
+  std::signal(SIGXFSZ, SIG_IGN);
+  rlimit was;
+  getrlimit(RLIMIT_FSIZE, &was);
+  Files f;
+  Log log;
+  Source s(kPal);
+  auto r = f.recorder(std::make_unique<FakeEncoder>(log, 0, true, 100'000));
+  const rlimit small{10 * 100'000 + 200, was.rlim_max};
+  setrlimit(RLIMIT_FSIZE, &small);
+  begin(*r, s);
+  push(*r, s, log, 60);
+  const RecordStatus e = r->stop();
+  setrlimit(RLIMIT_FSIZE, &was);
+  CHECK(e.end == "full" && e.seconds < 0 && finish_mp4(f.mp4.fd, f.index.fd).samples == 10);
+}
 void little_room_ends_it() {
   Files f;
   Log log;
@@ -345,7 +362,7 @@ void colours() {
 constexpr TestCase kCases[] = {
     KP_CASE(every_field_once), KP_CASE(a_slow_start_is_no_gap), KP_CASE(strips_make_one_field), KP_CASE(a_copy_is_taken), KP_CASE(ten_seconds_without_a_picture),
     KP_CASE(a_little_lost_again_and_again), KP_CASE(a_stall_changes_nothing), KP_CASE(a_new_decoder_starts_at_zero),
-    KP_CASE(a_slow_encoder_drops), KP_CASE(pal_then_ntsc), KP_CASE(the_disk_fills), KP_CASE(little_room_ends_it),
+    KP_CASE(a_slow_encoder_drops), KP_CASE(pal_then_ntsc), KP_CASE(the_disk_fills), KP_CASE(still_full_at_the_end), KP_CASE(little_room_ends_it),
     KP_CASE(an_encoder_that_does_not_start), KP_CASE(stopped_at_once), KP_CASE(frames_without_notes_are_not_recorded), KP_CASE(colours),
 };
 }  // namespace

@@ -193,7 +193,7 @@ RecordStatus Recorder::stop() {
   _writer.join(), _watcher.join();
   const Finished f = finish_mp4(_mp4_fd, _index_fd);
   std::lock_guard<std::mutex> l(_m);
-  _status.seconds = f.ok ? f.seconds : 0;
+  _status.seconds = f.ok ? f.seconds : f.samples ? -1 : 0;
   if (!f.ok && f.samples && _status.end.empty()) _status.end = "the video could not be finished";
   return _status;
 }

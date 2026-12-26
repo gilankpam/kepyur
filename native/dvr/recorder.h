@@ -43,7 +43,8 @@ struct RecordOpts {
 
 struct RecordStatus {
   bool on = false;     // it takes fields
-  double seconds = 0;  // since its first field, 0 while the encoder starts; once stopped: the video's length
+  double seconds = 0;  // since its first field, 0 while the encoder starts; once stopped: the video's length, or -1:
+                       // there is one, but it could not be made whole (no room): finish_mp4() later
   int fields = 0, dropped = 0;
   std::string end;     // why it ended by itself: "format" (PAL to NTSC or back), "full", or an error
 };
