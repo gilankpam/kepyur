@@ -118,6 +118,22 @@ inline Signal video(double seconds, const std::function<double(int64_t)> &late,
 
 inline double on_the_grid(int64_t) { return 0; }
 
+// The whole signal, sync and picture alike, moved by by(seconds) MHz. A transmitter whose video input is AC-coupled
+// does that when the picture's brightness changes: seen from a camera pointed at a light flashing at 7 Hz, which
+// moved the sync by 1.3 times its depth with every flash (a Pixel 8 Pro's log, 2026-11-25).
+inline Signal moved(Signal s, const std::function<double(double)> &by) {
+  for (size_t i = 0; i < s.d.size(); i++) s.d[i] += static_cast<float>(by(static_cast<double>(i) / kFs));
+  return s;
+}
+
+// by() for a picture that is bright above and dark below: down through the upper part of every field, by mhz, and up again.
+inline std::function<double(double)> sliding(double mhz) {
+  return [=](double t) {
+    const double ph = t * 59.94 - std::floor(t * 59.94);  // 0..1 through a field
+    return -mhz * (ph < 0.45 ? ph / 0.45 : (1 - ph) / 0.55);
+  };
+}
+
 constexpr double kT0 = 1000.0;  // when sample 0 was taken, as the decoder is told (sample i at kT0 + i / kFs)
 
 // The signal into a decoder in blocks of 4096, each with the time its last sample was taken. before(at): called

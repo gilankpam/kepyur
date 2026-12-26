@@ -219,6 +219,7 @@ void Radio::watch_analog(Bank &b) {
     // picture there (the follower's filters are made for a 20 MS/s stream's signal)
     opts.ridge = ridge;
     opts.follow_carrier = ridge && b.fs >= 20e6;
+    opts.clicks = ridge;
     _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, [this](const Frame &f) { on_frame(f); }, opts,
                                      picture_opts(ridge));
     _fe_fs = b.fs;
@@ -348,6 +349,7 @@ void Radio::demod_analog_loop() {
         _dpool.pop_back();
       }
     }
+    if (blk.lost > 0) blk.fe->missing(blk.lost);
     if (blk.n) blk.fe->demod_halves(blk.half.data(), blk.half.data() + blk.n, blk.n, d, &noisy);
     else blk.fe->demod(blk.iq.data(), blk.iq.size(), d, &noisy);
     {
@@ -359,13 +361,15 @@ void Radio::demod_analog_loop() {
     {
       std::lock_guard<std::mutex> l(_dqm);
       if (_dq.size() >= 128) {  // ~26 ms behind: drop the oldest (the decoder is told)
+        _dq.front().lost += _dq.front().hole.seconds;  // (goes with it)
         _dpool.push_back(drop_oldest(_dq).d);
         _ddropped++;
       }
       const unsigned cuts = blk.fe->cuts();
+      const Hole hole = blk.fe->hole();
       _dq.push_back(DBlock{std::move(blk.fe), std::move(d), blk.usb_q_ms,
                            std::chrono::duration<float, std::milli>(t_done - blk.t_in).count(), t_done,
-                           std::move(noisy), blk.span, blk.lost, cuts});
+                           std::move(noisy), blk.span, 0, hole, cuts});
     }
     _dqcv.notify_one();
     busy += std::chrono::duration<double>(t_done - ta).count();
@@ -459,7 +463,7 @@ void Radio::decode_analog_loop() {
     cur->set_picture(picture_opts(_ridge.load()));
     if (blk.lost > 0) cur->lost(blk.lost);
     cur->cut_at(blk.cuts);
-    cur->decode(blk.d, 0, blk.noisy.empty() ? nullptr : blk.noisy.data());
+    cur->decode(blk.d, 0, blk.noisy.empty() ? nullptr : blk.noisy.data(), blk.hole);
     busy += std::chrono::duration<double>(Clock::now() - ta).count();
     if (const int64_t now = now_ms(); now - graded_ms >= 100) {  // 10 times a second
       graded_ms = now;

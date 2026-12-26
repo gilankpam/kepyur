@@ -21,6 +21,7 @@
 
 #include "cases.h"
 #include "channel_filter.h"
+#include "clicks.h"
 #include "decoder_tests.h"
 #include "filter_colour.h"
 #include "fold.h"
@@ -665,6 +666,247 @@ static void torn_lines_are_counted_without_holding_them() {
   }
 }
 
+// Clicks out of the discriminator's output (clicks.h), on lines made here. A click (a turn in area, most of it in two
+// samples) goes, towards black or white, wherever the stream's chunks end. As large a pulse that stands over many lines
+// stays, but for its first line and its last, and so does anything the picture can have: a post from black to white.
+// All else is what it was, kDelay samples later.
+static void clicks_go_and_posts_stay() {
+  constexpr int kLine = 1280, kLines = 60;
+  constexpr float kTurn = 20;  // MHz in one sample
+  std::vector<float> clean(kLine * kLines);
+  for (size_t i = 0; i < clean.size(); i++) clean[i] = 1.5f + 0.3f * std::sin(static_cast<float>(i % kLine) * 0.01f);
+  const auto pulse = [](std::vector<float> &d, size_t at, float area) {
+    d[at - 1] += 0.4f * area, d[at] += 0.4f * area, d[at - 2] += 0.1f * area, d[at + 1] += 0.1f * area;
+  };
+  for (size_t line = 20; line < 40; line++) pulse(clean, line * kLine + 300 + line / 4, kTurn);
+  for (size_t i = 0; i < 4; i++) clean[10 * kLine + 700 + i] -= 4.8f;
+  std::vector<float> d = clean;
+  std::vector<size_t> clicks;
+  for (size_t line = 4; line < kLines - 4; line += 3)
+    for (const size_t x : {500 + 3 * line, 1000 - 2 * line}) clicks.push_back(line * kLine + x);
+  for (size_t k = 0; k < clicks.size(); k++) pulse(d, clicks[k], k % 2 ? kTurn : -kTurn);
+  for (const size_t chunk : {size_t{8192}, size_t{777}, size_t{7}}) {
+    Clicks c(20e6);
+    std::vector<float> out = d;
+    for (size_t at = 0; at < out.size(); at += chunk) c.run(out.data() + at, std::min(chunk, out.size() - at), kLine);
+    float worst = 0;  // (a click's samples get one level, on a slope of 0.003 a sample)
+    size_t other = 0;
+    for (size_t i = 0; i + Clicks::kDelay < out.size(); i++) {
+      if ((i / kLine == 20 || i / kLine == 39) && i % kLine < 400) continue;  // (the post's ends)
+      const float off = std::fabs(out[i + Clicks::kDelay] - clean[i]);
+      worst = std::max(worst, off);
+      const bool in_one = std::any_of(clicks.begin(), clicks.end(), [&](size_t k) { return i + 4 >= k && i <= k + 3; });
+      if (off > 0 && !in_one) other++;
+    }
+    const bool ok = worst < 0.03f && other == 0;
+    CHECK(ok);
+    if (shown(ok)) std::fprintf(stderr, "  chunks of %zu: %.3f MHz off at most, %zu samples changed beside the clicks\n", chunk, worst, other);
+  }
+}
+
+// ... and in the whole front end: a signal that is weak for 4 ms now and then, too short for the channel filter to come
+// in, has a tenth of the black dots in a bright field with them taken out, and a clean one has the same pictures.
+static void a_weak_picture_has_fewer_clicks() {
+  DecoderOpts with, without;
+  with.follow_carrier = with.ridge = without.follow_carrier = without.ridge = with.clicks = true;
+  const double above = 1.5;
+  for (const Tv *tv : kBothTv) {
+    // (a level field: what is far off its row's middle is noise)
+    const Signal s = colour_video(*tv, 0.6, [](double) { return Yuv{3.0, 0.1, 0.1}; });
+    const auto dots = [](const Watched &w) {
+      size_t n = 0;
+      for (const Picture &p : w.pics)
+        for (size_t y = 100; y < 380; y++)
+          for (size_t x = 100; x < 620; x++) {
+            const uint8_t *px = p.px.data() + 4 * (y * 720 + x);
+            n += (77 * px[0] + 150 * px[1] + 29 * px[2]) / 256 < 20;  // (its brightness: the colour has noise of its own)
+          }
+      return n;
+    };
+    const std::vector<cf> fine = on_a_carrier(s, 99, above), weak = on_a_carrier(s, 6, above);
+    std::vector<cf> x = fine;
+    for (size_t i = static_cast<size_t>(0.2 * kFs); i < x.size(); i++)
+      if (std::fmod(static_cast<double>(i) / kFs, 0.047) < 0.004) x[i] = weak[i];
+    const Watched a = watch(x, above, with), b = watch(x, above, without);
+    const Watched c = watch(fine, above, with), d = watch(fine, above, without);
+    const bool ok = dots(b) > 300 && dots(a) * 10 < dots(b) && a.st.losses == 0 && same_pictures(c.pics, d.pics, 10, 1);
+    CHECK(ok);
+    if (shown(ok))
+      std::fprintf(stderr, "  %s: %zu black pixels in a level bright field with the clicks taken out, %zu without\n", tv->std.name, dots(a), dots(b));
+  }
+}
+
+// A transmitter whose levels slide with its picture (decoder_tests.h: sliding), gone for 3 ms now and then: a line's sync
+// is then half noise, and the levels must not go after it. A level grey field keeps its brightness, but for a few rows.
+static void short_dips_leave_the_brightness() {
+  DecoderOpts boost;
+  boost.follow_carrier = boost.ridge = boost.clicks = true;
+  const PictureOpts three{.hold_torn = true, .noise_filter = true};
+  const double above = 1.5;
+  for (const Tv *tv : kBothTv) {
+    const Signal s = moved(video(1.5, on_the_grid, nullptr, *tv), sliding(0.85 * (kBlank - kTip)));
+    const std::vector<cf> fine = on_a_carrier(s, 99, above), weak = on_a_carrier(s, -6, above);
+    std::vector<cf> x = fine;
+    for (size_t i = static_cast<size_t>(0.3 * kFs); i < x.size(); i++)
+      if (std::fmod(static_cast<double>(i) / kFs, 0.0231) < 0.003) x[i] = weak[i];
+    const auto row = [](const Picture &p, size_t y) {
+      int sum = 0;
+      for (size_t c = 100; c < 620; c++) sum += p.px[4 * (y * 720 + c) + 1];
+      return sum / 520;
+    };
+    const Watched w = watch(x, above, boost, three), still = watch(fine, above, boost, three);
+    CHECK(!still.pics.empty());
+    if (still.pics.empty()) return;
+    const int grey = row(still.pics.back(), 240);
+    size_t off = 0, rows = 0;
+    for (const Picture &p : w.pics)
+      for (size_t y = 20; y < 460; y++, rows++) off += std::abs(row(p, y) - grey) > 30;
+    const bool ok = rows > 20000 && off * 100 < rows && w.st.losses == 0;
+    CHECK(ok);
+    if (shown(ok))
+      std::fprintf(stderr, "  %s: %.2f %% of the rows in a brightness that is not theirs, %llu losses\n", tv->std.name,
+                   100.0 * static_cast<double>(off) / static_cast<double>(rows), (unsigned long long)w.st.losses);
+  }
+}
+
+// A signal whose sync depth changes for good, its picture with it (another transmitter on the channel, without a gap): the
+// depth is learnt anew (SyncLevels::measure), and the grey is what it was half a second later.
+static void another_sync_depth_is_learnt() {
+  DecoderOpts boost;
+  boost.follow_carrier = boost.ridge = boost.clicks = true;
+  const double above = 1.5;
+  for (const Tv *tv : kBothTv)
+    for (const float times : {0.6f, 1.5f}) {
+      Signal s = video(1.0, on_the_grid, nullptr, *tv);
+      for (size_t i = s.d.size() / 2; i < s.d.size(); i++) s.d[i] *= times;
+      const Watched w = watch(on_a_carrier(s, 99, above), above, boost);
+      const auto grey = [](const Picture &p) { return static_cast<int>(p.px[4 * (240 * 720 + 360) + 1]); };
+      CHECK(w.pics.size() > 40);
+      if (w.pics.size() <= 40) return;
+      const int before = grey(w.pics[15]), after = grey(w.pics.back());
+      const bool ok = std::abs(after - before) <= 4;
+      CHECK(ok);
+      if (shown(ok)) std::fprintf(stderr, "  %s, the depth times %.1f: a grey of %d, and then %d\n", tv->std.name, times, before, after);
+    }
+}
+
+// The follower's marks (FrontEnd::demod's noisy) come out as late as the clicks' repair makes the stream: those of a front
+// end with it are those of one without, Clicks::kDelay samples on.
+static void the_marks_wait_for_the_clicks_repair() {
+  const double above = 1.5;
+  const Signal s = bar_video(kNtscTv, 0.6);
+  std::vector<cf> x = on_a_carrier(s, 6, above);
+  const std::vector<cf> gone = on_a_carrier(s, -12, above);
+  for (size_t i = 0; i < x.size(); i++)
+    if (i % 23456 < 1500) x[i] = gone[i];
+  const auto marks = [&](bool clicks) {
+    DecoderOpts o;
+    o.follow_carrier = true, o.clicks = clicks;
+    FrontEnd fe(kFs, above * 1e6, [](const Frame &) {}, o);
+    std::vector<uint8_t> all, noisy;
+    std::vector<float> d;
+    for (size_t at = 0; at + 4096 <= x.size(); at += 4096) {
+      fe.demod(x.data() + at, 4096, d, &noisy);
+      fe.decode(d, 0, noisy.data());
+      all.insert(all.end(), noisy.begin(), noisy.end());
+    }
+    return all;
+  };
+  const std::vector<uint8_t> with = marks(true), without = marks(false);
+  // of the marks set in the second half (the filter is in), how many are set in the other so many marks on
+  const auto same = [&](size_t on) {
+    size_t set = 0, both = 0;
+    for (size_t i = without.size() / 2; i + on < with.size(); i++) set += without[i] != 0, both += without[i] && with[i + on];
+    return static_cast<double>(both) / static_cast<double>(std::max<size_t>(1, set));
+  };
+  constexpr size_t kLate = Clicks::kDelay / 32;  // (TornLines::kMark)
+  const bool ok = same(kLate) > 0.99 && same(0) < 0.5;
+  CHECK(ok);
+  if (shown(ok))
+    std::fprintf(stderr, "  %.2f of the marks are there %zu later, %.2f at once\n", same(kLate), kLate, same(0));
+}
+
+// ... and without the boost a signal that stays weak is drawn against the levels it has in the noise, nearer to each
+// other than the transmitter's: the picture's are too, and against the transmitter's own it would come out flat.
+static void a_weak_signal_keeps_its_contrast_without_the_boost() {
+  const double above = 1.5;
+  const Signal s = colour_video(kNtscTv, 1.6, [](double us) { return Yuv{us < 36 ? 0.5 : 3.5, 0, 0}; });
+  std::vector<cf> x = on_a_carrier(s, 99, above);
+  const std::vector<cf> weak = on_a_carrier(s, -2, above);
+  std::copy(weak.begin() + static_cast<long>(0.6 * kFs), weak.end(), x.begin() + static_cast<long>(0.6 * kFs));
+  const Watched w = watch(x, above);
+  const auto contrast = [](const Picture &p) {
+    double sum = 0;
+    for (size_t y = 100; y < 380; y++)
+      for (size_t c = 0; c < 200; c++) sum += p.px[4 * (y * 720 + 450 + c) + 1] - p.px[4 * (y * 720 + 70 + c) + 1];
+    return sum / (280 * 200);
+  };
+  CHECK(w.pics.size() > 60);
+  if (w.pics.size() <= 60) return;
+  const double before = contrast(w.pics[20]), after = contrast(w.pics.back());
+  const bool ok = w.st.holding && after > 0.75 * before;
+  CHECK(ok);
+  if (shown(ok)) std::fprintf(stderr, "  %.0f of 255 between dark and bright, and weak %.0f (held: %d)\n", before, after, w.st.holding);
+}
+
+// Blocks missing ahead of demod() (the radio's), and outputs of demod() dropped on the way to decode() (its queue), of a
+// clean signal of bars, all lines alike: no row is torn, with the boost, which holds the stream back (Clicks::kDelay,
+// Ridge::kDelay), and without. (One line a hole is not drawn: it keeps what it had, which is the same.)
+static void a_hole_tears_no_line_with_the_boost() {
+  DecoderOpts boost;
+  boost.follow_carrier = boost.ridge = boost.clicks = true;
+  const double above = 1.5;
+  constexpr int kEvery = 37;  // blocks: the holes come at other places of a line and of a field
+  for (const Tv *tv : kBothTv) {
+    const std::vector<cf> x = on_a_carrier(bar_video(*tv, 0.7), 99, above);
+    for (const bool boosted : {false, true})
+      for (const auto &[ahead, behind] : {std::pair{1, 0}, std::pair{0, 1}, std::pair{2, 1}, std::pair{2, 2}}) {
+        std::vector<Picture> pics;
+        FrontEnd fe(kFs, above * 1e6, [&](const Frame &f) {
+          if (f.finished()) pics.push_back(Picture{std::vector<uint8_t>(f.data, f.data + static_cast<size_t>(f.width) * f.height * 4), f.times});
+        }, boosted ? boost : DecoderOpts{});
+        std::vector<float> d;
+        double missing = 0, dropped = 0;
+        size_t before = 0;  // pictures ahead of the first hole
+        int holes = 0;
+        for (int i = 0; static_cast<size_t>(i + 1) * 4096 <= x.size(); i++) {
+          const int k = i < 1500 ? -1 : (i - 1500) % kEvery;  // (0.3 s in: it has its colour)
+          if (k >= 0 && k < ahead) {
+            if (k == 0 && holes++ == 0) before = pics.size();
+            missing += 4096 / kFs;
+            continue;
+          }
+          if (missing > 0) fe.missing(std::exchange(missing, 0));
+          fe.demod(x.data() + static_cast<size_t>(i) * 4096, 4096, d);
+          if (k >= ahead && k < ahead + behind) {  // (what of the hole ahead comes out in it is gone with it)
+            if (k == 0 && holes++ == 0) before = pics.size();
+            dropped += 4096 / kFs + fe.hole().seconds;
+            continue;
+          }
+          if (dropped > 0) fe.lost(std::exchange(dropped, 0));
+          fe.decode(d, 0, nullptr, fe.hole());
+        }
+        CHECK(before > 5 && pics.size() > before + 10);
+        if (before <= 5 || pics.size() <= before + 10) return;
+        size_t torn = 0;
+        const std::vector<uint8_t> &still = pics[before - 1].px;
+        for (size_t p = before; p < pics.size(); p++)
+          for (size_t y = 4; y < static_cast<size_t>(tv->std.window.frame_lines()) - 4; y++) {
+            int off = 0;
+            for (size_t c = 0; c < 720; c++) off += std::abs(pics[p].px[4 * (y * 720 + c) + 1] - still[4 * (y * 720 + c) + 1]) > 40;
+            torn += off > 8;
+          }
+        const DecoderStats st = fe.stats();
+        const bool ok = torn == 0 && st.rephases == 0 && st.losses == 0;
+        CHECK(ok);
+        if (shown(ok))
+          std::fprintf(stderr, "  %s, boost %s, %d blocks missing and %d dropped: %.1f rows torn a hole (%d holes), %llu re-phases\n",
+                       tv->std.name, boosted ? "on" : "off", ahead, behind, static_cast<double>(torn) / holes, holes,
+                       (unsigned long long)st.rephases);
+      }
+  }
+}
+
 // The follower and the ridge together (FrontEnd::hand_over), on the same still scene. While the follower has a
 // picture the ridge stays out and the pictures are no noisier than the follower's own. Faded to where the follower
 // has snow (a reading of about -5 dB) the ridge is in, and there is much less noise. Faded to nothing it is out
@@ -708,13 +950,16 @@ static void the_noise_filter_takes_pals_grain_as_ntscs() {
 
 // A signal that reaches the antenna by two ways, so that its sync comes in stronger than its picture, fades to 4 dB under
 // the noise and is back. The filter and the levels can be beside it by then, each holding the other there, and it was
-// not locked again a second later in 5 of 6 such fades (stuck_lock.h). In a fade that lasts nothing starts over.
+// not locked again a second later in 5 of 6 such fades (stuck_lock.h). In a fade that lasts nothing starts over. (With
+// the clicks taken out the lines are found half a second longer while the filter goes off beside this signal, so it is
+// back 1.3 s after the fade and not 0.8.)
 static void a_fade_leaves_no_lock_beside_the_signal() {
   DecoderOpts boost;
   boost.follow_carrier = boost.ridge = true;
+  boost.clicks = true;
   const PictureOpts three{.hold_torn = true, .noise_filter = true};
   const double above = 1.5, from = 0.4;
-  const std::vector<cf> direct = on_a_carrier(bar_video(kPalTv, 1.9), 99, above);
+  const std::vector<cf> direct = on_a_carrier(bar_video(kPalTv, 2.6), 99, above);
   std::vector<cf> clean(direct.size());
   double power = 0;
   for (size_t i = 2; i < clean.size(); i++) {
@@ -729,11 +974,13 @@ static void a_fade_leaves_no_lock_beside_the_signal() {
       const auto [r, q] = noise.normal2(sd);
       x[i] += cf(static_cast<float>(r), static_cast<float>(q));
     }
+    const bool back = to < 1.5;
+    if (!back) x.resize(static_cast<size_t>(to * kFs));
     const Watched w = watch(x, above, boost, three);
-    const bool back = to < 1.5, ok = back ? w.st.lock_recent > 0.9f : w.st.losses == 0;
+    const bool ok = back ? w.st.lock_recent > 0.9f : w.st.losses == 0;
     CHECK(ok);
     if (shown(ok))
-      std::fprintf(stderr, "  faded from %.2f to %.2f s of 1.90: lock %.2f at the end, %llu losses, the filter %.0f MHz at "
+      std::fprintf(stderr, "  faded from %.2f to %.2f s: lock %.2f at the end, %llu losses, the filter %.0f MHz at "
                    "%+.2f\n", from, to, w.st.lock_recent, (unsigned long long)w.st.losses, w.st.filter_mhz,
                    w.st.filter_centre);
   }
@@ -1172,6 +1419,13 @@ static const TestCase kCases[] = {
     KP_CASE(a_noisy_signal_gets_a_channel_filter),
     KP_CASE(a_weak_signal_is_cleaner_with_fpvdroids_three),
     KP_CASE(torn_lines_are_counted_without_holding_them),
+    KP_CASE(clicks_go_and_posts_stay),
+    KP_CASE(a_weak_picture_has_fewer_clicks),
+    KP_CASE(short_dips_leave_the_brightness),
+    KP_CASE(another_sync_depth_is_learnt),
+    KP_CASE(the_marks_wait_for_the_clicks_repair),
+    KP_CASE(a_weak_signal_keeps_its_contrast_without_the_boost),
+    KP_CASE(a_hole_tears_no_line_with_the_boost),
     KP_CASE(the_ridge_takes_over_under_the_follower),
     KP_CASE(the_noise_filter_takes_pals_grain_as_ntscs),
     KP_CASE(a_fade_leaves_no_lock_beside_the_signal),

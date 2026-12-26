@@ -2,9 +2,11 @@
 // or .sigmf-data + .sigmf-meta) and print lock numbers. The bench for lock robustness.
 //
 //   kp_replay REC.cs16 [--offset HZ] [--start S] [--seconds S] [--cnr DB] [--frames] [--woven] [--stabilize] [-v]
-//       [--no-levels] [--no-flywheel] [--no-hold] [--no-coast] [--no-filter] [--ridge] [--hold-torn] [--noise-filter] [--follow]
+//       [--no-levels] [--no-flywheel] [--no-hold] [--no-coast] [--no-filter] [--ridge] [--clicks] [--hold-torn] [--noise-filter] [--follow]
 //       --hold-torn, --noise-filter: the picture switches of video.h (PictureOpts). --follow: the carrier followed while
 //       the signal is weak (DecoderOpts::follow_carrier; with --ridge: the ridge under where it has a picture).
+//       --clicks: black and white dots taken out (dsp/clicks.h). As the app with Weak signal boost on:
+//       --undc --ridge --follow --clicks --hold-torn --noise-filter.
 //       --brightness N, --contrast N, --saturation N: the picture adjusted, -100 to 100 each (PictureOpts::look).
 //       --no-half: 32-bit floats throughout, on a core that has 16-bit ones (DecoderOpts::half_floats).
 //       --ridge: the ridge demodulator while the signal is weak (dsp/ridge.h). The five --no-... before it:
@@ -18,6 +20,7 @@
 //       what the recording itself shows is printed first.
 //   kp_replay REC.cs16 --frames | ffplay -f rawvideo -pixel_format rgb0 -video_size 720x484 -i -
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -47,6 +50,39 @@ static double json_number(const std::string &txt, const char *key) {
 // One of the picture's three values off the command line (clamped: an int8_t would wrap).
 static int8_t percent(const char *text) { return static_cast<int8_t>(std::clamp(std::atoi(text), -100, 100)); }
 
+// The rows in a brightness that is not theirs: two of a row's three thirds more than 30 of 255 off the middle of the five
+// pictures around it (a level the decoder has wrong shows as a band; the lines locked say nothing of it).
+struct WrongRows {
+  std::vector<std::vector<std::array<int, 3>>> last;  // the last five pictures' rows
+  size_t rows = 0, wrong = 0;
+  void add(const uint8_t *px, int w, int h) {
+    std::vector<std::array<int, 3>> p(static_cast<size_t>(h));
+    for (size_t y = 0; y < p.size(); y++)
+      for (int t = 0; t < 3; t++) {
+        int sum = 0, n = 0;
+        for (int x = w * (1 + 10 * t) / 32; x < w * (11 + 10 * t) / 32; x += 4, n++) {
+          const uint8_t *c = px + 4 * (y * static_cast<size_t>(w) + static_cast<size_t>(x));
+          sum += (77 * c[0] + 150 * c[1] + 29 * c[2]) >> 8;
+        }
+        p[y][static_cast<size_t>(t)] = sum / n;
+      }
+    if (!last.empty() && last[0].size() != p.size()) last.clear();
+    last.push_back(std::move(p));
+    if (last.size() < 5) return;
+    for (size_t y = 0; y < last[2].size(); y++, rows++) {
+      int off = 0;
+      for (size_t t = 0; t < 3; t++) {
+        int v[5];
+        for (size_t k = 0; k < 5; k++) v[k] = last[k][y][t];
+        std::nth_element(v, v + 2, v + 5);
+        off += std::abs(last[2][y][t] - v[2]) > 30;
+      }
+      wrong += off >= 2;
+    }
+    last.erase(last.begin());
+  }
+};
+
 int main(int argc, char **argv) {
   std::string file, file_b;
   double offset = NAN, start = 0, seconds = 0, cnr = 0, fs = 40e6, mix = 0;
@@ -75,6 +111,7 @@ int main(int argc, char **argv) {
     else if (k == "--no-coast") o.coast = false;
     else if (k == "--no-filter") o.channel_filter = false;
     else if (k == "--ridge") o.ridge = true;  // the ridge demodulator while the signal is weak (dsp/ridge.h)
+    else if (k == "--clicks") o.clicks = true;  // clicks taken out (dsp/clicks.h)
     else if (k == "--hold-torn") pic.hold_torn = true;  // Hold torn lines (dsp/torn_lines.h)
     else if (k == "--noise-filter") pic.noise_filter = true;  // Noise filter (dsp/noise_filter.h)
     else if (k == "--brightness") pic.brightness = percent(v());
@@ -83,7 +120,7 @@ int main(int argc, char **argv) {
     else if (k == "--no-half") o.half_floats = false;  // 32-bit floats throughout (DecoderOpts::half_floats)
     else if (k == "--follow") o.follow_carrier = true;  // Weak signal recovery (dsp/carrier_track.h)
     // banks of 8192 samples lost, BURST of them with KEEP kept after each, once a second at a place by SEED: cut out,
-    // as zeros (gaps the radio filled in, to 2026-12), or cut out and the decoder told (FrontEnd::lost)
+    // as zeros (gaps the radio filled in, to 2026-12), or cut out and the front end told (FrontEnd::missing)
     else if (k == "--burst") burst = std::atoi(v()), burst_keep = std::atoi(v()), burst_seed = std::atoi(v()), burst_as = v();
     else if (k == "--b") file_b = v();
     else if (k == "--only-b") only_b = true;
@@ -237,6 +274,8 @@ int main(int argc, char **argv) {
   const double fs_dec = as20 ? fs / 2 : fs;
   o.fields = !woven;
   int fw = 0, fh = 0;
+  WrongRows bright;
+  double bright_s = 0;
   Stabilizer steady;
   double steady_s = 0;
   int steady_n = 0, steady_none = 0;
@@ -248,6 +287,9 @@ int main(int argc, char **argv) {
   FrontEnd fe(fs_dec, offset, [&](const Frame &fr) {
     fw = fr.width;
     fh = fr.height;
+    const auto tw = std::chrono::steady_clock::now();
+    if (fr.finished()) bright.add(fr.data, fr.width, fr.height);
+    bright_s += std::chrono::duration<double>(std::chrono::steady_clock::now() - tw).count();
     const uint8_t *px = fr.data;
     if (stabilize) {
       const auto t0 = std::chrono::steady_clock::now();
@@ -341,13 +383,13 @@ int main(int argc, char **argv) {
     const auto ta = std::chrono::steady_clock::now();
     t_combine += std::chrono::duration<double>(ta - tc).count();
     noisy.clear();
+    if (hole > 0 && burst_as == "told") fe.missing(hole);
+    hole = 0;
     if (half) fe.demod_halves(h16.data(), h16.data() + nn, nn, dbuf, &noisy);
     else fe.demod(x.data(), nn, dbuf, &noisy);
     const auto tb = std::chrono::steady_clock::now();
-    if (hole > 0 && burst_as == "told") fe.lost(hole);
-    hole = 0;
     fe.cut_at(fe.cuts());
-    fe.decode(dbuf, 0, noisy.empty() ? nullptr : noisy.data());
+    fe.decode(dbuf, 0, noisy.empty() ? nullptr : noisy.data(), fe.hole());
     t_demod += std::chrono::duration<double>(tb - ta).count();
     t_decode += std::chrono::duration<double>(std::chrono::steady_clock::now() - tb).count();
     done += n;
@@ -369,18 +411,18 @@ int main(int argc, char **argv) {
   const auto s = fe.stats();
   std::fprintf(stderr, "done: %.2f s of IQ in %.2f s (%.1fx realtime), offset %+.3f MHz, frames %llu (%dx%d), "
                "acquisitions %llu, losses %llu, re-phases %llu, level jumps %llu, fields coasted %llu put right %llu, holds %llu, "
-               "filter changes %llu, lines locked %.1f%%\n",
+               "filter changes %llu, lines locked %.1f%%, rows in a wrong brightness %.2f%%\n",
                done / fs, dt, done / fs / dt, offset / 1e6, (unsigned long long)s.frames, fw, fh,
                (unsigned long long)s.acquisitions, (unsigned long long)s.losses, (unsigned long long)s.rephases,
                (unsigned long long)s.level_jumps, (unsigned long long)s.fields_coasted, (unsigned long long)s.starts_put_right,
                (unsigned long long)s.holds, (unsigned long long)s.filter_changes,
-               s.lines ? 100.0 * s.lines_locked / s.lines : 0.0);
+               s.lines ? 100.0 * s.lines_locked / s.lines : 0.0, bright.rows ? 100.0 * bright.wrong / bright.rows : 0.0);
   if (both && select) std::fprintf(stderr, "select: %lu switches (%.0f a second)\n", combiner.switches(), combiner.switches() / (done / fs));
   if (stabilize && steady_n)
     std::fprintf(stderr, "stabilize: %.2f ms a field, %d of %d fields with nothing to measure, corrections up to %.1f px and %.2f degrees\n",
                  1e3 * steady_s / steady_n, steady_none, steady_n, steady_px, steady_roll * 180 / M_PI);
   if (n_half) std::fprintf(stderr, "combined into 16-bit floats: %.0f %% of the samples\n", 100.0 * n_half / done);
   std::fprintf(stderr, "cpu per second of IQ: combine %.0f ms, demod %.0f ms, decode %.0f ms\n",
-               t_combine / (done / fs) * 1e3, t_demod / (done / fs) * 1e3, t_decode / (done / fs) * 1e3);
+               t_combine / (done / fs) * 1e3, t_demod / (done / fs) * 1e3, (t_decode - bright_s) / (done / fs) * 1e3);
   return 0;
 }

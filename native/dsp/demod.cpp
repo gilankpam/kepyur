@@ -10,6 +10,7 @@
 
 #include "carrier_track.h"
 #include "channel_filter.h"
+#include "clicks.h"
 #include "discriminator.h"
 #include "half_demod.h"
 #include "log.h"
@@ -82,6 +83,12 @@ void FrontEnd::bring_up(const cf *x, size_t n) {
   std::copy(_uxi.end() - D, _uxi.end(), _uxi.begin()), _uxi.resize(D);
 }
 
+// (The channel filter and the follower are late too, by some 30 samples: that falls into the line the hole cuts.)
+void FrontEnd::missing(double seconds) {
+  static_assert(Ridge::kDelay % TornLines::kMark == 0 && Clicks::kDelay % TornLines::kMark == 0);  // (decode()'s marks)
+  _holes.push_back({static_cast<size_t>((_ridge ? Ridge::kDelay : 0) + (_clicks ? Clicks::kDelay : 0)), seconds});
+}
+
 void FrontEnd::demod(const cf *xs, size_t n, std::vector<float> &out, std::vector<uint8_t> *noisy) {
   demod_any(xs, nullptr, nullptr, n, out, noisy);
 }
@@ -149,18 +156,28 @@ void FrontEnd::demod_any(const cf *xs, const uint16_t *hr, const uint16_t *hq, s
     for (size_t g = o0 / kMark; _follow > 0 && g * kMark + kMark / 2 < o0 + ny; g++)
       if (const size_t i = g * kMark + kMark / 2; i >= o0) (*noisy)[g] = _track->noisy()[i - o0];
   };
-  // The ridge makes the stream Ridge::kDelay later than the follower's marks were made for: so are they, and where the
-  // ridge's output goes out there are none (it is not the stream they tell of).
+  // The ridge makes the stream Ridge::kDelay later than the follower's marks were made for, and the clicks' repair
+  // Clicks::kDelay: so are they, and where the ridge's output goes out there are none (it is not the stream they tell of).
   // shortcut: by whole marks and for the whole call, so up to 31 samples a call out; by the sample if Hold torn lines
   // is seen to hold the wrong rows at a hand-over
   const auto late_marks = [&] {
-    if (!_ridge || !_track || !noisy) return;
-    _late_marks.resize(std::max<size_t>(_late_marks.size(), Ridge::kDelay / TornLines::kMark), 0);
+    if ((!_ridge && !_clicks) || !_track || !noisy) return;
+    const size_t then = _clicks ? Clicks::kDelay / TornLines::kMark : 0;  // (after the ridge)
+    _late_marks.resize(std::max(_late_marks.size(), then + (_ridge ? Ridge::kDelay / TornLines::kMark : 0)), 0);
     for (uint8_t &g : *noisy) {
       _late_marks.push_back(g);
-      g = _ridge->in() ? 0 : _late_marks.front();
+      if (_ridge && _ridge->in()) _late_marks[then] = 0;
+      g = _late_marks.front();
       _late_marks.pop_front();
     }
+  };
+  const auto finish = [&] {
+    _hole = {};
+    for (; !_holes.empty() && _holes.front().at < out.size(); _holes.pop_front())
+      _hole = {_holes.front().at, _hole.seconds + _holes.front().seconds};
+    for (Hole &h : _holes) h.at -= out.size();
+    if (_clicks) _clicks->run(out.data(), out.size(), _period.load(std::memory_order_relaxed));
+    late_marks();
   };
 #if defined(__aarch64__)
   if (_half_demod) {  // 40 MS/s in 16-bit floats (half_demod.h): the same steps, and the same _dc, _rot and _phase
@@ -184,7 +201,7 @@ void FrontEnd::demod_any(const cf *xs, const uint16_t *hr, const uint16_t *hq, s
       else xs += m;
       n -= m;
     }
-    late_marks();
+    finish();
     return;
   }
 #endif
@@ -275,7 +292,7 @@ void FrontEnd::demod_any(const cf *xs, const uint16_t *hr, const uint16_t *hq, s
     xs += m;
     n -= m;
   }
-  late_marks();
+  finish();
 }
 
 // With the follower and the ridge both: n samples of the stream as the follower was given it and as late as its
