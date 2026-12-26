@@ -19,6 +19,12 @@ if(ANDROID)
   target_link_libraries(kepyur_dsp PUBLIC log)
 endif()
 
+# ---- recordings: the picture and the decoder's notes to disk, on the phone and on the desktop (tests) ----
+add_library(kepyur_dvr STATIC dvr/mp4.cpp)
+target_include_directories(kepyur_dvr PUBLIC dvr)
+target_link_libraries(kepyur_dvr PUBLIC kepyur_dsp)
+target_compile_options(kepyur_dvr PRIVATE -O2 -Wall -Wextra)
+
 # ---- radio ----
 set(KEPYUR_RADIO_SOURCES radio/radio.cpp radio/watch_analog.cpp radio/rules.cpp radio/analog_gain.cpp radio/blind_spot_repair.cpp)
 if(KEPYUR_RADIO)
@@ -94,6 +100,13 @@ if(NOT ANDROID)
   add_test(NAME decoder COMMAND kp_decoder_tests)
   set_tests_properties(decoder PROPERTIES LABELS kp)
   foreach(t weak_signal burst_lock colour_cells field_notes)
+    kp_case_tests(${t} kp_${t}_tests)
+  endforeach()
+  # recordings (dvr/)
+  foreach(t mp4)
+    add_executable(kp_${t}_tests tests/${t}_tests.cpp)
+    target_link_libraries(kp_${t}_tests PRIVATE kepyur_dvr)
+    target_compile_options(kp_${t}_tests PRIVATE -O2 -Wall -Wextra)
     kp_case_tests(${t} kp_${t}_tests)
   endforeach()
   # the stabilizer, on pictures the tests make themselves and move by amounts they know

@@ -1,0 +1,53 @@
+// A recording's video file: H.264 in an MP4, written as it comes, that can be finished after the app was killed.
+//
+// The pictures go straight into the file (ftyp, one mdat). What a player needs to find them, the moov box, can only be
+// made at the end, so until then each picture's size and time are in a small file beside it, the index; finishing makes
+// the moov out of that, whether the recording ended well or its app was killed. (Not a fragmented MP4, which needs no
+// finishing: many players and galleries show no length for those, or cannot seek.)
+#pragma once
+#include <cstdint>
+#include <span>
+#include <string>
+
+namespace kp {
+
+struct VideoShape {
+  int width, height;
+  int par_w, par_h;  // a pixel's shape
+};
+// Of the decoder's picture (720 x 576 PAL, 720 x 484 NTSC), shown 4:3, or 16:9 with `wide`.
+VideoShape shape_of(int width, int height, bool wide);
+
+constexpr int kClock = 90000;  // the ticks of a second that times are in
+
+class Mp4Writer {
+public:
+  // Both files empty, open for reading too, and the caller's to close.
+  Mp4Writer(int mp4_fd, int index_fd, VideoShape shape) : _mp4(mp4_fd), _index(index_fd), _shape(shape) {}
+  // sps, pps: without start codes.
+  bool begin(std::span<const uint8_t> sps, std::span<const uint8_t> pps);
+  // A picture, its units behind start codes (Annex B), at a time later than the one before. false: it could not be
+  // written, and none after it will be (error()); what came before is safe.
+  bool add(std::span<const uint8_t> annexb, uint64_t pts90k, bool key);
+  // The file becomes a whole one.
+  bool finish();
+  uint64_t bytes() const { return _bytes; }  // written to the video so far
+  const std::string &error() const { return _error; }
+
+private:
+  bool write_all(int fd, const void *p, size_t n);
+  int _mp4, _index;
+  VideoShape _shape;
+  uint64_t _bytes = 0;
+  std::string _error;
+};
+
+struct Finished {
+  bool ok = false;  // there is a video
+  double seconds = 0;
+  int samples = 0;
+};
+// From what is on disk: every picture that is there whole. Of a finished file: the same again.
+Finished finish_killed(int mp4_fd, int index_fd);
+
+}  // namespace kp

@@ -11,7 +11,7 @@
 
 namespace kp {
 
-// dB of a ratio, to 0.05: by the float's bits (std::log10 for every 32 samples was more than half of what the notes cost)
+// dB of a ratio, to 0.1: by the float's bits (std::log10 for every 32 samples was more than half of what the notes cost)
 static float db_of(float ratio) {
   const uint32_t bits = std::bit_cast<uint32_t>(ratio);
   const float m = std::bit_cast<float>((bits & 0x7fffff) | 0x3f800000);  // 1 to 2
