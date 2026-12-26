@@ -20,13 +20,16 @@ if(ANDROID)
 endif()
 
 # ---- recordings: the picture and the decoder's notes to disk, on the phone and on the desktop (tests) ----
-find_package(ZLIB REQUIRED)
 add_library(kepyur_dvr STATIC dvr/mp4.cpp dvr/notes_file.cpp dvr/recorder.cpp)
 target_include_directories(kepyur_dvr PUBLIC dvr)
-target_link_libraries(kepyur_dvr PUBLIC kepyur_dsp PRIVATE ZLIB::ZLIB)
-if(NOT ANDROID)  # (bionic has them in libc)
+target_link_libraries(kepyur_dvr PUBLIC kepyur_dsp)
+if(ANDROID)
+  target_sources(kepyur_dvr PRIVATE dvr/encoder_ndk.cpp)
+  target_link_libraries(kepyur_dvr PRIVATE mediandk z)  # (the NDK's own)
+else()
+  find_package(ZLIB REQUIRED)
   find_package(Threads REQUIRED)
-  target_link_libraries(kepyur_dvr PUBLIC Threads::Threads)
+  target_link_libraries(kepyur_dvr PRIVATE ZLIB::ZLIB PUBLIC Threads::Threads)
 endif()
 target_compile_options(kepyur_dvr PRIVATE -O2 -Wall -Wextra)
 
@@ -56,6 +59,9 @@ endif()
 add_executable(kp_replay tools/kp_replay.cpp)
 target_link_libraries(kp_replay PRIVATE kepyur_dsp)
 target_compile_options(kp_replay PRIVATE -O2 -Wall)
+if(ANDROID)
+  target_link_libraries(kp_replay PRIVATE kepyur_dvr)  # --record
+endif()
 
 # ---- the 16-bit floats against the 32-bit ones: arm64 only (scripts/test-half.sh runs it in an emulator) ----
 if(ANDROID)
@@ -189,7 +195,7 @@ endif()
 # ---- Android JNI ----
 if(ANDROID AND KEPYUR_RADIO)
   add_library(kepyur SHARED jni/kepyur_jni.cpp)
-  target_link_libraries(kepyur PRIVATE kepyur_radio android log EGL GLESv2)
+  target_link_libraries(kepyur PRIVATE kepyur_radio kepyur_dvr android log EGL GLESv2)
   target_compile_options(kepyur PRIVATE -O2 -Wall)
   target_include_directories(kepyur PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})  # quest/refresh_rate.hpp: the phone's too
   # the Quest build: its OpenXR scene (quest/), the loader from the APK's prefab dependency

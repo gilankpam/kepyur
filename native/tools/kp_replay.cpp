@@ -18,6 +18,9 @@
 //       (dsp/combine.h) and decoded. --only-b: antenna B alone, to compare. --select: the cleaner antenna alone
 //       instead of the two combined (Diversity: Best). --skew: samples B leads A, instead of the built-in value;
 //       what the recording itself shows is printed first.
+//   kp_replay REC.cs16 --record DIR [--mbit N]   (on a phone or a Quest: scripts/phone.sh dvr)
+//       recorded as the app does (dvr/recorder.h), in real time: DIR/video.mp4, index and notes. --finish DIR: one
+//       that was killed, made whole.
 //   kp_replay REC.cs16 --frames | ffplay -f rawvideo -pixel_format rgb0 -video_size 720x484 -i -
 #include <algorithm>
 #include <array>
@@ -37,8 +40,60 @@
 #include "spectrum.h"
 #include "stabilize.h"
 #include "video.h"
+#if defined(__ANDROID__)
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <sys/resource.h>
+#include <unistd.h>
+
+#include <thread>
+
+#include "encoder_ndk.h"
+#endif
 
 using namespace kp;
+
+#if defined(__ANDROID__)
+// --record
+struct Recording {
+  int fd[3];
+  std::unique_ptr<Recorder> recorder;
+  std::vector<double> push_ms;
+  std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+  double late = 0;
+  static int file(const std::string &dir, const char *name, bool fresh) {
+    return open((dir + "/" + name).c_str(), O_RDWR | O_CREAT | (fresh ? O_TRUNC : 0), 0644);
+  }
+  Recording(const std::string &dir, int mbit) : fd{file(dir, "video.mp4", true), file(dir, "index", true), file(dir, "notes", true)} {
+    // (a codec answers on the process's binder threads, which an app has and a program does not)
+    if (void *lib = dlopen("libbinder_ndk.so", RTLD_NOW))
+      if (auto *begin = reinterpret_cast<void (*)()>(dlsym(lib, "ABinderProcess_startThreadPool"))) begin();
+    recorder = std::make_unique<Recorder>(ndk_encoder(), fd[0], fd[1], fd[2], RecordOpts{.mbit = mbit});
+  }
+  void push(const Frame &f) {
+    const auto t = std::chrono::steady_clock::now();
+    recorder->push(f);
+    if (f.finished()) push_ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count());
+  }
+  void pace(double at_s) {  // as fast as it would come off the air
+    const double ahead = at_s - std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    late = std::max(late, -ahead);
+    if (ahead > 0) std::this_thread::sleep_for(std::chrono::duration<double>(ahead));
+  }
+  void report() {
+    const RecordStatus s = recorder->stop();
+    rusage all, own;
+    getrusage(RUSAGE_SELF, &all), getrusage(RUSAGE_THREAD, &own);
+    const auto cpu = [](const rusage &r) { return static_cast<double>(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + static_cast<double>(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6; };
+    std::sort(push_ms.begin(), push_ms.end());
+    const auto at = [&](double q) { return push_ms.empty() ? 0 : push_ms[static_cast<size_t>(q * static_cast<double>(push_ms.size() - 1))]; };
+    std::fprintf(stderr, "recorded: %.2f s, %d fields, %d dropped, end \"%s\"; video %.2f MB, notes %.2f MB; push %.2f ms, 99%% %.2f, worst %.2f; "
+                 "the recorder's threads %.1f %% of a core; the replay up to %.0f ms late\n", s.seconds, s.fields, s.dropped, s.end.c_str(),
+                 static_cast<double>(lseek(fd[0], 0, SEEK_END)) / 1e6, static_cast<double>(lseek(fd[2], 0, SEEK_END)) / 1e6, at(0.5), at(0.99), at(1),
+                 100 * (cpu(all) - cpu(own)) / std::max(0.1, s.seconds), 1e3 * late);
+  }
+};
+#endif
 
 static double json_number(const std::string &txt, const char *key) {
   const auto p = txt.find(std::string("\"") + key + "\"");
@@ -85,6 +140,10 @@ struct WrongRows {
 
 int main(int argc, char **argv) {
   std::string file, file_b;
+#if defined(__ANDROID__)
+  std::string record;
+  int mbit = 8;
+#endif
   double offset = NAN, start = 0, seconds = 0, cnr = 0, fs = 40e6, mix = 0;
   bool frames = false, woven = false, as20 = false, stabilize = false, only_b = false, select = false, undc = false;
   PictureOpts pic;
@@ -115,6 +174,16 @@ int main(int argc, char **argv) {
     else if (k == "--hold-torn") pic.hold_torn = true;  // Hold torn lines (dsp/torn_lines.h)
     else if (k == "--noise-filter") pic.noise_filter = true;  // Noise filter (dsp/noise_filter.h)
     else if (k == "--notes") pic.notes = true;  // what the decoder knows of each part of a field (dsp/field_notes.h)
+#if defined(__ANDROID__)
+    else if (k == "--record") record = v(), pic.notes = true;
+    else if (k == "--mbit") mbit = std::atoi(v());
+    else if (k == "--finish") {
+      const std::string dir = v();
+      const Finished r = finish_mp4(Recording::file(dir, "video.mp4", false), Recording::file(dir, "index", false));
+      std::fprintf(stderr, "finished: %s, %.2f s, %d fields\n", r.ok ? "ok" : "nothing", r.seconds, r.samples);
+      return r.ok ? 0 : 1;
+    }
+#endif
     else if (k == "--brightness") pic.brightness = percent(v());
     else if (k == "--contrast") pic.contrast = percent(v());
     else if (k == "--saturation") pic.saturation = percent(v());
@@ -285,7 +354,14 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "%.3f MS/s: only 10, 20 and 40 are decoded\n", fs_dec / 1e6);
     return 1;
   }
+#if defined(__ANDROID__)
+  std::unique_ptr<Recording> recording;
+  if (!record.empty()) recording = std::make_unique<Recording>(record, mbit);
+#endif
   FrontEnd fe(fs_dec, offset, [&](const Frame &fr) {
+#if defined(__ANDROID__)
+    if (recording) recording->push(fr);
+#endif
     fw = fr.width;
     fh = fr.height;
     const auto tw = std::chrono::steady_clock::now();
@@ -395,6 +471,9 @@ int main(int argc, char **argv) {
     t_demod += std::chrono::duration<double>(tb - ta).count();
     t_decode += std::chrono::duration<double>(std::chrono::steady_clock::now() - tb).count();
     done += n;
+#if defined(__ANDROID__)
+    if (recording) recording->pace(static_cast<double>(done) / fs);
+#endif
     if (done >= next_report) {
       next_report += static_cast<size_t>(fs);
       const auto s = fe.stats();
@@ -409,6 +488,9 @@ int main(int argc, char **argv) {
       last_frames = s.frames, last_drawn = s.rows_drawn, last_torn = s.rows_torn;
     }
   }
+#if defined(__ANDROID__)
+  if (recording) recording->report();
+#endif
   const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   const auto s = fe.stats();
   std::fprintf(stderr, "done: %.2f s of IQ in %.2f s (%.1fx realtime), offset %+.3f MHz, frames %llu (%dx%d), "

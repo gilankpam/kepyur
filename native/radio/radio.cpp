@@ -54,7 +54,7 @@ std::string jstr(const std::string &s) {
 }
 }  // namespace
 
-Radio::Radio(FrameSink frames) : _frames(std::move(frames)) {
+Radio::Radio(FrameSink frames, FrameSink raw) : _frames(std::move(frames)), _raw(std::move(raw)) {
 }
 
 Radio::~Radio() { close(); }

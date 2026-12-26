@@ -508,6 +508,7 @@ void Radio::decode_analog_loop() {
 
 // Decode thread, from inside decode(): a frame is complete. The block in hand carried the end of its field.
 void Radio::on_frame(const Frame &f) {
+  if (_raw && _live) _raw(f);
   // Stabilize: a whole field goes on steadied (strips are off with it, but one on its way may still come: as it is).
   // Ahead of the latency's reading, so its time is in `decode`.
   const uint8_t *steadied = nullptr;

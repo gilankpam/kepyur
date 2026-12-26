@@ -43,7 +43,8 @@ class Radio {
 public:
   using Clock = std::chrono::steady_clock;
   // Frames: 720 x 484 / 576 with their standard.
-  explicit Radio(FrameSink frames);
+  // raw: each frame as the decoder gave it, ahead of Stabilize: what a recording takes (its notes are of that picture)
+  explicit Radio(FrameSink frames, FrameSink raw = {});
   ~Radio();
   Radio(const Radio &) = delete;
   Radio &operator=(const Radio &) = delete;
@@ -204,7 +205,7 @@ private:
   };
   uint64_t drops() const;  // every queue's, since open()
 
-  FrameSink _frames;
+  FrameSink _frames, _raw;
   std::unique_ptr<wsdr::Receiver> _rx;
   int _fd = -1;                        // what open() was given, for reopen()
   std::mutex _rxm;                     // reopen() against close(): the receiver is not theirs at once

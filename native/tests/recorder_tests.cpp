@@ -31,6 +31,7 @@ class FakeEncoder : public VideoEncoder {
 public:
   FakeEncoder(Log &log, double put_ms = 0, bool starts = true, size_t size = 100) : _log(log), _ms(put_ms), _starts(starts), _size(size) {}
   bool start(int w, int h, int fps, int bits) override {
+    if (_starts_ms > 0) sleep_ms(_starts_ms);
     _log.width = w, _log.height = h, _log.fps = fps, _log.bits = bits;
     return _starts;
   }
@@ -57,6 +58,11 @@ public:
 private:
   Log &_log;
   double _ms;
+
+public:
+  double _starts_ms = 0;
+
+private:
   bool _starts;
   size_t _size;
   std::vector<Encoded> _out;
@@ -95,6 +101,11 @@ struct Files {
     return pts;
   }
 };
+// The first field only tells the recorder what to start its encoder for.
+void begin(Recorder &r, Source &s) {
+  r.push(s.next());
+  for (int k = 0; k < 5000 && r.status().on && r.status().seconds == 0; k++) sleep_ms(1);
+}
 // n fields, none before the recorder has encoded the one ahead of it (or has ended), however slow the machine.
 void push(Recorder &r, Source &s, Log &log, int n) {
   for (int i = 0; i < n; i++) {
@@ -111,6 +122,7 @@ void every_field_once() {
   Log log;
   Source s(kPal);
   auto r = f.recorder(std::make_unique<FakeEncoder>(log), {.mbit = 5});
+  begin(*r, s);
   push(*r, s, log, 100);
   CHECK(r->status().on && r->status().fields == 100);
   const RecordStatus e = r->stop();
@@ -125,11 +137,25 @@ void every_field_once() {
   CHECK(finish_mp4(f.mp4.fd, f.index.fd).samples == 100);
   CHECK(r->stop().seconds == e.seconds);  // (again: the same)
 }
+// A phone's encoder takes half a second to start: the recording begins when it has, with no gap and nothing counted as lost.
+void a_slow_start_is_no_gap() {
+  Files f;
+  Log log;
+  Source s(kPal);
+  auto e = std::make_unique<FakeEncoder>(log);
+  e->_starts_ms = 300;
+  auto r = f.recorder(std::move(e));
+  for (int i = 0; i < 25; i++) r->push(s.next()), sleep_ms(20);
+  const RecordStatus x = r->stop();
+  CHECK(x.dropped == 0 && x.fields >= 3 && x.fields <= 11 && log.pts.size() == static_cast<size_t>(x.fields) && log.pts[0] == 0);
+  CHECK(log.pts.size() < 2 || log.pts[1] <= 2 * 1800);
+}
 void strips_make_one_field() {
   Files f, g;
   Log whole, strips;
   Source s(kNtsc), t(kNtsc);
   auto a = f.recorder(std::make_unique<FakeEncoder>(whole)), b = g.recorder(std::make_unique<FakeEncoder>(strips));
+  begin(*a, s), begin(*b, t);
   for (int i = 0; i < 20; i++) {
     for (size_t k = 0; k < s.picture.size(); k += 3) s.picture[k] = t.picture[k] = static_cast<uint8_t>(k * 7 + static_cast<size_t>(i) * 31);
     a->push(s.next());
@@ -155,6 +181,7 @@ void a_copy_is_taken() {
   Log log;
   Source s(kPal);
   auto r = f.recorder(std::make_unique<FakeEncoder>(log, 5));
+  begin(*r, s);
   for (int i = 0; i < 6; i++) {
     std::fill(s.picture.begin(), s.picture.end(), static_cast<uint8_t>(20 + 30 * i));
     r->push(s.next());
@@ -215,7 +242,8 @@ void a_slow_encoder_drops() {
   Source s(kPal);
   auto r = f.recorder(std::make_unique<FakeEncoder>(log, 40));
   std::vector<double> took;
-  for (int i = 0; i < 60; i++) {
+  begin(*r, s);
+  for (int i = 0; i < 100; i++) {
     const Frame x = s.next();
     const double t = now();
     r->push(x);
@@ -224,17 +252,17 @@ void a_slow_encoder_drops() {
   }
   std::sort(took.begin(), took.end());
   const RecordStatus e = r->stop();
-  const bool ok = took[30] < 0.002 && e.dropped > 10;  // (the middle one: the machine may have other work)
+  const bool ok = took[50] < 0.01 && e.dropped > 10;  // (the encoder takes 40; the middle one, the machine may have other work)
   CHECK(ok);
-  if (shown(ok)) std::fprintf(stderr, "  push() %.2f ms in the middle, %.2f ms at worst; %d of 60 dropped\n", 1e3 * took[30], 1e3 * took[59], e.dropped);
-  CHECK(e.fields + e.dropped == 60 && static_cast<int>(log.pts.size()) == e.fields && f.noted() == log.pts && e.end.empty());
+  if (shown(ok)) std::fprintf(stderr, "  push() %.2f ms in the middle, %.2f ms at worst; %d of 100 dropped\n", 1e3 * took[50], 1e3 * took[99], e.dropped);
+  CHECK(e.fields + e.dropped == 100 && static_cast<int>(log.pts.size()) == e.fields && f.noted() == log.pts && e.end.empty());
 }
 void pal_then_ntsc() {
   Files f;
   Log log;
   Source p(kPal), n(kNtsc);
   auto r = f.recorder(std::make_unique<FakeEncoder>(log));
-  push(*r, p, log, 20), push(*r, n, log, 5);
+  begin(*r, p), push(*r, p, log, 20), push(*r, n, log, 5);
   CHECK(!r->status().on && r->status().end == "format");
   push(*r, p, log, 5);  // (it does not go on)
   const RecordStatus e = r->stop();
@@ -251,6 +279,7 @@ void the_disk_fills() {
   auto r = f.recorder(std::make_unique<FakeEncoder>(log, 0, true, 100'000));
   const rlimit small{29 * 100'000 + 5'000, was.rlim_max};
   setrlimit(RLIMIT_FSIZE, &small);
+  begin(*r, s);
   push(*r, s, log, 60);
   const RecordStatus m = r->status();
   CHECK(!m.on && m.end == "full");
@@ -263,6 +292,7 @@ void little_room_ends_it() {
   Log log;
   Source s(kPal);
   auto r = f.recorder(std::make_unique<FakeEncoder>(log), {.least_free = uint64_t{1} << 62});
+  begin(*r, s);
   push(*r, s, log, 50);
   for (int k = 0; k < 5000 && r->status().on; k++) sleep_ms(1);
   CHECK(!r->status().on && r->status().end == "full" && r->stop().end == "full");
@@ -272,6 +302,7 @@ void an_encoder_that_does_not_start() {
   Log log;
   Source s(kPal);
   auto r = f.recorder(std::make_unique<FakeEncoder>(log, 0, false));
+  begin(*r, s);
   push(*r, s, log, 10);
   CHECK(!r->status().on && r->status().end.find("encoder") != std::string::npos && r->stop().seconds == 0);
 }
@@ -283,7 +314,7 @@ void stopped_at_once() {
   { auto r = g.recorder(std::make_unique<FakeEncoder>(log)); }  // (nor by going away)
   Files h;
   Source s(kPal);
-  { auto r = h.recorder(std::make_unique<FakeEncoder>(log)); push(*r, s, log, 10); }
+  { auto r = h.recorder(std::make_unique<FakeEncoder>(log)); begin(*r, s), push(*r, s, log, 10); }
   CHECK(finish_mp4(h.mp4.fd, h.index.fd).samples == 10);
 }
 void frames_without_notes_are_not_recorded() {
@@ -295,6 +326,7 @@ void frames_without_notes_are_not_recorded() {
   x.notes = nullptr;
   r->push(x);
   CHECK(r->status().seconds == 0);
+  begin(*r, s);
   push(*r, s, log, 3);
   CHECK(r->stop().fields == 3 && log.pts.size() == 3 && log.pts[0] == 0);
 }
@@ -311,7 +343,7 @@ void colours() {
 }
 
 constexpr TestCase kCases[] = {
-    KP_CASE(every_field_once), KP_CASE(strips_make_one_field), KP_CASE(a_copy_is_taken), KP_CASE(ten_seconds_without_a_picture),
+    KP_CASE(every_field_once), KP_CASE(a_slow_start_is_no_gap), KP_CASE(strips_make_one_field), KP_CASE(a_copy_is_taken), KP_CASE(ten_seconds_without_a_picture),
     KP_CASE(a_little_lost_again_and_again), KP_CASE(a_stall_changes_nothing), KP_CASE(a_new_decoder_starts_at_zero),
     KP_CASE(a_slow_encoder_drops), KP_CASE(pal_then_ntsc), KP_CASE(the_disk_fills), KP_CASE(little_room_ends_it),
     KP_CASE(an_encoder_that_does_not_start), KP_CASE(stopped_at_once), KP_CASE(frames_without_notes_are_not_recorded), KP_CASE(colours),

@@ -74,11 +74,13 @@ void Recorder::push(const Frame &f) {
   {
     std::lock_guard<std::mutex> l(_m);
     if (!_status.on) return;
-    if (!_std) _std = f.std, _began = now_s();
+    if (!_std) _std = f.std, _width = f.width, _height = f.height, _cv.notify_all();
     if (f.std != _std) {
-      _status.on = false, _status.end = "format", _status.seconds = now_s() - _began;
+      _status.on = false, _status.end = "format", _status.seconds = _began ? now_s() - _began : 0;
       return;
     }
+    if (!_ready) return;
+    if (!_began) _began = now_s();
     if (_queue.size() >= kQueue) {
       _status.dropped++;
       return;
@@ -89,8 +91,6 @@ void Recorder::push(const Frame &f) {
   x.rgba.assign(f.data, f.data + static_cast<size_t>(f.width) * static_cast<size_t>(f.height) * 4);
   x.rows.assign(f.notes->rows, f.notes->rows + f.notes->count);
   x.notes = *f.notes, x.look = *f.notes->look;
-  x.width = f.width, x.height = f.height;
-  x.fps = static_cast<int>(std::lround(1e6 / ((f.std->field_lines + 0.5) * f.std->T_us)));
   std::lock_guard<std::mutex> l(_m);
   if (!_status.on) return;
   _status.fields++;
@@ -101,7 +101,7 @@ void Recorder::push(const Frame &f) {
 void Recorder::end_with(const std::string &why) {
   std::lock_guard<std::mutex> l(_m);
   if (!_status.on) return;
-  _status.on = false, _status.end = why, _status.seconds = _std ? now_s() - _began : 0;
+  _status.on = false, _status.end = why, _status.seconds = _began ? now_s() - _began : 0;
 }
 
 bool Recorder::write_ready(bool wait) {
@@ -115,13 +115,23 @@ bool Recorder::write_ready(bool wait) {
   return true;
 }
 
+// The encoder, once the first field has said for what. A phone's takes half a second, and the fields of that time are not
+// recorded: with the first of them kept, each video would begin with half a second of a still picture.
+bool Recorder::start() {
+  std::unique_lock<std::mutex> l(_m);
+  _cv.wait(l, [&] { return _stop || _std; });
+  if (_stop) return false;
+  const int fps = static_cast<int>(std::lround(1e6 / ((_std->field_lines + 0.5) * _std->T_us)));
+  l.unlock();
+  if (!_encoder->start(_width, _height, fps, _opts.mbit * 1'000'000)) return end_with("the video encoder did not start"), false;
+  _mp4 = std::make_unique<Mp4Writer>(_mp4_fd, _index_fd, shape_of(_width, _height, _opts.wide));
+  l.lock();
+  return _ready = true;
+}
+
 bool Recorder::encode(const Field &f, std::vector<uint8_t> &nv12) {
-  if (!_mp4) {
-    _mp4 = std::make_unique<Mp4Writer>(_mp4_fd, _index_fd, shape_of(f.width, f.height, _opts.wide));
-    if (!_encoder->start(f.width, f.height, f.fps, _opts.mbit * 1'000'000)) return end_with("the video encoder did not start"), false;
-  }
-  nv12.resize(static_cast<size_t>(f.width) * static_cast<size_t>(f.height) * 3 / 2);
-  to_nv12(f.rgba.data(), f.width, f.height, nv12.data());
+  nv12.resize(static_cast<size_t>(_width) * static_cast<size_t>(_height) * 3 / 2);
+  to_nv12(f.rgba.data(), _width, _height, nv12.data());
   if (!_encoder->put(nv12.data(), f.pts)) return end_with("the video encoder failed"), false;
   FieldNotes n = f.notes;
   n.look = &f.look, n.rows = f.rows.data();
@@ -132,7 +142,7 @@ bool Recorder::encode(const Field &f, std::vector<uint8_t> &nv12) {
 
 void Recorder::run() {
   std::vector<uint8_t> nv12;
-  bool good = true;
+  bool good = start();
   for (;;) {
     Field f;
     {
@@ -144,7 +154,7 @@ void Recorder::run() {
     }
     if (good) good = encode(f, nv12);
     std::lock_guard<std::mutex> l(_m);
-    _pool.push_back(std::move(f));
+    if (_pool.size() < kPool) _pool.push_back(std::move(f));
   }
   if (_mp4) {
     _encoder->end();
@@ -169,7 +179,7 @@ void Recorder::watch() {
 RecordStatus Recorder::status() const {
   std::lock_guard<std::mutex> l(_m);
   RecordStatus s = _status;
-  if (s.on && _std) s.seconds = now_s() - _began;
+  if (s.on && _began) s.seconds = now_s() - _began;
   return s;
 }
 

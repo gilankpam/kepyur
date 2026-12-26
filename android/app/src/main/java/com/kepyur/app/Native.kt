@@ -72,5 +72,15 @@ object Native {
     /** The refresh to ask for now, of `rates`, for the video's measured fps (quest::refresh_for, quest::RefreshHold:
      *  once, a change after 3 s); 0: nothing to ask. */
     @JvmStatic external fun refreshFor(rates: FloatArray, fps: Int): Float
+    /** Records what is watched into [fd], an empty file open "rw" that stays the caller's; its notes and its index into
+     *  [dir]. "" or what went wrong. Blocks for milliseconds. */
+    @JvmStatic external fun dvrStart(fd: Int, dir: String, mbit: Int, wide: Boolean): String
+    /** {"on","seconds","dropped","end"}: "seconds" is 0 until its first picture; "on" false with an "end" when it ended by
+     *  itself ("format": PAL to NTSC or back, "full": no room, else an error). It still wants dvrStop() then. */
+    @JvmStatic external fun dvrStatus(): String
+    /** Ends it and makes the file whole: the same JSON, "seconds" the video's length (0: there is none). Blocking (< 1 s). */
+    @JvmStatic external fun dvrStop(): String
+    /** Makes a recording whole whose app was killed: its seconds, 0 when there is nothing of it to keep. */
+    @JvmStatic external fun dvrFinish(fd: Int, dir: String): Double
     @JvmStatic external fun log(msg: String)
 }

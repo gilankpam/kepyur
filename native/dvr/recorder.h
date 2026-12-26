@@ -43,7 +43,7 @@ struct RecordOpts {
 
 struct RecordStatus {
   bool on = false;     // it takes fields
-  double seconds = 0;  // since its first field; once stopped: the video's length
+  double seconds = 0;  // since its first field, 0 while the encoder starts; once stopped: the video's length
   int fields = 0, dropped = 0;
   std::string end;     // why it ended by itself: "format" (PAL to NTSC or back), "full", or an error
 };
@@ -83,11 +83,15 @@ private:
     FieldNotes notes;
     Look look;
     uint64_t pts;
-    int width, height, fps;
   };
-  static constexpr size_t kQueue = 8;  // fields: 160 ms of PAL
+  // fields: 0.7 s of NTSC, and 65 MB when it is full. A phone's encoder is done with one in 5 ms, but now and then it is
+  // held up: 80 to 90 ms in one run of six, and once in 17 for long enough to lose 29 fields with 8 waiting here
+  // (a Dimensity 9400, screen off, no picture on it).
+  static constexpr size_t kQueue = 40;
+  static constexpr size_t kPool = 4;  // ... of which so many buffers are kept
   void run();    // _writer: converts, encodes, writes
   void watch();  // _watcher: every 2 s what is written goes to the disk, and is there room left?
+  bool start();
   bool encode(const Field &, std::vector<uint8_t> &nv12);
   bool write_ready(bool wait);
   void end_with(const std::string &why);
@@ -103,8 +107,10 @@ private:
   std::condition_variable _cv;
   std::deque<Field> _queue;
   std::vector<Field> _pool;
-  const VideoStd *_std = nullptr;  // the first field's
-  double _began = 0;               // when that came
+  const VideoStd *_std = nullptr;  // of the first field that came, which the encoder is started for ...
+  int _width = 0, _height = 0;     // ... and its size
+  bool _ready = false;             // the encoder has started: fields are taken
+  double _began = 0;               // when the first of them came
   RecordStatus _status;
   bool _stop = false;
   std::thread _writer, _watcher;

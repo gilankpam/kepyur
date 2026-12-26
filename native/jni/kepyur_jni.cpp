@@ -1,6 +1,8 @@
 // kepyur JNI: the Kotlin app's view of the radio (com.kepyur.app.Native).
 // Frames go straight to the video Surface on a render thread (latest frame wins, the DSP thread never waits).
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
 #include <jni.h>
@@ -17,6 +19,7 @@
 #include <thread>
 #include <vector>
 
+#include "encoder_ndk.h"
 #include "front_buffer.h"
 #include "log.h"
 #include "pending_picture.h"
@@ -178,6 +181,34 @@ std::unique_ptr<Renderer> g_render;
 std::atomic<bool> g_strips{true};  // Native.setStrips (Settings' Low latency)
 std::unique_ptr<Radio> g_radio;
 std::mutex g_api;  // serialises open/close against the other calls
+
+// ---- recording (Native.dvrStart). Beside the radio, not in it: an adapter pulled out does not touch it ----
+struct Dvr {
+  int fd[3] = {-1, -1, -1};  // the video (a copy of the app's), the index, the notes
+  std::unique_ptr<Recorder> recorder;
+  ~Dvr() {
+    recorder.reset();
+    for (const int f : fd)
+      if (f >= 0) close(f);
+  }
+};
+std::mutex g_dvr_m;  // the pointer alone: the decode thread takes it for each frame
+std::shared_ptr<Dvr> g_dvr;
+std::shared_ptr<Dvr> dvr() {
+  std::lock_guard<std::mutex> l(g_dvr_m);
+  return g_dvr;
+}
+jstring to_json(JNIEnv *env, const RecordStatus &s) {
+  char b[256];
+  std::snprintf(b, sizeof b, "{\"on\":%s,\"seconds\":%.2f,\"dropped\":%d,\"end\":\"%s\"}", s.on ? "true" : "false", s.seconds, s.dropped, s.end.c_str());
+  return env->NewStringUTF(b);
+}
+int dvr_file(JNIEnv *env, jstring dir, const char *name, int flags) {
+  const char *d = env->GetStringUTFChars(dir, nullptr);
+  const int fd = open((std::string(d) + "/" + name).c_str(), O_RDWR | O_CLOEXEC | flags, 0600);
+  env->ReleaseStringUTFChars(dir, d);
+  return fd;
+}
 }  // namespace
 
 // The Quest's XR thread, each frame (quest_jni.cpp): the "screen" stage of its picture layer.
@@ -209,6 +240,8 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_Native_init(JNIEnv *env, jclass, jstr
       g_radio->set_strips(g_strips && (g_render->front_on() || g_render->layer_strips()));
       g_radio->note_display(g_render->display_ms());
       g_radio->note_screen(g_render->screen_ms());
+    }, [](const Frame &f) {
+      if (const auto d = dvr()) d->recorder->push(f);
     });
   char day[16];  // the file's lines carry the time only: the date once per start, to find a flight afterwards
   const time_t now = time(nullptr);
@@ -357,6 +390,50 @@ JNIEXPORT jfloat JNICALL Java_com_kepyur_app_Native_refreshFor(JNIEnv *env, jcla
   env->GetFloatArrayRegion(rates, 0, jsize(r.size()), r.data());
   const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
   return hold.next(quest::refresh_for(r, fps), now);
+}
+
+JNIEXPORT jstring JNICALL Java_com_kepyur_app_Native_dvrStart(JNIEnv *env, jclass, jint fd, jstring dir, jint mbit, jboolean wide) {
+  std::lock_guard<std::mutex> l(g_api);
+  if (!g_radio) return env->NewStringUTF("not ready");
+  if (dvr()) return env->NewStringUTF("already recording");
+  auto d = std::make_shared<Dvr>();
+  d->fd[0] = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+  d->fd[1] = dvr_file(env, dir, "index", O_CREAT | O_TRUNC), d->fd[2] = dvr_file(env, dir, "notes", O_CREAT | O_TRUNC);
+  for (const int f : d->fd)
+    if (f < 0) return env->NewStringUTF(std::strerror(errno));
+  d->recorder = std::make_unique<Recorder>(ndk_encoder(), d->fd[0], d->fd[1], d->fd[2], RecordOpts{.mbit = mbit, .wide = wide != 0});
+  g_radio->set_notes(true);
+  KP_LOGI("recording: started, %d Mbit/s%s", mbit, wide ? ", 16:9" : "");
+  std::lock_guard<std::mutex> k(g_dvr_m);
+  g_dvr = std::move(d);
+  return env->NewStringUTF("");
+}
+
+JNIEXPORT jstring JNICALL Java_com_kepyur_app_Native_dvrStatus(JNIEnv *env, jclass) {
+  const auto d = dvr();
+  return to_json(env, d ? d->recorder->status() : RecordStatus{});
+}
+
+JNIEXPORT jstring JNICALL Java_com_kepyur_app_Native_dvrStop(JNIEnv *env, jclass) {
+  std::shared_ptr<Dvr> d;
+  {
+    std::lock_guard<std::mutex> l(g_dvr_m);
+    d.swap(g_dvr);
+  }
+  if (!d) return to_json(env, {});
+  g_radio->set_notes(false);
+  const RecordStatus s = d->recorder->stop();
+  KP_LOGI("recording: %.1f s, %d fields, %d dropped%s%s", s.seconds, s.fields, s.dropped, s.end.empty() ? "" : ", ended: ", s.end.c_str());
+  return to_json(env, s);
+}
+
+JNIEXPORT jdouble JNICALL Java_com_kepyur_app_Native_dvrFinish(JNIEnv *env, jclass, jint fd, jstring dir) {
+  const int index = dvr_file(env, dir, "index", 0);
+  if (index < 0) return 0;
+  const Finished f = finish_mp4(fd, index);
+  close(index);
+  KP_LOGI("recording: one that was cut off: %s, %.1f s", f.ok ? "finished" : "nothing of it to keep", f.seconds);
+  return f.ok ? f.seconds : 0;
 }
 
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_log(JNIEnv *env, jclass, jstring msg) {
