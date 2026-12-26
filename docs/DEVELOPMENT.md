@@ -370,7 +370,7 @@ Quest builds.
 - **Analog**: the fold's read before its sums fixed; colour line by line only on clean bursts; the sync low-pass
   four samples a step with the comb filter (`biquad.h` `FourAhead`); the channel filter wide enough for the sync tip
   and placed where the signal lies (`dsp/carrier_span.*`; a weak VTX 2-3 MHz off the tuning now acquires).
-- **Analog Auto gain** is theirs (`radio/analog_gain.*`, `docs/analog-gain.md`): 30 dB for a weak signal, 15 or 0
+- **Analog Auto gain** is theirs (`radio/analog_gain.*`; its numbers: at the end): 30 dB for a weak signal, 15 or 0
   for a strong one (a second at the receiver's ceiling), up at once when it collapses; only banks the chip stamped
   at the pick are read. Their gain owner (`GainControl`, `StampedGain`) is not taken: `watch_analog.cpp`
   `watch_gain_analog` does that part. Their levels are from a Pixel 8 Pro: not checked on the T4U or T3U Plus.
@@ -659,6 +659,8 @@ picture to picture with the ridge in, 122 with the follower alone; on a fair sig
 Not taken from fpvDROID: its levels from the camera's own range, its colour that holds, its line clock, its running on
 over lost samples (the follower is not told of a dropped block), its demod thread. Not run live.
 
+What the next two assume, and their limits on other hardware: "Dots and brightness bands", at the end.
+
 **Clicks taken out** (2026-12-26; `clicks.h`; `DecoderOpts::clicks`; `kp_replay --clicks`; on with the boost at every
 rate). Where noise is for a moment as large as the carrier, the phase goes once round and the discriminator makes a
 pulse: a black dot in a bright part, a white one in a dark part. Most came in dips of a few milliseconds, before the
@@ -674,7 +676,7 @@ the picture without the noise that was added: 21.8 → 23.2 dB and 24.6 → 24.4
 or the same without. Dense clicks (a sky in a deep dip) are thinned out, not gone: the lines they would be filled from
 have them too. In the test's fade that leaves the lock beside the signal (`a_fade_leaves_no_lock_beside_the_signal`)
 the picture is back after 1.0 to 1.4 s and not 0.7 to 0.9; in 48 fades made on two recordings there was no difference.
-PC, demod: 11 to 13 ms more a second of signal. Not run on a Quest or a phone, nor live.
+PC, demod: about 10 ms more a second of signal; a Quest 3S: 20 to 24 (below). Not run live.
 
 **The levels keep their distance** (2026-12-26; `sync_levels.h`). One transmitter's levels slide by 1.7 MHz within every
 field (AC coupling: sky over ground), its sync 2.3 MHz deep all the while. In a dip of a few milliseconds one line's porch
@@ -688,6 +690,11 @@ middle of the five pictures around, of both versions), the five PAL takes above,
 `kp_replay` prints that figure beside the lines locked, which say nothing of it (by its own pictures alone, so a camera that
 turns fast counts a little). ctest `short_dips_leave_the_brightness`, `a_weak_signal_keeps_its_contrast_without_the_boost`.
 Not run live.
+
+What the last two and the colour noise by place cost on a Quest 3S (2026-12-26, `kp_replay`, two antennas, one core at
+2.36 GHz, the app not running), ms of CPU a second of signal, combine + demod + decode, boost on: main (f9a240b) → colour noise
+by place → dots → bands: `home-40` from 12 s 662 → 661 → 681 → 683, `gone-for-good-20` from 22 s 566 → 565 → 589 → 590,
+`pal-40` 430 → 435 → 459 → 459. Boost off, main → all: 403 → 404, 372 → 374, 320 → 326 to 342.
 
 **The front end's filters in 16-bit floats** (2026-12-23; `DecoderOpts::half_floats`, on; `kp_replay --no-half` for
 32-bit). On an arm64 core with ARMv8.2's FP16 (`half::cpu_has_fp16`; a Quest 3S has it) fpvDROID's 16-bit code runs,
@@ -883,3 +890,113 @@ Measured on the PC (T3U Plus, R4 NTSC VTX, 2026-11-30; `scripts/antennas.sh`):
 
 On these adapters antenna B does not lead A (0.4 samples or less; `Combiner::kLeadNs`). The combiner costs
 half as much again as the demodulator (61 ms per second of IQ on a Ryzen 9 7900). Not yet measured on the phone.
+
+## Dots and brightness bands: assumptions and limits
+
+What the two repairs assume, and where they stop working. How they were built and measured: "Clicks taken out" and "The
+levels keep their distance", above.
+
+**Tried on recordings and simulated signals only (2026-12-26), not live. The speed is measured on a Quest 3S, not on a phone.** The recordings are
+about one kind of NTSC transmitter (sync depth about 1.15 MHz) and one or two of PAL (2.1 to 2.3 MHz), all received with
+RTL8812BU adapters.
+
+### Black and white dots (`native/dsp/clicks.h`)
+
+On with Weak signal boost only, then on strong signals too. A noise spike is found by its jump, over two samples, and
+filled with the middle value of the line above, the line below and what is beside it.
+
+Assumes:
+
+- Real detail jumps less than a noise spike. The limit is fixed: 0.6 of a turn, measured on carriers with known spikes.
+- The lines above and below look much like this one.
+- What both of those lines have too is real (a post, an edge), and stays.
+
+Limits:
+
+- **Black to white of more than 6 MHz**: bright details up to 0.2 us wide that are on one line only are taken out, on a
+  clean signal too. Simulated: all of them stay at 6.0 MHz, none at 6.5. The widest camera measured has 4.8.
+- Dense dots are thinned out, not gone: the lines they are filled from have dots too.
+- Behind a narrow channel filter most spikes are too smooth to be found (52 % found at +-3.5 MHz, 12 % at +-2.8).
+- The picture comes one line (0.07 ms) later, and it costs 20 to 24 ms of CPU a second of signal on a
+  Quest 3S (3 to 6 %), about 10 on the PC.
+- After one kind of simulated fade the picture is back after 1.0 to 1.4 s instead of 0.7 to 0.9. Not seen in 48 fades
+  made on two recordings.
+
+If a wider transmitter turns up: make the limit follow the sync depth, which the decoder now learns.
+
+### Dark and bright bands (`native/dsp/sync_levels.h`)
+
+Always on; most of the gain is with Weak signal boost. The distance between a line's two reference levels (sync tip and
+blanking: the sync depth) is learnt, and a line that does not have it no longer moves the brightness.
+
+Assumes:
+
+- The transmitter's sync depth stays the same, however much its levels drift or jump together.
+- The signal is good enough for the depth to be learnt: 64 lines (4 ms) after the levels have settled. It is learnt anew
+  after a lost lock, or when 64 lines in a row are more than 25 % off it. (15 and 35 % gave the same result.)
+
+Limits:
+
+- With the boost off, a signal held through a fade is drawn against its own levels, as before: noise flattens the picture
+  as well as the levels, and the learnt depth would leave it too flat.
+- Deep fades still have some bands, and single pictures can be worse (4 of about 1960).
+- A transmitter whose sync depth itself changes with the picture has not been tried.
+
+Simulated, boost on, dips of 3 ms: sync depths of 0.8 to 3.5 MHz, drifts of 0 to 1.3 depths a field, NTSC and PAL. Fewer
+rows in a wrong brightness in 47 of the 48 cases. The other: 3.0 MHz, PAL, no drift, 1.5 -> 1.7 %. The weakest result: 3.5
+MHz without drift, 4 to 5 % still wrong (6 before).
+
+### Checking other hardware
+
+Record it flying until the picture breaks up, then compare:
+
+    kp_replay rec.cs16 --undc --ridge --follow --clicks --hold-torn --noise-filter
+
+(`--b rec-b.cs16` for the second antenna.) It prints the lines locked and the rows in a wrong brightness; leave
+`--clicks` out to see what the dot repair does. A camera that turns fast raises the second number a little.
+Tests: `clicks_go_and_posts_stay`, `a_weak_picture_has_fewer_clicks`, `short_dips_leave_the_brightness`,
+`a_weak_signal_keeps_its_contrast_without_the_boost`. The simulations of other hardware above are not among them.
+
+## Analog Auto gain: how its numbers were chosen
+
+The rule is in `native/radio/analog_gain.h`, with the hardware measurements behind each number: the receiver's
+noise at each gain, the limiter's ceiling, the colour it costs. This section keeps what the test traces gave for the
+choices between candidate numbers (PR 95, December 2026). The traces are `native/tests/gain_tests.cpp`:
+`kp_gain_tests --show` prints each one's steps and its time too low and too high. The figures are as measured
+then, and a change to the traces or the rule moves them.
+
+### The quick step up (kUpReadings, 0.15 s)
+
+A strong signal with short dips steps up with each of them, and the rung above then has it over the ceiling until
+the wait down has run. On the tests' model with 25 dB dips of 0.3 s:
+
+- a dip every 6 s takes 2 steps a dip (the wait down backed off to kDownMaxMs: over the ceiling 4 s of every 6);
+- a dip every 3 or 4 s holds the gain a rung too high (each dip starting the wait down again: over the ceiling some
+  90 % of the time).
+
+That is colour noise, never a picture left at a low rung. A wait of a second there took 1 or 2 steps in all, but
+stepped up 0.85 s later on the laps and swings. The user kept 0.15 s (2026-12-13).
+
+### The up line (kUp, 50 counts)
+
+A higher line keeps more fade margin at a lower rung, but the glance already gives a collapse its step. On the test
+traces a line of 70, 100 or 140 cuts no time too low and only adds steps and time over the ceiling:
+
+- a strong signal (+9) with 20 dB fades: 24 steps and 86 s over the ceiling in 2 min at 70, against 1 step and 1 s
+  at 50;
+- a level swinging -8 / +8 dB (at 100): 4 to 50 steps in 10 min, against 1.
+
+### The wait down (kDownMs 1 s, kDownMaxMs 4 s, kBounceMs 5 s)
+
+Against the 3 s that doubled to 48 s (30 s to count as held), on the test traces:
+
+- 55 % less time over the ceiling (2125 -> 961 s on the 79 traces of the rule);
+- the same time too low (0.4 s: the chip's late writes and the glances);
+- twice the steps (153 -> 326: passes, laps, swings and strong signals with deep fades step where they waited).
+
+The candidates around it:
+
+- 0.5 s takes another 9 % off the time over the ceiling for 5 % more steps (6 to 8 for the laps, against 4 to 5);
+- 2 s keeps 28 % more of it;
+- a ceiling of 8 s has 11 % fewer steps and 1 % more time over it, one of 2 s steps for every lap;
+- 10 or 30 s to count as held keep 7 or 19 % more.
