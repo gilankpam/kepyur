@@ -18,6 +18,7 @@
 // leaves none of its colour behind after four fields with noise a fifth of that, and 6 and 2 % with noise nearly as
 // large.
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -90,15 +91,26 @@ private:
     float *u, *v, *p;
   };
   Row row(size_t k) { return {&_rows[3 * k * _m], &_rows[(3 * k + 1) * _m], &_rows[(3 * k + 2) * _m]}; }
-  // What the picture itself shows is noise from this on (U and V, black to white, squared). Under it is what grass and
-  // leaves leave of themselves: MEASURED at 20 and 40 MS/s, PAL and NTSC, 99 of 100 rows of the clean takes are at most
-  // 0.03 to 0.1, noisy ones 0.15 and over. Against the mean of a still camera's pictures (rec/pal-10, pal-40, ab-still)
-  // the colour is off by the least with this one of 0.1, 0.13, 0.16 and 0.2, and by more the larger it is. rec/pal-10 is
-  // over it with no noise added: 9.6 levels off without look(), 7.3 with it, at 0.94 of the strength.
+  // What the picture itself shows counts as noise for what it is over this (U and V, black to white, squared). A row whose
+  // bursts are clean is smoothed once a cell of it is over by as much again: from 0.14 of black to white on, not 0.1. Its
+  // other cells then count from 0.1 on.
+  // Under that is what grass and leaves leave of themselves: MEASURED at 20 and 40 MS/s, PAL and NTSC, 99 of 100 rows of
+  // the clean takes are at most 0.03 to 0.1, noisy ones 0.15 and over. Against the mean of a still camera's pictures
+  // (rec/pal-10, pal-40, ab-still) the colour is off by the least with this one of 0.1, 0.13, 0.16 and 0.2 (rows smoothed
+  // from 0.14, 0.18, 0.23 and 0.28 on), and by more the larger it is. rec/pal-10 is over it with no noise added: 9.6
+  // levels off without look(), 7.3 with it, at 0.94 of the strength.
   static constexpr float kPictureNoise = 0.1f * 0.1f;
   static constexpr float kPlaceRows = 0.25f;  // how fast that follows a row
   static constexpr float kMostPlace = 1;      // ... and no more than this: a number, whatever the row is
 
+  // For n sums of kCell entries, N::kN at a time: each(c, from), the sums from c on, which are of the N::kN * kCell
+  // entries from `from` on. (The last ones end where the row's entries do.)
+  template <typename F> KP_LANE_FN static void by_fours(int n, F each) {
+    for (int g = 0; g < n; g += N::kN) {
+      const int c = std::min(g, n - N::kN);
+      each(c, c * kCell - kWindow / 2);
+    }
+  }
   void measure(const T *u, const T *v, float scale, float noise);
   void compare(const Row &last, bool known, float walk);
 

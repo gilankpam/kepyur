@@ -716,8 +716,10 @@ parts have a grain of 1.9 of 255 where they had 0.85, which the eye hardly finds
 short dips. Whether a row's colour is smoothed went by the noise over the burst alone, and there the burst read 0.16 where
 the picture had up to 0.4: a signal that comes by several ways is noisy at some brightnesses and clean at others, blanking
 among them. So the noise is now also measured in the picture, cell by cell: the lines the comb takes above and below have
-the subcarrier the same way round, so that colour cancels in their difference and noise does not. Over 0.1 of black to white
-the cells go by the larger of the two readings. No number in it is a camera's: U and V are in the burst's measure.
+the subcarrier the same way round, so that colour cancels in their difference and noise does not. What a cell shows over
+0.1 of black to white (in power: its reading squared, less 0.1 squared) counts as its noise, where that is more than the
+burst's. A row whose burst is clean is smoothed once a cell of it reads 0.14, where what is over is itself 0.1. No number
+in it is a camera's: U and V are in the burst's measure.
 Checked against each scene's own clean decode, with noise and with a made second path, on takes of PAL and NTSC at 10, 20
 and 40 MS/s, some of them (`pal-10`, `pal-40`, `home-10`, `home-40`, `r3-g15-20`, `r4-g15-20`, `indoor-night`) not looked at
 while it was made: with the second path the pixels of plainly wrong colour from one to the next are down by a fifth to three

@@ -35,11 +35,10 @@ template <typename N> bool ColourCells<N>::look(Band above, Band row, Band below
   N::run([=, n = _cells + 2]() KP_LANE_FN {
     using V = typename N::V;
     const V half = N::all(0.5f), alike = N::all(4.f / 3);
-    for (int g = 0; g < n; g += N::kN) {
-      const int c = std::min(g, n - N::kN);  // (the last ones end where the row's entries do)
+    by_fours(n, [=](int c, int from) KP_LANE_FN {
       V p[kCell];
       for (int i = 0; i < kCell; i++) {
-        const int x = c * kCell - kWindow / 2 + i * N::kN;
+        const int x = from + i * N::kN;
         const V au = N::load(above.u + x), av = N::load(above.v + x), bu = N::load(below.u + x), bv = N::load(below.v + x);
         const V du = au - bu, dv = av - bv;
         const V ou = N::load(row.u + x) - half * (au + bu), ov = N::load(row.v + x) - half * (av + bv);
@@ -47,7 +46,7 @@ template <typename N> bool ColourCells<N>::look(Band above, Band row, Band below
         p[i] = vmin(du * du + dv * dv, alike * (ou * ou + ov * ov));
       }
       N::store(e + c, N::fours(p));
-    }
+    });
   });
   const float share = _place_known ? kPlaceRows : 1.f, to_uv = scale * scale / kWindow;
   _place_known = true;
@@ -59,6 +58,7 @@ template <typename N> bool ColourCells<N>::look(Band above, Band row, Band below
     store4(&_excess[c], over);
     most = vmax(most, over);
   }
+  // (over by as much again: see kPictureNoise)
   return _noisy = std::max(std::max(most[0], most[1]), std::max(most[2], most[3])) > kPictureNoise;
 }
 
@@ -71,15 +71,14 @@ template <typename N> void ColourCells<N>::measure(const T *u, const T *v, float
   T *const su = _entries.data(), *const sv = su + span, *const sq = sv + span;
   N::run([=, n = _cells + 2]() KP_LANE_FN {
     using V = typename N::V;
-    for (int g = 0; g < n; g += N::kN) {
-      const int c = std::min(g, n - N::kN);
+    by_fours(n, [=](int c, int from) KP_LANE_FN {
       V a[kCell], b[kCell], q[kCell];
       for (int i = 0; i < kCell; i++) {
-        const int x = c * kCell - kWindow / 2 + i * N::kN;
+        const int x = from + i * N::kN;
         a[i] = N::load(u + x), b[i] = N::load(v + x), q[i] = a[i] * a[i] + b[i] * b[i];
       }
       N::store(su + c, N::fours(a)), N::store(sv + c, N::fours(b)), N::store(sq + c, N::fours(q));
-    }
+    });
   });
   constexpr float kOne = 1.f / kWindow;
   const float scale2 = scale * scale;
