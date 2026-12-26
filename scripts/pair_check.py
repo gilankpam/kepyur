@@ -3,6 +3,7 @@
 
   pair_check.py make pal|ntsc original|enhanced OUT.mp4 [SECONDS]
   pair_check.py read RECORDING.mp4     exit 1: two sides with different numbers
+  pair_check.py shot SCREEN.png...     the number left and right in each, under the player's controls too
 
 Each picture carries its number as 16 blocks, one under the other, white for 1, at 10 to 15 % of the width and again at 80 to
 85 %; right of each its opposite. The original is on blue, the enhanced one on green."""
@@ -45,14 +46,14 @@ def make(kind, which, out, seconds=60):
     sys.exit(ff.wait())
 
 
-def number(g, x):
+def number(g, x, shot=False):
     """The number at x (a part of the width), or None where it is not clear."""
     h, w = g.shape
     n = 0
-    for i in range(BITS):
+    for i in range(3 if shot else 0, BITS):  # (the first three are 0 in ours, and under the buttons)
         rows = slice(int((i + 0.3) * h / BITS), int((i + 0.7) * h / BITS))
         a, b = (g[rows, int((x + d) * w):int((x + d + 0.03) * w)].mean() for d in (0.01, 0.06))
-        if abs(a - b) < 60:
+        if abs(a - b) < (0.3 * max(a, b, 1) if shot else 60):
             return None
         n = n * 2 + (a > b)
     return n
@@ -92,8 +93,21 @@ def read(path):
     sys.exit(1 if differ or colours or not seen else 0)
 
 
+def shot(path):
+    w, h = map(int, subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0", path], text=True).strip().split(","))
+    g = np.frombuffer(subprocess.check_output(["ffmpeg", "-v", "fatal", "-i", path, "-f", "rawvideo", "-pix_fmt", "gray", "-"]), np.uint8).reshape(h, w)
+    cols = np.where((g[int(0.3 * h):int(0.6 * h)] > 25).mean(axis=0) > 0.4)[0]
+    if len(cols) < w // 4:
+        return None, None
+    p = g[:, cols[0]:cols[-1] + 1]
+    return number(p, 0.10, True), number(p, 0.80, True)
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "make":
         make(*sys.argv[2:5], *map(float, sys.argv[5:6]))
+    elif sys.argv[1] == "shot":
+        for path in sys.argv[2:]:
+            print(os.path.basename(path), *shot(path))
     else:
         read(sys.argv[2])

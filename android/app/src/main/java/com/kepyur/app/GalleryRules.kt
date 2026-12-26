@@ -91,6 +91,10 @@ fun workLine(e: Entry, mark: Mark, p: Progress?, waiting: Wait?): String = when 
     mark == Mark.WAITING && e.r.asked > 0 -> waitText(waiting).replaceFirstChar { it.uppercase() }
     else -> ""
 }
+/** Does enhancing wait (Enhancer.watching)? [comparing]: two videos have the decoders; [live]: there is a picture or one is looked for. */
+fun watches(hidden: Boolean, gallery: Boolean, comparing: Boolean, live: Boolean) = !hidden && (comparing || !gallery && live)
+/** How far in from the picture's edges Compare's labels are: [gap], or more, where the picture goes under Done in the screen's corner. */
+fun labelMargin(picture: Int, screen: Int, done: Int, gap: Int) = maxOf(gap, done + 2 * gap - (screen - picture) / 2)
 fun jump(atMs: Int, byMs: Int, totalMs: Int): Int = (atMs + byMs).coerceIn(0, totalMs)
 val SPEEDS = listOf(1f to "1×", 0.5f to "½×", 0.25f to "¼×")
 

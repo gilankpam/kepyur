@@ -52,11 +52,17 @@ P
     S=$2 OUT=$3; shift 3
     L=$(mktemp); trap 'kill $P 2>/dev/null || true; rm -f "$L"' EXIT
     # (its libraries are nixpkgs' own: the shell's older ones break it)
-    env -u LD_LIBRARY_PATH "${SCRCPY:-scrcpy}" --new-display=1200x540 --no-audio --no-window --no-control --video-bit-rate=20M --time-limit="$((S + 4))" --record="$OUT" > "$L" 2>&1 & P=$!
+    # (the phone has to be awake: one wake, which lights its own screen for half a second until -S turns it off. Whoever then presses
+    # power puts it to sleep, and the recording is spoilt: it is not woken again)
+    adb shell input keyevent WAKEUP
+    env -u LD_LIBRARY_PATH "${SCRCPY:-scrcpy}" --new-display=1200x540 --no-audio --no-window -S --video-bit-rate=20M --time-limit="$((S + 4))" --record="$OUT" > "$L" 2>&1 & P=$!
     for _ in $(seq 50); do N=$(sed -nE 's/.*New display:.*id=([0-9]+).*/\1/p' "$L"); [ -n "$N" ] && break; sleep 0.2; done
     [ -n "$N" ] || { cat "$L" >&2; exit 1; }
-    adb shell "input -d $N keyevent WAKEUP; am $* --display $N; for i in \$(seq $((S / 4 + 1))); do sleep 4; input -d $N keyevent WAKEUP SHIFT_LEFT; done" > /dev/null &   # (its display alone: the phone's own stays dark)
-    wait $P || { tail -3 "$L" >&2; } ;;
-  clean) adb uninstall $PKG || true; adb shell rm -rf $D ;;
+    adb shell "am $* --display $N; for i in \$(seq $((S / 4 + 1))); do sleep 4; input -d $N keyevent SHIFT_LEFT; done" > /dev/null &
+    wait $P || { tail -3 "$L" >&2; }
+    adb shell 'dumpsys window | grep -q isKeyguardShowing=true && input keyevent SLEEP' ;;   # (as it was found)
+  clean)   # (what it enhanced is in the phone's own Movies/Kepyur, beside the user's: only what is the test app's goes)
+    adb shell "content delete --uri content://media/external/video/media --where \"owner_package_name='$PKG'\""
+    adb uninstall $PKG || true; adb shell rm -rf $D ;;
   *) sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 1 ;;
 esac

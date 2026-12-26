@@ -95,4 +95,14 @@ class GalleryRulesTest {
     }
 
     @Test fun `5 seconds stop at both ends`() = assertEquals(listOf(0, 7000, 9500), listOf(jump(3000, -5000, 9500), jump(2000, 5000, 9500), jump(8000, 5000, 9500)))
+
+    @Test fun `enhancing waits while two videos are compared, or the live picture is in front`() {
+        assertTrue(watches(hidden = false, gallery = true, comparing = true, live = false)); assertTrue(watches(false, false, false, live = true))
+        assertFalse(watches(false, gallery = true, comparing = false, live = true)); assertFalse(watches(false, false, false, live = false))
+        assertFalse(watches(hidden = true, gallery = true, comparing = true, live = true))   // (its decoders are given back then)
+    }
+
+    @Test fun `the labels keep clear of Done`() {   // (picture, screen, Done and its margin, in px)
+        assertEquals(15, labelMargin(694, 844, 66, 12)); assertEquals(12, labelMargin(520, 844, 66, 12)); assertEquals(90, labelMargin(844, 844, 66, 12)); assertEquals(52, labelMargin(768, 844, 66, 12))
+    }
 }

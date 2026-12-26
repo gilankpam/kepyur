@@ -277,7 +277,8 @@ open class MainActivity : Activity() {
         if (resting && !rest) tracker.tuned(SystemClock.elapsedRealtime(), resumed = true)   // no "Signal lost" for it
         resting = rest
         Native.setRest(rest)   // (each time: the radio may be another one)
-        Enhancer.watching = !hidden && gallery == null && (state == AppState.OPENING || state == AppState.RUNNING)
+        Enhancer.watching = watches(hidden, gallery != null, player?.comparing == true, state == AppState.OPENING || state == AppState.RUNNING)
+        player?.recording(d.busy)
         Enhancer.recording = d.busy
     }
 
@@ -801,7 +802,7 @@ open class MainActivity : Activity() {
     override fun onBackPressed() {
         when {
             sliders.open -> sliders.hide()
-            player != null -> closePlayer()
+            player != null -> if (player?.back() == false) closePlayer()
             gallery != null -> if (gallery?.back() == false) closeGallery()
             settings != null -> closeSettings()
             tune != null -> { closeTune(); showPanel(true) }
@@ -876,7 +877,7 @@ open class MainActivity : Activity() {
         if (gallery != null) return
         dropDrag(); controls.hide(); sliders.hide()
         val g = GalleryScreen(this, d.recordings, d.files, { prefs.autoEnhance }, { d.busy }, object : GalleryActions {
-            override fun open(e: Entry, compare: Boolean) = openPlayer(e)
+            override fun open(e: Entry, compare: Boolean) = openPlayer(e, compare)
             override fun enhance(ids: List<String>) = enhanceNow(ids)
             override fun stop(id: String) = stopNow(id)
             override fun delete(all: List<Recording>) = deleteNow(all)
@@ -903,20 +904,22 @@ open class MainActivity : Activity() {
 
     private fun stopNow(id: String) { Enhancer.takeBack(this, id); gallery?.load() }
 
-    private fun openPlayer(e: Entry) {
+    private fun openPlayer(e: Entry, compare: Boolean) {
         val d = dvr ?: return
         if (player != null) return
-        val p = PlayerScreen(this, e, d.recordings, d.files, { prefs.autoEnhance }, { d.busy }, object : PlayerActions {
+        val p = PlayerScreen(this, e, d.recordings, d.files, { prefs.autoEnhance }, { d.busy }, compare, object : PlayerActions {
             override fun back() = closePlayer()
             override fun enhance(id: String) = enhanceNow(listOf(id))
             override fun stop(id: String) = stopNow(id)
             override fun delete(r: Recording) { closePlayer(); deleteNow(listOf(r)) }
+            override fun comparing() = updateRest()
         })
         player = p
+        updateRest()   // (it may compare from the start)
         root.addView(p, root.indexOfChild(card), FrameLayout.LayoutParams(-1, -1))
     }
 
-    private fun closePlayer() { player?.let { it.close(); root.removeView(it) }; player = null }
+    private fun closePlayer() { player?.let { it.close(); root.removeView(it) } ?: return; player = null; updateRest() }
     private fun closeGallery() { closePlayer(); gallery?.let { root.removeView(it) }; gallery = null; updateRest() }
 
     internal open fun openSettings() {

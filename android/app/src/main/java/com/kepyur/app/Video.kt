@@ -29,7 +29,7 @@ class PlainVideo(private val ctx: Context, private val uri: Uri, private val sta
     private var to = -1          // where a seek goes that is not there yet
     private var speed = 1f
     override var ready = false; private set
-    override val playing get() = ready && player?.isPlaying == true
+    override val playing get() = if (ready) player?.isPlaying == true else goes   // (or it will, when it is open)
     // (the place it gives after the end is near the start, on a vivo V2413)
     override val atMs get() = when { !ready -> startMs; ended -> player!!.duration; to >= 0 -> to; else -> player!!.currentPosition }
 
@@ -43,18 +43,18 @@ class PlainVideo(private val ctx: Context, private val uri: Uri, private val sta
         }
         p.setOnSeekCompleteListener { to = -1 }
         p.setOnCompletionListener { ended = true; on.ended() }
-        p.setOnErrorListener { _, what, extra -> ready = false; on.failed("$what, $extra"); true }
-        try { p.setDataSource(ctx, uri); p.prepareAsync() } catch (e: Exception) { on.failed("$e") }
+        p.setOnErrorListener { _, what, extra -> ready = false; goes = false; on.failed("$what, $extra"); true }
+        try { p.setDataSource(ctx, uri); p.prepareAsync() } catch (e: Exception) { goes = false; on.failed("$e") }
     }
 
-    override fun play() { if (!ready) return; ended = false; player?.start(); pace() }   // (at the end: from the start)
-    override fun pause() { goes = false; if (playing) player?.pause() }
+    override fun play() { goes = true; if (!ready) return; ended = false; player?.start(); pace() }   // (at the end: from the start)
+    override fun pause() { goes = false; if (ready && playing) player?.pause() }
     override fun seek(ms: Int, exact: Boolean) {
         if (!ready) return
         to = ms; ended = false
         player?.seekTo(ms.toLong(), if (exact) MediaPlayer.SEEK_CLOSEST else MediaPlayer.SEEK_PREVIOUS_SYNC)
     }
-    override fun speed(x: Float) { speed = x; if (playing) pace() }
+    override fun speed(x: Float) { speed = x; if (ready && playing) pace() }
     private fun pace() {   // (only while it plays: said to a paused one it starts it)
         try { player?.playbackParams = PlaybackParams().setSpeed(speed) } catch (e: RuntimeException) { Native.log("recording: no speed $speed: $e") }
     }
