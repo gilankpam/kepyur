@@ -9,12 +9,13 @@ import java.util.concurrent.Executors
 
 /** The recordings' files are all worked on here, one thing after the other. Not on the radio's thread: the picture would wait
  *  for a video to be finished. One for the process: an activity made anew does not finish what the old one still writes. */
-private val filesThread = Executors.newSingleThreadExecutor()
+internal val filesThread = Executors.newSingleThreadExecutor()
 
 /** Recording what is watched: when it starts, ends and goes on, and what the pill says. The main thread's; the work is
  *  done on [files], in the order it is asked for. */
 class Dvr(ctx: Context, private val prefs: Prefs, private val pill: RecordPill) {
-    val recordings = Recordings(ctx.applicationContext)
+    private val app = ctx.applicationContext
+    val recordings = Recordings(app)
     private val ui = Handler(Looper.getMainLooper())
     val files get() = filesThread
     private val flow = RecordFlow()
@@ -63,6 +64,7 @@ class Dvr(ctx: Context, private val prefs: Prefs, private val pill: RecordPill) 
             val r = n.made ?: return@execute   // (it did not start: said already)
             val s = JSONObject(Native.dvrStop())
             recordings.end(r, s.optDouble("seconds", 0.0))
+            Enhancer.poke(app)
             ui.post { over(n, by, s.optString("end"), s.optDouble("seconds", 0.0)) }
         }
     }

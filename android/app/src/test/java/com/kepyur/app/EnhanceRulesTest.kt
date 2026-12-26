@@ -22,7 +22,7 @@ class EnhanceRulesTest {
     }
 
     private val go = World(auto = true, recording = false, watching = false, battery = 80, charging = false, thermal = 0, freeBytes = 50_000_000_000)
-    private val need = needBytes(134.5)
+    private val need = needBytes(134.5, 8)
 
     @Test fun `each reason to wait`() {
         assertNull(waitsFor(go, need, false))
@@ -34,8 +34,10 @@ class EnhanceRulesTest {
         assertNull(waitsFor(go.copy(battery = 5, charging = true), need, false))
         assertEquals(Wait.SPACE, waitsFor(go.copy(freeBytes = need - 1), need, false))
         assertNull(waitsFor(go.copy(freeBytes = need), need, false))
-        assertEquals(715_200_000, need)   // (1.6 MB a second, and what is always kept free)
+        assertEquals(661_400_000, need)   // (8 Mbit/s and a fifth, and what is always kept free)
     }
+
+    @Test fun `as many bits as the recording has, but not under 8`() = assertEquals(listOf(8, 8, 16), listOf(5, 8, 16).map(::enhancedMbit))
 
     @Test fun `hot from moderate on, and again only when it is cool`() {
         assertNull(waitsFor(go.copy(thermal = 1), need, false))

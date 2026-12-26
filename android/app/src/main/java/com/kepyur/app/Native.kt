@@ -89,7 +89,7 @@ object Native {
     /** The enhanced version of the finished video [videoFd] into [outFd], a file open "rw", empty the first time; both stay
      *  the caller's. [dir] has its notes, and gets enhanced.index and enhanced.state: with those it goes on where it was
      *  when the app was killed. "" or what went wrong. One at a time. Blocks for up to a second. */
-    @JvmStatic external fun enhanceOpen(videoFd: Int, outFd: Int, dir: String, wide: Boolean, threads: Int): String
+    @JvmStatic external fun enhanceOpen(videoFd: Int, outFd: Int, dir: String, wide: Boolean, mbit: Int, threads: Int): String
     /** Makes the next ten seconds of it, blocking: {"what","done","pieces","seconds","why"}. "what": "more": call again;
      *  "done": the file is whole, "seconds" long; "stopped"; "failed": for "why", which is "full" for want of room. */
     @JvmStatic external fun enhancePiece(): String

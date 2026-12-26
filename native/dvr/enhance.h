@@ -33,9 +33,6 @@ class Enhance {
 public:
   static constexpr size_t kPiece = 500;  // fields: 10 s of PAL, 8.3 s of NTSC
   static constexpr int kTries = 3;       // a piece that ended so often in an error, or in the app's death, is given up
-  // A second. A vivo V2413's chip uses 7 to 9 of these 12 Mbit (3 takes). At 6 a well received, sharp picture came out
-  // 1.6 dB worse than its recording at 8, at 12 0.7 dB, at 16 0.5 dB.
-  static constexpr int kBits = 12'000'000;
   struct Files {  // the enhanced video's; empty the first time. The caller's to close; the state is a file of its own.
     int notes_fd, mp4_fd, index_fd;
     std::string state_path;
@@ -47,7 +44,9 @@ public:
     std::string why;           // kFailed: "full", or an error; kMore: the error that the piece is tried again after
   };
   using MakeEncoder = std::function<std::unique_ptr<VideoEncoder>()>;
-  Enhance(std::unique_ptr<FieldSource>, MakeEncoder, Files, VideoShape, int fps, int threads);
+  // bits: a second's. (At 6 Mbit a well received, sharp picture came out 1.6 dB worse than its recording at 8, at 8 1.2 dB, at
+  // 12 0.7 dB; but then a noisy one is nearly twice its recording's size. A vivo V2413's encoder, 3 takes.)
+  Enhance(std::unique_ptr<FieldSource>, MakeEncoder, Files, VideoShape, int fps, int bits, int threads);
   ~Enhance();
   Step piece();  // makes the next one; blocks. kDone: the file is whole
   void stop();   // from any thread: the piece in hand, or the next one, comes back within a field, with kStopped

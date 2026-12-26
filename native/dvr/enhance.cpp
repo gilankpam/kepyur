@@ -57,7 +57,7 @@ struct Enhance::Work {
   const MakeEncoder make_encoder;
   const Files files;
   const VideoShape shape;
-  const int fps, threads;
+  const int fps, bits, threads;
   const NotesReader notes;
   const std::vector<bool> lost;
   std::atomic<bool> stop = false;
@@ -84,8 +84,8 @@ struct Enhance::Work {
   bool config = false;
   std::deque<uint64_t> due;  // the times of what the encoder has
 
-  Work(std::unique_ptr<FieldSource> s, MakeEncoder m, Files f, VideoShape v, int rate, int n)
-      : source(std::move(s)), make_encoder(std::move(m)), files(std::move(f)), shape(v), fps(rate), threads(n), notes(files.notes_fd), lost(lost_fields(notes)) {}
+  Work(std::unique_ptr<FieldSource> s, MakeEncoder m, Files f, VideoShape v, int rate, int b, int n)
+      : source(std::move(s)), make_encoder(std::move(m)), files(std::move(f)), shape(v), fps(rate), bits(b), threads(n), notes(files.notes_fd), lost(lost_fields(notes)) {}
 
   bool fail(const std::string &what, bool room = false) {
     std::lock_guard<std::mutex> l(m);
@@ -229,7 +229,7 @@ struct Enhance::Work {
       if (!count) break;
       if (!encoder) {
         encoder = make_encoder();
-        if (!encoder || !encoder->start(shape.width, shape.height, fps, kBits)) return fail("the video encoder did not start");
+        if (!encoder || !encoder->start(shape.width, shape.height, fps, bits)) return fail("the video encoder did not start");
       }
       std::swap(fresh, before);
       fresh.resize(count);
@@ -321,8 +321,8 @@ struct Enhance::Work {
   }
 };
 
-Enhance::Enhance(std::unique_ptr<FieldSource> source, MakeEncoder encoder, Files files, VideoShape shape, int fps, int threads)
-    : _w(std::make_unique<Work>(std::move(source), std::move(encoder), std::move(files), shape, fps, threads)) {}
+Enhance::Enhance(std::unique_ptr<FieldSource> source, MakeEncoder encoder, Files files, VideoShape shape, int fps, int bits, int threads)
+    : _w(std::make_unique<Work>(std::move(source), std::move(encoder), std::move(files), shape, fps, bits, threads)) {}
 Enhance::~Enhance() = default;
 Enhance::Step Enhance::piece() { return _w->piece(); }
 void Enhance::stop() { _w->stop = true; }

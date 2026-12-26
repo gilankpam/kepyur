@@ -272,12 +272,15 @@ open class MainActivity : Activity() {
         if (resting && !rest) tracker.tuned(SystemClock.elapsedRealtime(), resumed = true)   // no "Signal lost" for it
         resting = rest
         Native.setRest(rest)   // (each time: the radio may be another one)
+        Enhancer.watching = !hidden && gallery == null && (state == AppState.OPENING || state == AppState.RUNNING)
+        Enhancer.recording = d.busy
     }
 
     override fun onStop() {
         dropDrag()
         dvr?.stop(EndedBy.HIDDEN)
         hidden = true; updateRest()
+        if (dvr != null) Enhancer.poke(this)   // (now: soon Android would refuse it)
         super.onStop()
     }
 
@@ -498,12 +501,14 @@ open class MainActivity : Activity() {
     }
 
     // ---------------------------------------------------------------------------------------- polling
+    private var polls = 0
     private val poll = object : Runnable {
         override fun run() {
             if (state == AppState.RUNNING) render(Native.status())
             else if (frozen) renderFrozen()
             dvr?.poll(if (state == AppState.RUNNING) lastRs?.watch else null)
             updateRest()
+            if (dvr != null && !hidden && ++polls % 20 == 0) Enhancer.poke(this@MainActivity)   // (without an adapter; or what it waited for is over)
             ui.postDelayed(this, 250)
         }
     }
@@ -848,6 +853,7 @@ open class MainActivity : Activity() {
         dropDrag(); controls.hide(); sliders.hide()
         val g = GalleryScreen(this, d.recordings, d.files, { openPlayer(it) }, { closeGallery() })
         gallery = g
+        updateRest(); Enhancer.poke(this)
         root.addView(g, root.indexOfChild(card), FrameLayout.LayoutParams(-1, -1))
         g.load()
     }
@@ -857,7 +863,7 @@ open class MainActivity : Activity() {
         if (player != null) return
         val p = PlayerScreen(this, r, { closePlayer() }) {
             closePlayer()
-            d.files.execute { d.recordings.delete(r); ui.post { gallery?.load() } }
+            d.files.execute { Enhancer.letGo(r.id); d.recordings.delete(r); ui.post { gallery?.load() } }
         }
         player = p
         root.addView(p, root.indexOfChild(card), FrameLayout.LayoutParams(-1, -1))

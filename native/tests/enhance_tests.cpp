@@ -111,10 +111,11 @@ struct Bad {  // what is wrong with the encoder
   size_t size = 40;
 };
 
+constexpr int kBits = 9'000'000;
 class SumEncoder : public VideoEncoder {
 public:
   SumEncoder(int height, Bad &bad) : _size(static_cast<size_t>(kW * height * 3 / 2)), _bad(bad) {}
-  bool start(int, int, int, int) override { return true; }
+  bool start(int, int, int, int bits) override { return bits == kBits; }
   bool put(const uint8_t *nv12, uint64_t pts) override {
     if (_bad.broken_from >= 0 && _n == _bad.broken_from && _bad.broken_times > 0) {
       if (_bad.dies) _exit(0);
@@ -165,7 +166,7 @@ struct Job {
   }
   std::unique_ptr<Enhance> open() {
     return std::make_unique<Enhance>(std::make_unique<TapeSource>(tape, log), [this] { return std::make_unique<SumEncoder>(tape.height, bad); },
-                                     Enhance::Files{notes.fd, mp4.fd, index.fd, state}, shape_of(kW, tape.height, false), 50, 4);
+                                     Enhance::Files{notes.fd, mp4.fd, index.fd, state}, shape_of(kW, tape.height, false), 50, kBits, 4);
   }
   Bytes state_bytes() const {
     Bytes b(4096);

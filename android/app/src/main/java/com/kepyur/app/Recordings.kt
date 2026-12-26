@@ -126,14 +126,20 @@ class Recordings(private val ctx: Context) {
         }
     }
 
-    /** It is whole. Checked first; then it is shown, then written down, and only then the original goes, if it is to.
-     *  false: it is not what it should be. */
+    /** Is the enhanced version what it should be: as many pictures as the recording, at the same times, and there to be
+     *  seen? Reads all of both. */
+    fun isLike(r: Recording): Boolean = try {
+        val uri = Uri.parse(File(dir(r), "enhanced.uri").readText())
+        val was = times(Uri.parse(r.uri)); val now = times(uri)
+        if (was.isEmpty() || !was.contentEquals(now)) throw java.io.IOException("${now.size} pictures for ${was.size}")
+        if (!shows(uri, 0) || !shows(uri, now.last())) throw java.io.IOException("its pictures can't be read")
+        true
+    } catch (e: Exception) { Native.log("enhancing: ${r.name}: $e"); false }
+
+    /** It is whole, and isLike(). It is shown, then written down, and only then the original goes, if it is to. */
     fun endEnhanced(r: Recording, seconds: Double, deleteOriginal: Boolean): Boolean {
         try {
             val uri = Uri.parse(File(dir(r), "enhanced.uri").readText())
-            val was = times(Uri.parse(r.uri)); val now = times(uri)
-            if (was.isEmpty() || !was.contentEquals(now)) throw java.io.IOException("${now.size} pictures for ${was.size}")
-            if (!shows(uri, 0) || !shows(uri, now.last())) throw java.io.IOException("its pictures can't be read")
             val bytes = publish(uri, seconds)
             val e = r.copy(enhanced = Enhanced(uri.toString(), enhancedName(r.name), bytes))
             write(e)
@@ -174,7 +180,8 @@ class Recordings(private val ctx: Context) {
 
     fun still(r: Recording): File? = File(dir(r), "still.jpg").takeIf { it.exists() }
 
-    fun delete(r: Recording) {
+    fun delete(old: Recording) {
+        val r = find(old.id) ?: old   // (it may have been enhanced since)
         try {
             for (u in listOfNotNull(if (r.original) r.uri else null, r.enhanced?.uri)) ctx.contentResolver.delete(Uri.parse(u), null, null)
         } catch (e: Exception) { Native.log("recording: could not delete ${r.name}: $e"); return }

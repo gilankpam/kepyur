@@ -25,8 +25,10 @@ fun waitsFor(w: World, needBytes: Long, wasHot: Boolean): Wait? = when {
     else -> null
 }
 
-/** The room a recording's enhanced version wants free: at most 12 Mbit/s are 1.5 MB a second. */
-fun needBytes(seconds: Double): Long = (seconds * 1_600_000).toLong() + KEEP_FREE
+/** The enhanced version's Mbit/s for a recording's: less than 8 would be seen (enhance.h). */
+fun enhancedMbit(mbit: Int) = mbit.coerceAtLeast(8)
+/** The room a recording's enhanced version wants free: its bits, and a fifth (a noisy one took 14 % more than was asked). */
+fun needBytes(seconds: Double, mbit: Int): Long = (seconds * enhancedMbit(mbit) * 150_000).toLong() + KEEP_FREE
 
 /** Those that are to be enhanced, in their order. */
 fun toEnhance(all: List<Recording>, hasNotes: (Recording) -> Boolean): List<Recording> =

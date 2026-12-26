@@ -25,9 +25,9 @@ fun recTime(seconds: Long): String {
 
 const val KEEP_FREE = 500_000_000L   // bytes; the recorder ends by itself there (RecordOpts::least_free)
 
-/** Minutes of recording there is room for: a minute's video, its notes (10 MB) and its enhanced version (70 MB). */
+/** Minutes of recording there is room for: a minute's video, its notes (10 MB) and its enhanced version. */
 fun minutesLeft(freeBytes: Long, mbit: Int): Int =
-    ((freeBytes - KEEP_FREE).coerceAtLeast(0) / (mbit * 7_500_000L + 80_000_000L)).toInt()
+    ((freeBytes - KEEP_FREE).coerceAtLeast(0) / ((mbit + enhancedMbit(mbit)) * 7_500_000L + 10_000_000L)).toInt()
 
 /** What stands for the channel: its name, else its frequency. */
 fun recChannel(name: String, mhz: Double): String = name.ifEmpty { "%.0f".format(Locale.US, mhz) }

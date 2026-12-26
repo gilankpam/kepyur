@@ -1,7 +1,7 @@
 // The repair of a recording (dvr/repair.h) on pictures without a video around them, for scripts/dvr-score.sh:
 //   kp_enhance IN.nv12 NOTES OUT.nv12 WIDTH HEIGHT        IN has the notes' fields, one picture each
 // On a phone also the whole of it, as the app does it (scripts/phone.sh enhance):
-//   kp_enhance DIR [--threads N] [--kill-after S]         DIR/video.mp4 and DIR/notes to DIR/enhanced.mp4; goes on where
+//   kp_enhance DIR [--threads N] [--mbit N] [--kill-after S]         DIR/video.mp4 and DIR/notes to DIR/enhanced.mp4; goes on where
 //                                                         an earlier run was killed
 //   kp_enhance --pictures VIDEO [OUT.nv12]                each picture's time and checksum, and the pictures
 #include <algorithm>
@@ -73,7 +73,7 @@ int pictures(const char *video, const char *out) {
   return 0;
 }
 
-int enhance(const std::string &dir, int threads, double kill_after) {
+int enhance(const std::string &dir, int threads, int mbit, double kill_after) {
   if (kill_after > 0) std::thread([=] { std::this_thread::sleep_for(std::chrono::duration<double>(kill_after)), raise(SIGKILL); }).detach();
   const auto file = [&](const char *name, int flags) { return open((dir + "/" + name).c_str(), flags, 0600); };
   const int video = file("video.mp4", O_RDONLY), notes = file("notes", O_RDONLY), out = file("enhanced.mp4", O_RDWR | O_CREAT), index = file("enhanced.index", O_RDWR | O_CREAT);
@@ -81,7 +81,7 @@ int enhance(const std::string &dir, int threads, double kill_after) {
   int w, h;
   auto source = std::make_unique<TimedSource>(ndk_source(video, w, h));
   if (!w) return std::fprintf(stderr, "kp_enhance: %s\n", source->error().c_str()), 1;
-  Enhance e(std::move(source), [] { return std::make_unique<TimedEncoder>(); }, {notes, out, index, dir + "/enhanced.state"}, shape_of(w, h, false), h == 576 ? 50 : 60, threads);
+  Enhance e(std::move(source), [] { return std::make_unique<TimedEncoder>(); }, {notes, out, index, dir + "/enhanced.state"}, shape_of(w, h, false), h == 576 ? 50 : 60, mbit * 1'000'000, threads);
   const auto t0 = Clock::now();
   Enhance::Step s;
   while ((s = e.piece()).what == Enhance::Step::kMore)
@@ -100,13 +100,14 @@ int main(int argc, char **argv) {
     if (auto *begin = reinterpret_cast<void (*)()>(dlsym(lib, "ABinderProcess_startThreadPool"))) begin();
   if (argc >= 3 && !std::strcmp(argv[1], "--pictures")) return pictures(argv[2], argc > 3 ? argv[3] : nullptr);
   if (argc == 2 || (argc > 2 && argv[2][0] == '-')) {
-    int threads = 4;
+    int threads = 4, mbit = 8;
     double kill_after = 0;
     for (int i = 2; i + 1 < argc; i += 2) {
       if (!std::strcmp(argv[i], "--threads")) threads = std::atoi(argv[i + 1]);
+      if (!std::strcmp(argv[i], "--mbit")) mbit = std::atoi(argv[i + 1]);
       if (!std::strcmp(argv[i], "--kill-after")) kill_after = std::atof(argv[i + 1]);
     }
-    return enhance(argv[1], threads, kill_after);
+    return enhance(argv[1], threads, mbit, kill_after);
   }
 #endif
   if (argc != 6 || std::atoi(argv[4]) != 720) return std::fprintf(stderr, "kp_enhance IN.nv12 NOTES OUT.nv12 720 HEIGHT\n"), 2;

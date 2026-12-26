@@ -1,0 +1,163 @@
+package com.kepyur.app
+
+import android.app.job.JobInfo
+import android.app.job.JobScheduler
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.ParcelFileDescriptor
+import android.os.PowerManager
+import android.os.Process
+import android.os.SystemClock
+import org.json.JSONObject
+import java.util.concurrent.Callable
+
+/** Recordings are enhanced here, by themselves, on one thread of the lowest priority. Android lets it run only for a host:
+ *  EnhanceService, started while the app can be seen, or EnhanceJob, which goes on after the app was killed. */
+object Enhancer {
+    interface Host {
+        val isJob: Boolean
+        fun changed()                 // from the thread, each piece and each wait: progress, waiting, queued
+        fun ended(left: Boolean)      // from the thread: it has stopped; [left]: with something to do
+    }
+
+    @Volatile var progress: Progress? = null; private set
+    @Volatile var waiting: Wait? = null; private set
+    @Volatile var queued = 0; private set
+    val running get() = thread != null
+
+    /** The live picture is in front, or being recorded: the work stops within a field. (Said again and again, by the
+     *  activity's poll: a piece may begin just as it is said.) */
+    @Volatile var watching = false; set(v) { field = v; if (v) halt() }
+    @Volatile var recording = false; set(v) { field = v; if (v) halt() }
+
+    @Volatile private var thread: Thread? = null
+    @Volatile private var stopping = false
+    private val lock = Object()       // held while the native work is opened, at a piece or closed
+
+    /** false: it runs already. */
+    @Synchronized fun run(ctx: Context, host: Host): Boolean {
+        if (thread != null) return false
+        stopping = false
+        val app = ctx.applicationContext
+        thread = Thread({ loop(app, host) }, "enhance").also { it.start() }
+        return true
+    }
+
+    /** The host has to go. What was done stays. */
+    fun stop() { stopping = true; halt(); thread?.interrupt() }
+
+    /** The piece in hand ends; what comes next is decided anew. */
+    fun halt() { if (running) Native.enhanceStop() }
+
+    /** On Dvr's file thread: nothing works on this recording's files any more. */
+    fun letGo(id: String) {
+        if (progress?.id != id && open != id) return
+        Native.enhanceStop()
+        synchronized(lock) { Native.enhanceClose(); open = null }
+    }
+    @Volatile private var open: String? = null
+
+    private fun loop(app: Context, host: Host) {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)   // (its native threads are started with it too)
+        val loop = EnhanceLoop(PhoneWork(app))
+        var left = false
+        var hotSince = 0L
+        try {
+            while (true) {
+                if (stopping) { left = true; break }
+                val n = loop.step()
+                progress = loop.progress; queued = loop.queued
+                waiting = (n as? Next.Waits)?.on
+                host.changed()
+                if (n == Next.End) break
+                if (n is Next.Waits) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (hotSince == 0L) hotSince = now
+                    if (n.on != Wait.HOT || now - hotSince > 600_000) { left = true; break }
+                    try { Thread.sleep(10_000) } catch (e: InterruptedException) { }
+                } else hotSince = 0
+            }
+        } catch (e: Exception) { Native.log("enhancing: $e"); left = true
+        } finally {
+            loop.release()
+            Native.log("enhancing: ${if (left) "stopped, ${waiting ?: "its host goes"}" else "nothing left"}")
+            thread = null
+            if (!host.isJob) if (left) planJob(app) else dropJob(app)   // (a job is planned anew by its host)
+            host.ended(left)
+        }
+    }
+
+    /** Starts it if there is something to do and nothing against it. Only while the app can be seen, or just went: else
+     *  Android refuses the service, and the job does it. */
+    fun poke(ctx: Context) {
+        if (running) return
+        val app = ctx.applicationContext
+        filesThread.execute {
+            if (running) return@execute
+            val w = PhoneWork(app)
+            val q = w.list()
+            queued = q.size
+            waiting = q.firstOrNull()?.let { waitsFor(w.world(), needBytes(it.seconds, it.mbit), waiting == Wait.HOT) }
+            if (waiting == Wait.OFF) { progress = null; q.forEach { w.recordings.dropEnhanced(it) } }
+            if (q.isEmpty() || waiting == Wait.OFF) return@execute dropJob(app)
+            planJob(app)   // (first: the app may be killed at any time)
+            if (waiting == null) try { app.startForegroundService(Intent(app, EnhanceService::class.java)) }
+            catch (e: Exception) { Native.log("enhancing: no service now: $e") }   // (ForegroundServiceStartNotAllowedException)
+        }
+    }
+
+    private const val JOB = 1
+    private fun planJob(ctx: Context) {
+        ctx.getSystemService(JobScheduler::class.java).schedule(JobInfo.Builder(JOB, ComponentName(ctx, EnhanceJob::class.java))
+            .setPersisted(true).setRequiresBatteryNotLow(true).setMinimumLatency(60_000)
+            .setBackoffCriteria(60_000, JobInfo.BACKOFF_POLICY_LINEAR).build())
+    }
+    private fun dropJob(ctx: Context) = ctx.getSystemService(JobScheduler::class.java).cancel(JOB)
+
+    private class PhoneWork(private val ctx: Context) : EnhanceWork {
+        val recordings = Recordings(ctx)
+        private val prefs = Prefs(ctx)
+        // the list and the files are only touched on one thread, the recorder's
+        private fun <T> onFiles(f: () -> T): T = filesThread.submit(Callable { f() }).get()
+
+        fun list() = toEnhance(recordings.all(), recordings::hasNotes)
+        override fun queue() = onFiles(::list)
+        override fun seconds() = SystemClock.elapsedRealtime() / 1000.0
+        override fun world(): World {
+            val b = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = b?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            return World(prefs.autoEnhance, recording, watching,
+                if (level < 0) 100 else level * 100 / b!!.getIntExtra(BatteryManager.EXTRA_SCALE, 100),
+                b != null && b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0,
+                ctx.getSystemService(PowerManager::class.java).currentThermalStatus, recordings.freeBytes())
+        }
+
+        override fun open(r: Recording): String {
+            val files: Pair<ParcelFileDescriptor?, ParcelFileDescriptor?> = onFiles { recordings.open(r) to recordings.beginEnhanced(r) }
+            val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+            val (from, to) = files
+            val why = if (from == null || to == null) "no file" else synchronized(lock) {
+                Native.enhanceOpen(from.fd, to.fd, recordings.dir(r).path, r.wide, enhancedMbit(r.mbit), threads).also { if (it.isEmpty()) open = r.id }
+            }
+            from?.close(); to?.close()
+            Native.log("enhancing: ${r.name}: ${why.ifEmpty { "$threads threads" }}")
+            return why
+        }
+
+        override fun piece(): Piece = synchronized(lock) {
+            if (open == null) Piece("stopped", 0, 0, 0.0, "")   // (letGo)
+            else JSONObject(Native.enhancePiece()).run { Piece(getString("what"), getInt("done"), getInt("pieces"), getDouble("seconds"), getString("why")) }
+        }
+        override fun close() = synchronized(lock) { Native.enhanceClose(); open = null }
+
+        override fun finish(r: Recording, seconds: Double): Boolean {
+            if (!recordings.isLike(r)) return false   // (seconds of reading: not on the files' thread, a recording could not begin)
+            return onFiles { recordings.endEnhanced(r, seconds, !prefs.keepOriginal) }
+        }
+        override fun leave(r: Recording, why: String) { onFiles { recordings.leave(r, why) } }
+        override fun drop(r: Recording) { onFiles { recordings.dropEnhanced(r) } }
+    }
+}
