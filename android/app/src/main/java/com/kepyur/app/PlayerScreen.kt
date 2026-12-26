@@ -40,7 +40,7 @@ class PlayerScreen(ctx: Context, private val r: Recording, onBack: () -> Unit, p
     private val tick = object : Runnable {
         override fun run() {
             val p = player ?: return
-            if (ready && !dragging) { seek.progress = p.currentPosition; at.text = recTime(p.currentPosition / 1000L) }
+            if (ready && !dragging && p.isPlaying) { seek.progress = p.currentPosition; at.text = recTime(p.currentPosition / 1000L) }
             postDelayed(this, 200)
         }
     }
@@ -87,7 +87,8 @@ class PlayerScreen(ctx: Context, private val r: Recording, onBack: () -> Unit, p
     private fun open() {
         val p = player ?: return
         p.setOnPreparedListener { ready = true; p.start(); state(); bars(true) }
-        p.setOnCompletionListener { state(); bars(true) }
+        // (the place it gives after the end is near the start, on a vivo V2413)
+        p.setOnCompletionListener { seek.progress = seek.max; at.text = recTime(r.seconds.toLong()); state(); bars(true) }
         p.setOnErrorListener { _, what, extra -> failed("$what, $extra"); true }
         try { p.setDataSource(context, uri); p.prepareAsync() } catch (e: Exception) { failed("$e") }
     }
