@@ -10,7 +10,8 @@ eye on your own quad, with no goggles and no receiver module.
 
 ## What it does
 
-- **Analog video.** One scan looks across the 5.8 GHz bands; NTSC and PAL, in colour.
+- **Analog video.** The scan looks across the 5.8 GHz band, or the low band, and shows a picture of each
+  channel it finds; NTSC and PAL, in colour.
 - **Meta Quest 3 / 3S.** An immersive mode with the picture in front of you like goggles, or fixed in place in your room,
   over black or your room (passthrough, as strong or faint as you like). Move it, resize it and bring it nearer by hand,
   and walk around with it while your room shows.

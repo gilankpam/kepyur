@@ -20,7 +20,9 @@ constexpr double kEdge = 16.5e6;     // usable +- span at 40 MS/s (BW40 DFIR is 
 constexpr double kEdge10 = 4.4e6;    // ... at 10 MS/s (the chip's 10 MHz channel: rules.h narrow_centre)
 constexpr double kNearCarrier = 3e6;  // a narrow step: a hump this close to a standard channel makes it a candidate
 // s of IQ per scan step with a candidate: the check's 90 ms (check_video) and on to a whole picture in colour, which at
-// 10 MS/s comes later (the band's cut moved, seam.h, and the signal acquired again)
+// 10 MS/s comes later (the band's cut moved, seam.h, and the signal acquired again). Measured on recordings of a few
+// cameras: a whole picture after 77-100 ms, one in full colour after 94-120 ms, at 10 MS/s up to 178. So there is room
+// for the picture but none for its colour: from a camera that locks slower it can be grey or tinted.
 constexpr double capture_s(double fs) { return fs < 20e6 ? 0.18 : 0.12; }
 constexpr double kPsdSpan = 0.012;   // s of it for the spectrum
 

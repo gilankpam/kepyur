@@ -566,7 +566,8 @@ channel list on the right.
   - It costs 0.03 s a pass and channel at 40 MS/s, 0.09 s at 10 MS/s (simulator on a PC). The added capture is the
     same everywhere, the decoding is not: a slower CPU takes longer.
   - Limits: a signal too weak for the check is not listed, so has no picture, as before. A picture is one instant: it
-    can be torn or grey where the signal dips.
+    can be torn or grey where the signal dips. The
+    capture has no room to spare for the colour: a camera that locks slower than ours can give a grey or tinted one.
 - **Band picture.** fpvDROID's `BandMap` (upstream 6f9343c, `native/dsp/spectrum.cpp`): 5300 to 6000 MHz in 0.5 MHz
   bins, each step's 12 ms spectrum fed into it. `Radio::spectrum_json` gives it to the app (`Native.spectrum`); the
   chart rules (axis, peak labels) are in `Spectrum.kt`.

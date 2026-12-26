@@ -7,7 +7,7 @@
   import SignalBars from './widgets/SignalBars.svelte';
   import Snapshot from './widgets/Snapshot.svelte';
   import SpectrumChart from './SpectrumChart.svelte';
-  import { isStale, pilotLabel } from './lib/panel.js';
+  import { isStale, pilotLabel, rowKey } from './lib/panel.js';
   import { spectrumAxis } from './lib/spectrum.js';
   import { scanHeader, watchersOf } from './lib/windows.js';
   import { AppState } from './lib/signal.js';
@@ -86,7 +86,7 @@
       </div>
     {/if}
     <div class="list">
-      {#each pilots as p (p.mhz)}
+      {#each pilots as p (rowKey(p))}
         {@const ws = watchersOf(p.mhz * 1e6, others, n)}
         <button class="row" class:on={ws.length > 0} onclick={() => onpick(p.mhz * 1e6)}>
           <span class="mark"></span>

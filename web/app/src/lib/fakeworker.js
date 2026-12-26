@@ -140,7 +140,7 @@ export function fakeScenario(w, { lose = false } = {}) {
       watch_hz: watch ? watch.mhz * 1e6 : 0,
       watch: mode === 'watch' ? { mhz: watch.mhz, name, locked, fps: locked ? 59.94 : 0, bars: 4, antennas: 2,
         latency_ms: 38 + jitter, dropped: 0, usb: 'ok' } : undefined,
-      ant_snr_db: mode === 'watch' ? [27 + jitter, 19 - jitter] : [], pilots: pilots.map((p) => ({ ...p, age_s: Math.floor((Date.now() - p.seen) / 1000) })), dsp_load: 0.42, dropped: 0, decode_dropped: 0, gain_db: 30,
+      ant_snr_db: mode === 'watch' ? [27 + jitter, 19 - jitter] : [], pilots: pilots.map((p) => ({ ...p, mhz: p.mhz + (p.pic % 100 - 50) / 1000, age_s: Math.floor((Date.now() - p.seen) / 1000) })), dsp_load: 0.42, dropped: 0, decode_dropped: 0, gain_db: 30,
       latency: { usb_q: 1.2, demod: 6.1, decode_q: 0.4, decode: 9.8, field: 7.9, display: 4.1 },
     } });
   }, 250);
