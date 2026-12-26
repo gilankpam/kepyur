@@ -11,5 +11,11 @@ printf '!<arch>\n' > "$B/liblog.a"  # (the NDK has no static one; the test has t
 cmake -S "$ROOT/native" -B "$B" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=29 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DKEPYUR_RADIO=OFF \
   -DCMAKE_EXE_LINKER_FLAGS="-static -L$B" > /dev/null
-ninja -C "$B" kp_half_tests
+ninja -C "$B" kp_half_tests kp_repair_tests
+# The repair of recordings (dvr/repair.cpp) has NEON of its own, and makes the PC's picture to the bit.
+qemu-aarch64 "$B/kp_repair_tests" --made "$B/repaired.arm" & arm=$!
+"$ROOT/build/desktop/kp_repair_tests" --made "$B/repaired.pc"
 qemu-aarch64 "$B/kp_half_tests" --list | xargs -P 5 -n 1 qemu-aarch64 "$B/kp_half_tests"
+wait $arm
+cmp "$B/repaired.arm" "$B/repaired.pc"
+echo "the repair: ARM as the PC"

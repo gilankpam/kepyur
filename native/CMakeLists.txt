@@ -20,7 +20,7 @@ if(ANDROID)
 endif()
 
 # ---- recordings: the picture and the decoder's notes to disk, on the phone and on the desktop (tests) ----
-add_library(kepyur_dvr STATIC dvr/mp4.cpp dvr/notes_file.cpp dvr/recorder.cpp)
+add_library(kepyur_dvr STATIC dvr/mp4.cpp dvr/notes_file.cpp dvr/recorder.cpp dvr/repair.cpp)
 target_include_directories(kepyur_dvr PUBLIC dvr)
 target_link_libraries(kepyur_dvr PUBLIC kepyur_dsp)
 if(ANDROID)
@@ -32,6 +32,9 @@ else()
   target_link_libraries(kepyur_dvr PRIVATE ZLIB::ZLIB PUBLIC Threads::Threads)
 endif()
 target_compile_options(kepyur_dvr PRIVATE -O2 -Wall -Wextra)
+# The same sums on every machine: what scripts/dvr-score.sh measures on a PC is what a phone makes, and a piece made again
+# after an update of the system is the piece it was.
+set_source_files_properties(dvr/repair.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
 
 # ---- radio ----
 set(KEPYUR_RADIO_SOURCES radio/radio.cpp radio/watch_analog.cpp radio/rules.cpp radio/analog_gain.cpp radio/blind_spot_repair.cpp)
@@ -59,12 +62,19 @@ endif()
 add_executable(kp_replay tools/kp_replay.cpp)
 target_link_libraries(kp_replay PRIVATE kepyur_dsp kepyur_dvr)  # (dvr: --record)
 target_compile_options(kp_replay PRIVATE -O2 -Wall)
+add_executable(kp_enhance tools/kp_enhance.cpp)
+target_link_libraries(kp_enhance PRIVATE kepyur_dvr)
+target_compile_options(kp_enhance PRIVATE -O2 -Wall)
 
 # ---- the 16-bit floats against the 32-bit ones: arm64 only (scripts/test-half.sh runs it in an emulator) ----
 if(ANDROID)
   add_executable(kp_half_tests EXCLUDE_FROM_ALL tests/half_tests.cpp)
   target_link_libraries(kp_half_tests PRIVATE kepyur_dsp)
   target_compile_options(kp_half_tests PRIVATE -O2 -Wall -Wextra)
+  add_executable(kp_repair_tests EXCLUDE_FROM_ALL tests/repair_tests.cpp dvr/repair.cpp)  # (kepyur_dvr has no static encoder)
+  target_include_directories(kp_repair_tests PRIVATE dvr)
+  target_link_libraries(kp_repair_tests PRIVATE kepyur_dsp)
+  target_compile_options(kp_repair_tests PRIVATE -O2 -Wall -Wextra)
 endif()
 
 # ---- desktop tools and tests: ctest -L kp (wifi-sdr / devourer register their own, which are not built here) ----
@@ -80,7 +90,7 @@ if(NOT ANDROID)
   add_test(NAME combine COMMAND kp_combine_test)
   # the arm64 code in 16-bit floats, in an emulator (skipped without the NDK or qemu)
   add_test(NAME half COMMAND ${KEPYUR_ROOT}/scripts/test-half.sh)
-  set_tests_properties(half PROPERTIES LABELS kp SKIP_RETURN_CODE 77 PROCESSORS 5)
+  set_tests_properties(half PROPERTIES LABELS kp SKIP_RETURN_CODE 77 PROCESSORS 6)
   # the analog decoder's strips, on a recording from rec/ (not in the repository): only where it is
   if(EXISTS "${KEPYUR_ROOT}/rec/rec-164411.cs16")
     add_executable(kp_strips_test tests/strips_test.cpp)
@@ -111,7 +121,7 @@ if(NOT ANDROID)
     kp_case_tests(${t} kp_${t}_tests)
   endforeach()
   # recordings (dvr/)
-  foreach(t mp4 notes_file recorder)
+  foreach(t mp4 notes_file recorder repair)
     add_executable(kp_${t}_tests tests/${t}_tests.cpp)
     target_link_libraries(kp_${t}_tests PRIVATE kepyur_dvr)
     target_compile_options(kp_${t}_tests PRIVATE -O2 -Wall -Wextra)
