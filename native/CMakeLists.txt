@@ -57,11 +57,8 @@ endif()
 
 # ---- the decoders on a recording. Desktop, and on a device for their speed (scripts/phone.sh bench) ----
 add_executable(kp_replay tools/kp_replay.cpp)
-target_link_libraries(kp_replay PRIVATE kepyur_dsp)
+target_link_libraries(kp_replay PRIVATE kepyur_dsp kepyur_dvr)  # (dvr: --record)
 target_compile_options(kp_replay PRIVATE -O2 -Wall)
-if(ANDROID)
-  target_link_libraries(kp_replay PRIVATE kepyur_dvr)  # --record
-endif()
 
 # ---- the 16-bit floats against the 32-bit ones: arm64 only (scripts/test-half.sh runs it in an emulator) ----
 if(ANDROID)

@@ -20,7 +20,11 @@
 //       what the recording itself shows is printed first.
 //   kp_replay REC.cs16 --record DIR [--mbit N]   (on a phone or a Quest: scripts/phone.sh dvr)
 //       recorded as the app does (dvr/recorder.h), in real time: DIR/video.mp4, index and notes. --finish DIR: one
-//       that was killed, made whole.
+//       that was killed, made whole. On a PC, which has no such encoder: DIR/raw.nv12, the pictures as they would go into
+//       it, the notes, and DIR/fields, a line a field: its time in the recording, its time in the take, which of the two.
+//   kp_replay REC.cs16 --cnr DB --fade HZ K SEED ...
+//       the signal through a channel that fades (Rician, K: how much of it is steady; HZ: how fast it changes), each
+//       antenna its own, --cnr its mean: what a flight behind trees does, with the clean take there to compare with.
 //   kp_replay REC.cs16 --frames | ffplay -f rawvideo -pixel_format rgb0 -video_size 720x484 -i -
 #include <algorithm>
 #include <array>
@@ -49,6 +53,12 @@
 #include <thread>
 
 #include "encoder_ndk.h"
+#else
+#include <fcntl.h>
+#include <unistd.h>
+
+#include "notes_file.h"
+#include "recorder.h"
 #endif
 
 using namespace kp;
@@ -91,6 +101,32 @@ struct Recording {
                  "the recorder's threads %.1f %% of a core; the replay up to %.0f ms late\n", s.seconds, s.fields, s.dropped, s.end.c_str(),
                  static_cast<double>(lseek(fd[0], 0, SEEK_END)) / 1e6, static_cast<double>(lseek(fd[2], 0, SEEK_END)) / 1e6, at(0.5), at(0.99), at(1),
                  100 * (cpu(all) - cpu(own)) / std::max(0.1, s.seconds), 1e3 * late);
+  }
+};
+#else
+struct Recording {
+  int notes_fd;
+  std::FILE *raw, *fields;
+  NotesWriter notes;
+  std::vector<uint8_t> nv12;
+  double at0 = NAN;
+  static std::FILE *file(const std::string &path) {
+    std::FILE *f = std::fopen(path.c_str(), "wb");
+    if (!f) std::perror(path.c_str()), std::exit(1);
+    return f;
+  }
+  explicit Recording(const std::string &dir)
+      : notes_fd(open((dir + "/notes").c_str(), O_RDWR | O_CREAT | O_TRUNC, 0644)), raw(file(dir + "/raw.nv12")), fields(file(dir + "/fields")), notes(notes_fd) {}
+  ~Recording() { notes.flush(), close(notes_fd), std::fclose(raw), std::fclose(fields); }
+  void push(const Frame &f) {
+    if (!f.finished() || !f.notes) return;
+    nv12.resize(static_cast<size_t>(f.width) * static_cast<size_t>(f.height) * 3 / 2);
+    to_nv12(f.data, f.width, f.height, nv12.data());
+    std::fwrite(nv12.data(), 1, nv12.size(), raw);
+    if (std::isnan(at0)) at0 = f.notes->at_s;
+    const uint64_t pts = static_cast<uint64_t>(std::llround((f.notes->at_s - at0) * kClock));
+    notes.add(*f.notes, pts);
+    std::fprintf(fields, "%llu %.6f %d\n", static_cast<unsigned long long>(pts), f.notes->at_s, f.notes->parity);
   }
 };
 #endif
@@ -140,10 +176,12 @@ struct WrongRows {
 
 int main(int argc, char **argv) {
   std::string file, file_b;
-#if defined(__ANDROID__)
   std::string record;
+#if defined(__ANDROID__)
   int mbit = 8;
 #endif
+  double fade_hz = 0, fade_k = 2;
+  unsigned fade_seed = 1;
   double offset = NAN, start = 0, seconds = 0, cnr = 0, fs = 40e6, mix = 0;
   bool frames = false, woven = false, as20 = false, stabilize = false, only_b = false, select = false, undc = false;
   PictureOpts pic;
@@ -174,8 +212,9 @@ int main(int argc, char **argv) {
     else if (k == "--hold-torn") pic.hold_torn = true;  // Hold torn lines (dsp/torn_lines.h)
     else if (k == "--noise-filter") pic.noise_filter = true;  // Noise filter (dsp/noise_filter.h)
     else if (k == "--notes") pic.notes = true;  // what the decoder knows of each part of a field (dsp/field_notes.h)
-#if defined(__ANDROID__)
+    else if (k == "--fade") fade_hz = std::atof(v()), fade_k = std::atof(v()), fade_seed = static_cast<unsigned>(std::atoi(v()));
     else if (k == "--record") record = v(), pic.notes = true;
+#if defined(__ANDROID__)
     else if (k == "--mbit") mbit = std::atoi(v());
     else if (k == "--finish") {
       const std::string dir = v();
@@ -354,14 +393,14 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "%.3f MS/s: only 10, 20 and 40 are decoded\n", fs_dec / 1e6);
     return 1;
   }
-#if defined(__ANDROID__)
   std::unique_ptr<Recording> recording;
+#if defined(__ANDROID__)
   if (!record.empty()) recording = std::make_unique<Recording>(record, mbit);
+#else
+  if (!record.empty()) recording = std::make_unique<Recording>(record);
 #endif
   FrontEnd fe(fs_dec, offset, [&](const Frame &fr) {
-#if defined(__ANDROID__)
     if (recording) recording->push(fr);
-#endif
     fw = fr.width;
     fh = fr.height;
     const auto tw = std::chrono::steady_clock::now();
@@ -392,6 +431,22 @@ int main(int argc, char **argv) {
     seek(static_cast<long>(start * fs) * 4);
     std::fprintf(stderr, "adding noise: sd %.1f per component (input power %.1f)\n", noise_sd, p);
   }
+  // (Clarke's model: twelve waves from as many directions, and the steady part)
+  std::vector<std::array<double, 2>> waves[2];
+  {
+    std::mt19937 r(fade_seed);
+    std::uniform_real_distribution<double> turn(0, 2 * M_PI);
+    for (auto &w : waves)
+      for (int i = 0; i < 12; i++) {
+        const double hz = fade_hz * std::cos(turn(r));
+        w.push_back({hz, turn(r)});
+      }
+  }
+  const auto fade = [&](size_t antenna, double t) {
+    std::complex<double> g(std::sqrt(fade_k / (fade_k + 1)), 0);
+    for (const auto &w : waves[antenna]) g += std::polar(std::sqrt(1 / (12 * (fade_k + 1))), 2 * M_PI * w[0] * t + w[1]);
+    return g;
+  };
   Combiner combiner(skew >= 0 ? skew : Combiner::skew_for(fs_dec), select, fs_dec, offset);
   DcRestore dc(fs), dc_b(fs);
   const bool both = fb && !only_b;
@@ -421,6 +476,10 @@ int main(int argc, char **argv) {
         done += n, hole += n / fs;
         continue;
       }
+    }
+    for (size_t a = 0; fade_hz > 0 && a < (fb ? 2 : 1); a++) {
+      const std::complex<double> from = fade(a, static_cast<double>(done) / fs), to = fade(a, static_cast<double>(done + n) / fs);
+      for (size_t i = 0; i < n; i++) (a ? xb : x)[i] *= cf(from + (to - from) * (static_cast<double>(i) / static_cast<double>(n)));
     }
     if (noise_sd > 0)
       for (size_t i = 0; i < n; i++) x[i] += cf(noise_sd * nd(rng), noise_sd * nd(rng));
