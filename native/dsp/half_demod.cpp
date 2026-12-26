@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <cstring>
 
 #include "discriminator.h"
@@ -160,11 +161,8 @@ int FrontEnd::HalfDemod::run(In in, int m, int &phase, cf dc, cf rot, const floa
     _chan->look16(y.r, y.q, ny);
     y = _chan->run16(_yr.data(), _yi.data(), ny);
     y = {_past_r.take(y.r, ny), _past_q.take(y.q, ny)};
-    if (follow > 0 || measure) {  // (as FrontEnd::demod in 32-bit floats has it)
-      constexpr int kThen = kRoom - ChannelFilter::kHistory / 2;
-      to_floats(y.r - kPast, kPast + ny, _wide[0].data()), to_floats(y.q - kPast, kPast + ny, _wide[1].data());
-      to_floats(_yr.data() + kThen, ny, _wide[2].data()), to_floats(_yi.data() + kThen, ny, _wide[3].data());
-    }
+    _last_r = y.r, _last_q = y.q, _widened = false;
+    if (follow > 0 || measure) wide(ny);  // (as FrontEnd::demod in 32-bit floats has it)
     if (follow <= 0 && measure)
       _track->measure(_wide[0].data() + kPast, _wide[1].data() + kPast, _wide[2].data(), _wide[3].data(), ny,
                       _chan->taps());
@@ -181,6 +179,15 @@ int FrontEnd::HalfDemod::run(In in, int m, int &phase, cf dc, cf rot, const floa
   discriminate16(y.r, y.q, ny, out, k, centre);
   _prev_r = y.r[ny - 1], _prev_i = y.q[ny - 1];
   return ny;
+}
+
+FrontEnd::HalfDemod::Wide FrontEnd::HalfDemod::wide(int ny) {
+  if (!std::exchange(_widened, true)) {
+    constexpr int kThen = kRoom - ChannelFilter::kHistory / 2;
+    to_floats(_last_r - kPast, kPast + ny, _wide[0].data()), to_floats(_last_q - kPast, kPast + ny, _wide[1].data());
+    to_floats(_yr.data() + kThen, ny, _wide[2].data()), to_floats(_yi.data() + kThen, ny, _wide[3].data());
+  }
+  return {_wide[0].data() + kPast, _wide[1].data() + kPast, _wide[2].data(), _wide[3].data()};
 }
 
 // (64 samples at a time in 16-bit floats, those added up in 32-bit ones)

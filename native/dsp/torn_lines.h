@@ -51,6 +51,8 @@ public:
   bool hold_row(int field, int64_t k, int lag, bool hold);
   // Rows judged, those of them that were torn as they were drawn, and rows held.
   uint64_t rows() const { return _judged; }
+  // Row k's longest run of noisy blocks, of the field in hand (line()).
+  int run(int64_t k) const { return _noise[static_cast<size_t>(k)].run; }
   uint64_t rows_torn() const { return _torn; }
   uint64_t rows_held() const { return _held; }
 

@@ -91,6 +91,7 @@ static void front_end(double fs, double cnr_db, bool boost, double most, const S
   const double above = fs >= 40e6 ? -6 : 1.5;
   const std::vector<int16_t> x = adc(s, fs, cnr_db, above, 3, 0);
   look.hold_torn = look.noise_filter = boost;
+  look.notes = true;
   DecoderOpts o;
   o.follow_carrier = o.ridge = o.clicks = boost;
   o.channel_filter_in = true;  // (in from the start, not once the sync has shown its noise)
@@ -108,7 +109,7 @@ static void front_end(double fs, double cnr_db, bool boost, double most, const S
   std::vector<uint8_t> n32, n16;
   std::vector<uint16_t> r, q;
   double sum = 0;
-  size_t n = 0, far = 0;
+  size_t n = 0, far = 0, read = 0, read_apart = 0;
   for (size_t at = 0; at < x.size() / 2; at += 8192) {
     const size_t m = std::min<size_t>(8192, x.size() / 2 - at);
     in.resize(m), r.assign(m + 8, 0), q.assign(m + 8, 0);
@@ -120,6 +121,10 @@ static void front_end(double fs, double cnr_db, bool boost, double most, const S
     if (fe16.takes_halves() && at / 8192 % 4 != 3) fe16.demod_halves(r.data(), q.data(), m, d16, &n16);  // (as the radio)
     else fe16.demod(in.data(), m, d16, &n16);
     CHECK(d16.size() == d32.size());
+    // (the notes' reading of the carrier over the noise, whole dB)
+    const std::vector<uint8_t> &o16 = fe16.readings().over, &o32 = fe32.readings().over;
+    CHECK(o16.size() == o32.size() && o16.size() == (d16.size() + BlockReadings::kStep - 1) / BlockReadings::kStep);
+    for (size_t i = 0; i < std::min(o16.size(), o32.size()); i++) read += o32[i] != RowNote::kUnknown, read_apart += std::abs(o16[i] - o32[i]) > 1;
     // (Counted by themselves, those far apart: the follower's filters are a dB apart each, and where one side reads 7.99
     // dB and the other 8.00 a chunk goes through neighbouring ones.)
     for (size_t i = 0; i < std::min(d16.size(), d32.size()); i++, n++) {
@@ -130,6 +135,7 @@ static void front_end(double fs, double cnr_db, bool boost, double most, const S
     fe32.decode(d32, 0, n32.empty() ? nullptr : n32.data());
     fe16.decode(d16, 0, n16.empty() ? nullptr : n16.data());
   }
+  CHECK(read > 1000 && read_apart * 500 < read);
   const double rms = std::sqrt(sum / static_cast<double>(n)), share = static_cast<double>(far) / static_cast<double>(n);
   double apart = 0;
   size_t bytes = 0;

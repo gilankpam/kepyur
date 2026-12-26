@@ -44,6 +44,12 @@ public:
           float follow, float *out, bool measure = false);
   const float *late_r() const { return _wide[0].data() + kPast - CarrierTrack::kDelay; }
   const float *late_q() const { return _wide[1].data() + kPast - CarrierTrack::kDelay; }
+  // For the notes: the last chunk before and behind the channel filter in 32-bit floats, made here where run() has not.
+  // (The stream behind it as it is, not as late as the follower's output.)
+  struct Wide {
+    const float *yr, *yq, *xr, *xq;
+  };
+  Wide wide(int ny);
   // The mean of a chunk of m samples.
   static cf mean(HalfSamples in, int m);
 
@@ -76,6 +82,8 @@ private:
   static constexpr int kPast = CarrierTrack::kKept;
   WithHistory<uint16_t, kPast> _past_r, _past_q;
   std::vector<float> _wide[4];
+  const uint16_t *_last_r = nullptr, *_last_q = nullptr;  // the last chunk behind the filter
+  bool _widened = false;
 };
 
 }  // namespace kp

@@ -13,6 +13,8 @@
 // For the line below to be seen the stream goes out kDelay samples late, always.
 #pragma once
 #include <cstddef>
+#include <cstdint>
+#include <vector>
 
 #include "history.h"
 
@@ -26,13 +28,15 @@ public:
 
   // The next n samples of the discriminator's output (MHz), which become those kDelay back. period: the decoder's line,
   // samples (0: it has none, and nothing is taken out).
-  void run(float *d, size_t n, double period);
+  // mended (null: not wanted): where in d each click taken out begins is added, its kLong samples from there on.
+  void run(float *d, size_t n, double period, std::vector<uint32_t> *mended = nullptr);
+  static constexpr int kLong = 6;                      // a click's own samples, its two in the middle
 
 private:
   static constexpr int kPiece = 4096;
   static constexpr int kAhead = 8;                     // a click is looked for so long before its first sample goes out
-  static constexpr int kSide = 4, kLong = 6;           // the samples either side; the click's own, its two in the middle
-  void mend(float *x, const float *came, int line);
+  static constexpr int kSide = 4;                      // the samples either side
+  bool mend(float *x, const float *came, int line);
 
   float _mhz;
   WithHistory<float, 2 * kDelay> _x, _came;  // the stream, mended; and as it came

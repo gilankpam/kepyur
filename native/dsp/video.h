@@ -18,6 +18,7 @@
 
 #include "carrier_span.h"
 #include "history.h"
+#include "field_notes.h"
 #include "video_std.h"
 
 namespace kp {
@@ -44,6 +45,7 @@ struct Frame {
   const VideoStd *std;  // the analog standard
   int y0 = 0, y1 = height;  // the lines that are new with this frame (unless said: all of them) ...
   LineTimes times{};    // ... and when they were taken
+  const FieldNotes *notes = nullptr;  // of the field, all there once finished() (null: PictureOpts::notes is off)
   bool finished() const { return y1 >= height; }
 };
 using FrameSink = std::function<void(const Frame &)>;
@@ -178,6 +180,9 @@ struct PictureOpts {
   // (BurstLock::noise). Edges and texture stay. Little is done to a clean signal, and nothing to a picture without
   // colour (the bursts tell the noise).
   bool noise_filter : 1 = false;
+  // Each field comes with what the decoder knows of its parts (Frame::notes, field_notes.h). The picture is the same.
+  // Takes effect at the next field.
+  bool notes : 1 = false;
   // Brightness, contrast, saturation: -100 to 100 each (what is outside counts as the nearer end), 0: the picture as it
   // was sent. Brightness moves it up or down, by half of black to white at the ends. Contrast is the picture times 0
   // to 2, about black, which stays where it is; the colour with it, so that it looks no more or less coloured.
@@ -208,6 +213,7 @@ class ChannelFilter;
 class Ridge;
 class CarrierTrack;
 class Clicks;
+class CarrierReading;
 class Seam;
 class StuckLock;
 
@@ -236,6 +242,10 @@ public:
   // noisy: of every 32 of d (TornLines::kMark), whether they are noise more than signal (null: not known).
   // hole: hole() as of the demod() that made d.
   void decode(const std::vector<float> &d, double t_end = 0, const uint8_t *noisy = nullptr, Hole hole = {});
+  // For the notes (PictureOpts::notes): what the last demod() found besides its output. It goes with the block to
+  // decode()'s side: read(), ahead of its decode(). Without it the notes say "not known".
+  const BlockReadings &readings() const { return _readings; }
+  void read(const BlockReadings &r) { _read = &r; }  // (r lives until that decode() is done)
   // A hole in the stream, so many seconds of it missing. Ahead of demod(): missing(), ahead of the demod() of the block
   // after it. The ridge and the clicks' repair hold the stream back, so it comes out in that block's output or a later
   // one's: hole(), which goes with each block to decode(). Between the two halves, where whole outputs of demod() were
@@ -301,6 +311,12 @@ private:
   std::atomic<float> _period{0};
   float _follow = 0;
   std::vector<uint8_t> _noisy;  // feed()'s
+  // The notes' readings: demod()'s side (_reading: only while they are on), and decode()'s
+  std::unique_ptr<CarrierReading> _reading;
+  BlockReadings _readings;
+  const BlockReadings *_read = nullptr;
+  std::deque<uint8_t> _late_over;
+  void read_carrier(const float *yr, const float *yq, const float *xr, const float *xq, int n);
   // The hand-over from the follower to the ridge, with both (demod.cpp): the carrier over the noise in 10 MHz as the
   // follower reads it, a ratio, lately; the ridge is in by it; and the follower's marks on their way to being as
   // late as the ridge and the clicks' repair make the stream

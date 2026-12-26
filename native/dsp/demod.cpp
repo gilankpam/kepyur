@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "carrier_track.h"
+#include "carrier_reading.h"
 #include "channel_filter.h"
 #include "clicks.h"
 #include "discriminator.h"
@@ -89,6 +90,12 @@ void FrontEnd::missing(double seconds) {
   _holes.push_back({static_cast<size_t>((_ridge ? Ridge::kDelay : 0) + (_clicks ? Clicks::kDelay : 0)), seconds});
 }
 
+// The notes' reading of a chunk behind and before the channel filter (carrier_reading.h).
+void FrontEnd::read_carrier(const float *yr, const float *yq, const float *xr, const float *xq, int n) {
+  if (_chan->in_use().width > 0) _reading->read(yr, yq, xr, xq, n, _chan->taps(), _readings.over);
+  else _reading->good(n, _readings.over);
+}
+
 void FrontEnd::demod(const cf *xs, size_t n, std::vector<float> &out, std::vector<uint8_t> *noisy) {
   demod_any(xs, nullptr, nullptr, n, out, noisy);
 }
@@ -117,6 +124,17 @@ void FrontEnd::demod_any(const cf *xs, const uint16_t *hr, const uint16_t *hq, s
   // discriminator's output below
   if (_chan && _chan->retune()) tune(_shift + _chan->centre() * 1e6);
   const float centre = _chan ? _chan->centre() : 0.f;
+  _readings.over.clear(), _readings.clicks.clear();
+  const bool notes = _picture.load(std::memory_order_relaxed).notes;
+  const bool reads = notes && _chan;
+  if (reads) {
+    if (!_reading) _reading = std::make_unique<CarrierReading>(_fs_out);
+    _reading->begin();
+    if (_seam) {
+      const double mid = _seam->centre() - _shift / 1e6 - centre;
+      _reading->band(mid - 5, mid + 5);
+    }
+  }
   // shortcut: the follower is not told of samples lost on the way (CarrierTrack::lost, fpvDROID's StreamCut), so the
   // first lines after a dropped block have the carrier followed a little off; tell it when drops are seen to matter
   if (_track) {  // (followed while the channel filter is in and the decoder has a line grid: fpvDROID's rule)
@@ -176,8 +194,15 @@ void FrontEnd::demod_any(const cf *xs, const uint16_t *hr, const uint16_t *hq, s
     for (; !_holes.empty() && _holes.front().at < out.size(); _holes.pop_front())
       _hole = {_holes.front().at, _hole.seconds + _holes.front().seconds};
     for (Hole &h : _holes) h.at -= out.size();
-    if (_clicks) _clicks->run(out.data(), out.size(), _period.load(std::memory_order_relaxed));
+    if (_clicks) _clicks->run(out.data(), out.size(), _period.load(std::memory_order_relaxed), notes ? &_readings.clicks : nullptr);
     late_marks();
+    if (reads) {  // (as late as the stream, as the marks are)
+      _readings.late = CarrierReading::kLate - (_track ? CarrierTrack::kDelay : 0);
+      _late_over.resize(std::max(_late_over.size(), static_cast<size_t>((_ridge ? Ridge::kDelay : 0) + (_clicks ? Clicks::kDelay : 0)) / BlockReadings::kStep), RowNote::kUnknown);
+      for (uint8_t &v : _readings.over) _late_over.push_back(v), v = _late_over.front(), _late_over.pop_front();
+    } else {
+      _late_over.clear();
+    }
   };
 #if defined(__aarch64__)
   if (_half_demod) {  // 40 MS/s in 16-bit floats (half_demod.h): the same steps, and the same _dc, _rot and _phase
@@ -196,6 +221,10 @@ void FrontEnd::demod_any(const cf *xs, const uint16_t *hr, const uint16_t *hq, s
                                            _follow, out.data() + o0, look);
       out.resize(o0 + static_cast<size_t>(ny));
       if (_track && ny > 0) mark(o0, ny);
+      if (reads && ny > 0) {
+        const HalfDemod::Wide w = _half_demod->wide(ny);
+        read_carrier(w.yr, w.yq, w.xr, w.xq, ny);
+      }
       if (_ridge && ny > 0) hand_over(_half_demod->late_r(), _half_demod->late_q(), out.data() + o0, ny, centre, look);
       if (hr) hr += m, hq += m;
       else xs += m;
@@ -265,6 +294,7 @@ void FrontEnd::demod_any(const cf *xs, const uint16_t *hr, const uint16_t *hq, s
       const ChannelFilter::Stream f = _chan->run(fr, fq, ny);
       yr = f.r;
       yi = f.q;
+      if (reads) read_carrier(yr, yi, fr + P / 2, fq + P / 2, ny);
     }
     out.resize(o0 + ny);
     float *d = out.data() + o0;

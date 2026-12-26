@@ -197,7 +197,7 @@ void Radio::measure_snr(const Bank &b, bool half) {
 
 // (Weak signal boost: with it, Hold torn lines and the noise filter)
 PictureOpts Radio::picture_opts(bool boost) const {
-  return {.strips = _strips.load() && !_stabilize.load(), .hold_torn = boost, .noise_filter = boost,
+  return {.strips = _strips.load() && !_stabilize.load(), .hold_torn = boost, .noise_filter = boost, .notes = _notes.load(),
           .brightness = _brightness.load(), .contrast = _contrast.load(), .saturation = _saturation.load()};
 }
 
@@ -371,9 +371,10 @@ void Radio::demod_analog_loop() {
       }
       const unsigned cuts = blk.fe->cuts();
       const Hole hole = blk.fe->hole();
+      BlockReadings readings = blk.fe->readings();
       _dq.push_back(DBlock{std::move(blk.fe), std::move(d), blk.usb_q_ms,
                            std::chrono::duration<float, std::milli>(t_done - blk.t_in).count(), t_done,
-                           std::move(noisy), blk.span, 0, hole, cuts});
+                           std::move(noisy), blk.span, 0, hole, cuts, std::move(readings)});
     }
     _dqcv.notify_one();
     busy += std::chrono::duration<double>(t_done - ta).count();
@@ -467,6 +468,7 @@ void Radio::decode_analog_loop() {
     cur->set_picture(picture_opts(_ridge.load()));
     if (blk.lost > 0) cur->lost(blk.lost);
     cur->cut_at(blk.cuts);
+    cur->read(blk.readings);
     cur->decode(blk.d, 0, blk.noisy.empty() ? nullptr : blk.noisy.data(), blk.hole);
     busy += std::chrono::duration<double>(Clock::now() - ta).count();
     if (const int64_t now = now_ms(); now - graded_ms >= 100) {  // 10 times a second

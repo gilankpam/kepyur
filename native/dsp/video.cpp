@@ -12,6 +12,7 @@
 #include "acquire.h"
 #include "biquad.h"
 #include "burst_lock.h"
+#include "carrier_reading.h"
 #include "channel_filter.h"
 #include "clicks.h"
 #include "deinterlace.h"
@@ -159,7 +160,10 @@ public:
   // path's filter in a loop of its own; kepyur: one pass ahead of it, as its decoder had before.)
   // t_end: when the block's last sample was taken (steady clock, s; 0: not known), for the frames' LineTimes.
   // marks: of every TornLines::kMark of the block, whether they are noise more than signal (null: not known).
-  void push_block(const float *d, size_t cnt, double t_end, const uint8_t *marks = nullptr) {
+  // rd: what demod() found in the block (null: nothing), whose first sample is the block's `rd_at`-th.
+  void push_block(const float *d, size_t cnt, double t_end, const uint8_t *marks = nullptr,
+                  const BlockReadings *rd = nullptr, size_t rd_at = 0) {
+    if (pic.notes) notes_take(rd, rd_at, cnt);
     const float *const d0 = d;
     blk_end = n + cnt;
     blk_t = t_end;
@@ -591,6 +595,7 @@ private:
     const bool picture = in_picture(l.k);
     if (picture && locked && !own && !hold.holding()) levels.measure(R, ls);
     if (picture) torn.line(l.k, ls, T, levels.sign, {levels.tip, levels.blank});
+    if (picture && noting) note_line(l.k, ls, locked);
     // A clean signal's line that ends without an hsync is one that interference has torn. (Not where the levels have
     // jumped, the line's own being known; nor the picture's last, which may end at an equalising pulse.)
     const bool torn_line = !locked && !own && clean() && l.k < std_->window.lines - 1;
@@ -601,6 +606,7 @@ private:
   // ... through the notch chain: its burst out of the colour ring, and the line into its row (line_draw.h).
   void notch_line(LineInfo &l, bool torn_line) {
     l.colour = colour(filt.burst(R, l.ls), torn_line);
+    if (noting && l.colour.on) notes[static_cast<size_t>(l.k)].flags |= RowNote::kColour;
     const LevelPair lv = drawn_against(l);
     drawer.draw(row_to_draw(l.k), R, l, DrawParams{levels.sign, lv.tip, lv.blank, filt.cdel(), pic.look()});
     row_drawn(l.k);
@@ -612,8 +618,13 @@ private:
   // lines after the picture's last bring its last rows.)
   void comb_line(const LineInfo &l, bool picture, bool torn_line) {
     const LineSeparator::Place at{l.field, l.k, stream_epoch, fields_seen};
-    if (picture) sep->refer(colour(sep->take(R, l.ls, at, levels.sign, drawn_against(l)), torn_line));
-    else sep->pass(at);
+    if (picture) {
+      const LineColour c = colour(sep->take(R, l.ls, at, levels.sign, drawn_against(l)), torn_line);
+      if (noting && c.on) notes[static_cast<size_t>(l.k)].flags |= RowNote::kColour;
+      sep->refer(c);
+    } else {
+      sep->pass(at);
+    }
     const int64_t above = l.k - sep->lag();
     if (in_picture(above) && sep->draw(row_to_draw(above), pic.look())) row_drawn(above);
   }
@@ -652,6 +663,7 @@ private:
   // into the next (PAL's mean with the line before, a noisy signal's calm colour).
   uint32_t *row_to_draw(int64_t k) {
     const bool held = torn.hold_row(cur_field, k, comb ? sep->lag() : 0, pic.hold_torn);
+    if (held && noting) notes[static_cast<size_t>(k)].flags |= RowNote::kKept;
     return held ? spare_row.data() : field_row(k);
   }
 
@@ -659,6 +671,7 @@ private:
   // strip's worth of them. Final: with smooth lines the frame line below an upper field's row is made with the
   // row after it too.
   void row_drawn(int64_t k) {
+    if (noting) note_row(k);
     // the newest sample it was drawn from is the newest taken: that far before the end of the block in hand
     row_t[k] = blk_t > 0 ? blk_t - static_cast<double>(blk_end - n) / fs : 0;
     if (!field_strips) return;
@@ -696,6 +709,69 @@ private:
     part_y = 0;
     std::fill(row_t.begin(), row_t.end(), 0);
     torn.begin_field();
+    noting = pic.notes;
+    if (noting) std::fill(notes.begin(), notes.end(), RowNote{}), notes_at = line_start / fs, notes_look = pic.look();
+  }
+
+  // ---- the notes (field_notes.h) ----
+  bool noting = false;  // this field has them (PictureOpts::notes as it began)
+  std::vector<RowNote> notes = std::vector<RowNote>(static_cast<size_t>(kPal.window.lines));
+  std::vector<double> notes_ls = std::vector<double>(static_cast<size_t>(kPal.window.lines));  // where each row's line began
+  double notes_at = 0;
+  Look notes_look;
+  std::vector<uint8_t> over_ring;      // the carrier over the noise, by sample ...
+  int over_late = 0;                   // ... of the sample so much before
+  std::deque<uint64_t> clicks_mended;  // where the last lines' clicks begin
+
+  // A block of cnt samples comes, the first of them sample n: what demod() found in it.
+  void notes_take(const BlockReadings *rd, size_t at, size_t cnt) {
+    if (over_ring.empty()) over_ring.assign(kOverMask + 1, RowNote::kUnknown);
+    if (rd) over_late = rd->late;
+    for (size_t i = 0; i < cnt;) {
+      const size_t to = static_cast<size_t>(n + i) & kOverMask, step = (at + i) / BlockReadings::kStep;
+      const size_t m = std::min({cnt - i, kOverMask + 1 - to, BlockReadings::kStep - (at + i) % BlockReadings::kStep});
+      std::fill_n(&over_ring[to], m, rd && step < rd->over.size() ? rd->over[step] : RowNote::kUnknown);
+      i += m;
+    }
+    if (rd)
+      for (const uint32_t c : rd->clicks)
+        if (c >= at) clicks_mended.push_back(n + (c - at));
+    while (!clicks_mended.empty() && clicks_mended.front() + kOverMask < n + cnt) clicks_mended.pop_front();
+  }
+  static constexpr size_t kOverMask = 32767;  // samples: 25 lines, where a row is drawn two behind its line at most
+
+  void note_line(int64_t k, double ls, bool locked) {
+    RowNote &r = notes[static_cast<size_t>(k)];
+    if (locked) r.flags |= RowNote::kLocked;
+    r.torn_run = static_cast<uint8_t>(std::min(torn.run(k), 255));
+    r.tip = levels.tip, r.blank = levels.blank, r.colour_noise = burst.noise().power;
+    notes_ls[static_cast<size_t>(k)] = ls;
+  }
+
+  // Row k has been drawn: what lies across it. (The lines after it are in by now, with the comb filter, so that what
+  // comes late about its end is there; without, as far as it has got.)
+  void note_row(int64_t k) {
+    RowNote &r = notes[static_cast<size_t>(k)];
+    r.flags |= RowNote::kDrawn;
+    if (over_ring.empty()) return;
+    const double x0 = notes_ls[static_cast<size_t>(k)] + std_->window.start_us * 1e-6 * fs, w = 15 * kSamplesPerPixel;
+    if (x0 < 0) return;
+    const auto edge = [&](int c) { return static_cast<uint64_t>(x0 + c * w); };
+    for (int c = 0; c < RowNote::kCells; c++) {
+      uint8_t least = 255;
+      // (three places in a cell of 22 samples: a value holds for 32)
+      static_assert(15 * kSamplesPerPixel < BlockReadings::kStep);
+      for (const double at : {0.0, 0.5, 1.0})
+        if (const uint8_t v = over_ring[std::min(static_cast<uint64_t>(x0 + (c + at) * w) + over_late, blk_end - 1) & kOverMask]; v != RowNote::kUnknown)
+          least = std::min(least, v);
+      r.over[c] = least == 255 ? RowNote::kUnknown : least;
+    }
+    const uint64_t from = edge(0), to = edge(RowNote::kCells);
+    for (auto i = std::lower_bound(clicks_mended.begin(), clicks_mended.end(), from - BlockReadings::kClick); i != clicks_mended.end() && *i < to; ++i)
+      for (uint64_t s = std::max(*i, from), e = std::min(*i + BlockReadings::kClick, to); s < e; s++) {
+        uint8_t &d = r.dots[std::min(static_cast<int>((static_cast<double>(s) - x0) / w), RowNote::kCells - 1)];
+        if (d < 255) d++;
+      }
   }
 
   // The field being drawn has ended (DecoderOpts::fields): what is not out yet of its frame goes out. All of it, or
@@ -710,7 +786,8 @@ private:
   void emit_frame(int y0, int y1, const LineTimes &t) {
     const int H = std_->window.frame_lines();
     if (y1 >= H) frames_out++;
-    if (sink) sink(Frame{frame.data(), kPictureWidth, H, std_, y0, y1, t});
+    const FieldNotes f{cur_field, o.clicks, notes_at, &notes_look, notes.data(), std_->window.lines};
+    if (sink) sink(Frame{frame.data(), kPictureWidth, H, std_, y0, y1, t, noting ? &f : nullptr});
   }
 
   // The line in hand is closed, and the next begins at next_start. moved: its sync was at other levels than the
@@ -997,10 +1074,11 @@ void FrontEnd::decode(const std::vector<float> &d, double t_end, const uint8_t *
   size_t at = 0;
   if (hole.seconds > 0) {
     at = hole.at / TornLines::kMark * TornLines::kMark;
-    if (at) _dec->push_block(d.data(), at, t_end > 0 ? t_end - static_cast<double>(d.size() - at) / _fs_out : 0, noisy);
+    if (at) _dec->push_block(d.data(), at, t_end > 0 ? t_end - static_cast<double>(d.size() - at) / _fs_out : 0, noisy, _read);
     _dec->lost(hole.seconds);
   }
-  _dec->push_block(d.data() + at, d.size() - at, t_end, noisy ? noisy + at / TornLines::kMark : nullptr);
+  _dec->push_block(d.data() + at, d.size() - at, t_end, noisy ? noisy + at / TornLines::kMark : nullptr, _read, at);
+  _read = nullptr;
   const double seconds = static_cast<double>(d.size()) / _fs_out;
   if (_stuck && _stuck->stuck(_dec->wanting(), seconds)) {
     KP_LOGI("video: lost lock (the signal scores %.2f without the filter, which was at %+.2f MHz), re-acquiring without it",
@@ -1023,6 +1101,7 @@ void FrontEnd::cut_at(unsigned cuts) {
 void FrontEnd::feed(const cf *xs, size_t n) {
   demod(xs, n, _dbuf, &_noisy);
   cut_at(_cuts);
+  read(_readings);
   decode(_dbuf, 0, _noisy.empty() ? nullptr : _noisy.data());
 }
 

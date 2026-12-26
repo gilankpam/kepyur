@@ -114,6 +114,7 @@ int main(int argc, char **argv) {
     else if (k == "--clicks") o.clicks = true;  // clicks taken out (dsp/clicks.h)
     else if (k == "--hold-torn") pic.hold_torn = true;  // Hold torn lines (dsp/torn_lines.h)
     else if (k == "--noise-filter") pic.noise_filter = true;  // Noise filter (dsp/noise_filter.h)
+    else if (k == "--notes") pic.notes = true;  // what the decoder knows of each part of a field (dsp/field_notes.h)
     else if (k == "--brightness") pic.brightness = percent(v());
     else if (k == "--contrast") pic.contrast = percent(v());
     else if (k == "--saturation") pic.saturation = percent(v());
@@ -389,6 +390,7 @@ int main(int argc, char **argv) {
     else fe.demod(x.data(), nn, dbuf, &noisy);
     const auto tb = std::chrono::steady_clock::now();
     fe.cut_at(fe.cuts());
+    fe.read(fe.readings());
     fe.decode(dbuf, 0, noisy.empty() ? nullptr : noisy.data(), fe.hole());
     t_demod += std::chrono::duration<double>(tb - ta).count();
     t_decode += std::chrono::duration<double>(std::chrono::steady_clock::now() - tb).count();
