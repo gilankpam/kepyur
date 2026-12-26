@@ -91,14 +91,9 @@ data class Progress(val id: String, val done: Int, val pieces: Int, val secondsL
 /** [took] seconds of work made [made] seconds of video; so much more for [left] of it. */
 fun secondsLeft(took: Double, made: Double, left: Double): Int = if (made <= 0) -1 else (left * took / made).roundToInt()
 
-fun entryLabel(r: Recording, p: Progress?): String = when {
-    r.enhanced != null -> "Enhanced"
-    p?.id == r.id -> "Enhancing ${if (p.pieces > 0) (p.done * 100 / p.pieces).coerceAtMost(99) else 0} %"
-    r.leave == "failed" -> "Could not be enhanced"
-    else -> "Raw"
-}
-
-/** The gallery's line. [queued]: how many are to be enhanced, the one in hand too. */
+/** " · about 4 min"; "": not known yet */
+fun about(seconds: Int) = if (seconds < 0) "" else " · about ${((seconds + 30) / 60).coerceAtLeast(1)} min"
+/** The gallery's line, and the notification's. [queued]: how many are to be enhanced, the one in hand too. */
 fun enhanceLine(waiting: Wait?, p: Progress?, queued: Int): String = when {
     queued == 0 -> ""
     waiting == Wait.RECORDING -> "Waits until the recording ends"
@@ -108,17 +103,10 @@ fun enhanceLine(waiting: Wait?, p: Progress?, queued: Int): String = when {
     waiting == Wait.SPACE -> "Not enough space to enhance"
     waiting == Wait.LATER -> "Will try again later"
     p == null -> ""
-    else -> "Enhancing" + (if (queued > 1) " $queued recordings" else "") + when {
-        p.secondsLeft < 0 -> ""
-        p.secondsLeft < 90 -> ", about a minute left"
-        else -> ", about ${(p.secondsLeft + 30) / 60} minutes left"
-    }
+    else -> "Enhancing" + (if (queued > 1) " $queued" else "") + about(p.secondsLeft)
 }
 
 /** A video of a recording's, as the player offers it; the last one first. */
 data class Version(val name: String, val uri: String)
 fun versions(r: Recording): List<Version> =
     listOfNotNull(if (r.original) Version("Original", r.uri) else null, r.enhanced?.let { Version("Enhanced", it.uri) })
-
-fun deleteText(r: Recording): String =
-    if (versions(r).size > 1) "Both videos, the original and the enhanced one, are removed from the phone too." else "The video is removed from the phone too."

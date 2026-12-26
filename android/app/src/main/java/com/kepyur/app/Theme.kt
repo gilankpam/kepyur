@@ -25,6 +25,13 @@ object K {
     const val BAR_OFF = 0xFF33404B.toInt()
     const val BADGE_LINE = 0xFF8C9AA6.toInt()
     const val ON_ACCENT = 0xFF04131C.toInt()   // toggle knob
+    const val ACCENT_GROUND = 0xFF0E2A3A.toInt(); const val ACCENT_LINE = 0xFF1F5571.toInt()   // the ENHANCED badge
+    const val WORK_LINE = 0xFF22465C.toInt(); const val WORK_TEXT = 0xFFB9E6FF.toInt()         // what enhancing does now
+    const val SELECTING = 0xFF10202B.toInt()
+    const val DELETE = 0xFFFF8A7A.toInt(); const val DELETE_LINE = 0xFF5A2A24.toInt(); const val ON_CRITICAL = 0xFF1A0602.toInt()
+    const val MENU = 0xFF1B2228.toInt()
+    const val OVER_PICTURE = 0xD6040608.toInt(); const val OVER_LINE = 0x33FFFFFF   // a badge on a picture
+    const val GLASS = 0x9E080B0E.toInt(); const val GLASS_LINE = 0x24FFFFFF         // a button on one
 }
 
 fun Context.dp(v: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics)

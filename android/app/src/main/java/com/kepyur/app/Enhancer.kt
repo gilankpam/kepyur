@@ -76,16 +76,16 @@ object Enhancer {
 
     private fun loop(app: Context, host: Host) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)   // (its native threads are started with it too)
-        val loop = EnhanceLoop(PhoneWork(app))
+        lateinit var loop: EnhanceLoop
+        fun say(on: Wait?) { progress = loop.progress; queued = loop.queued; waiting = on; host.changed() }
+        loop = EnhanceLoop(PhoneWork(app)) { say(null) }
         var left = false
         var hotSince = 0L
         try {
             while (true) {
                 if (stopping) { left = true; break }
                 val n = loop.step()
-                progress = loop.progress; queued = loop.queued
-                waiting = (n as? Next.Waits)?.on
-                host.changed()
+                say((n as? Next.Waits)?.on)
                 if (n == Next.End) break
                 if (n is Next.Waits) {   // (hot: up to half an hour. A vivo V2413 took 12 minutes after a flight of 17)
                     val now = SystemClock.elapsedRealtime()

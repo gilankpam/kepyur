@@ -1,9 +1,7 @@
 package com.kepyur.app
 
 import org.json.JSONObject
-import java.time.Instant
 import java.time.LocalDateTime
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -90,25 +88,13 @@ fun endMessage(by: EndedBy, end: String, seconds: Double): String = when {
 fun sizeText(bytes: Long): String =
     if (bytes >= 1_000_000_000) "%.1f GB".format(Locale.US, bytes / 1e9) else "${((bytes + 500_000) / 1_000_000).coerceAtLeast(1)} MB"
 
-/** In the gallery, under its title: "Today 16:51, 216 MB" */
-fun entryLine(r: Recording, now: LocalDateTime): String {
-    val at = LocalDateTime.ofInstant(Instant.ofEpochMilli(r.startedMs), ZoneId.systemDefault())
-    val day = when {
-        at.toLocalDate() == now.toLocalDate() -> "'Today'"
-        at.toLocalDate() == now.toLocalDate().minusDays(1) -> "'Yesterday'"
-        at.year == now.year -> "d MMM"
-        else -> "d MMM yyyy"
-    }
-    return at.format(DateTimeFormatter.ofPattern("$day HH:mm", Locale.US)) + ", " + sizeText(r.allBytes)
-}
-
 fun entryTitle(r: Recording): String {
     val mhz = "%.0f".format(Locale.US, r.mhz)
     return if (r.channel == mhz) "$mhz MHz" else "${r.channel}, $mhz MHz"
 }
 
 fun galleryHead(all: List<Recording>): String =
-    if (all.isEmpty()) "" else "${all.size} recording${if (all.size == 1) "" else "s"}, ${sizeText(all.sumOf { it.allBytes })}"
+    if (all.isEmpty()) "" else "${all.size} recording${if (all.size == 1) "" else "s"} · ${sizeText(all.sumOf { it.allBytes })}"
 
 /** Under Recording quality. The minutes count what will be made of the video too (minutesLeft). */
 fun qualityText(mbit: Int, freeBytes: Long, enhance: Boolean): String {

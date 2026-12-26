@@ -5,7 +5,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDateTime
 
 class EnhanceRulesTest {
     private val r = Recording("20261226-164207", "content://media/external/video/media/12", "Kepyur 2026-12-26 16.42.07 R1.mp4",
@@ -65,21 +64,11 @@ class EnhanceRulesTest {
         assertEquals(emptyList<Recording>(), toEnhance(all.drop(2), true, notes))
     }
 
-    @Test fun `the label`() {
-        assertEquals("Raw", entryLabel(r, null))
-        assertEquals("Raw", entryLabel(r, Progress("another", 3, 7, 60)))
-        assertEquals("Enhancing 42 %", entryLabel(r, Progress(r.id, 3, 7, 60)))
-        assertEquals("Enhancing 99 %", entryLabel(r, Progress(r.id, 7, 7, 0)))
-        assertEquals("Enhanced", entryLabel(r.copy(enhanced = e), null))
-        assertEquals("Could not be enhanced", entryLabel(r.copy(leave = "failed"), null))
-        assertEquals("Raw", entryLabel(r.copy(leave = "deleted"), null))
-    }
-
     @Test fun `the gallery's line`() {
         assertEquals("", enhanceLine(null, null, 0))
         assertEquals("", enhanceLine(Wait.BATTERY, null, 0))
-        assertEquals("Enhancing 3 recordings, about 4 minutes left", enhanceLine(null, Progress("a", 1, 9, 230), 3))
-        assertEquals("Enhancing, about a minute left", enhanceLine(null, Progress("a", 1, 9, 20), 1))
+        assertEquals("Enhancing 3 · about 4 min", enhanceLine(null, Progress("a", 1, 9, 230), 3))
+        assertEquals("Enhancing · about 1 min", enhanceLine(null, Progress("a", 1, 9, 20), 1))
         assertEquals("Enhancing", enhanceLine(null, Progress("a", 0, 9, -1), 1))
         assertEquals("Waits until the recording ends", enhanceLine(Wait.RECORDING, null, 1))
         assertEquals("Waits until you stop watching", enhanceLine(Wait.WATCHING, null, 1))
@@ -96,10 +85,8 @@ class EnhanceRulesTest {
     }
 
     @Test fun `both videos count`() {
-        val now = LocalDateTime.of(2030, 1, 1, 0, 0)
-        assertEquals("316 MB", entryLine(r.copy(enhanced = e), now).substringAfter(", "))
-        assertEquals("100 MB", entryLine(r.copy(enhanced = e, original = false), now).substringAfter(", "))
-        assertEquals("2 recordings, 316 MB", galleryHead(listOf(r, r.copy(enhanced = e, original = false))))
+        assertEquals("1 recording · 316 MB", galleryHead(listOf(r.copy(enhanced = e))))
+        assertEquals("2 recordings · 316 MB", galleryHead(listOf(r, r.copy(enhanced = e, original = false))))
     }
 
     @Test fun `a video deleted in another app`() {
@@ -116,8 +103,6 @@ class EnhanceRulesTest {
         assertEquals(listOf(Version("Original", r.uri)), versions(r))
         assertEquals(listOf(Version("Original", r.uri), Version("Enhanced", e.uri)), versions(r.copy(enhanced = e)))
         assertEquals(listOf(Version("Enhanced", e.uri)), versions(r.copy(enhanced = e, original = false)))
-        assertEquals("The video is removed from the phone too.", deleteText(r))
-        assertEquals("Both videos, the original and the enhanced one, are removed from the phone too.", deleteText(r.copy(enhanced = e)))
     }
 
     @Test fun `asked for, it is made with Auto enhance off, and before the others`() {

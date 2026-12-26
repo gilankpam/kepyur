@@ -1,16 +1,26 @@
 package com.kepyur.app
 
+import android.app.Dialog
+import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
+import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.view.Window
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -43,6 +53,73 @@ fun primaryButton(ctx: Context, text: String, icon: Int? = null, onClick: () -> 
 
 fun secondaryButton(ctx: Context, text: String, icon: Int? = null, onClick: () -> Unit): Button =
     button(ctx, text, icon, K.RAISED, K.TEXT, K.BUTTON_LINE, onClick)
+
+/** A button of the recordings' screens, 44 dp high; without words 44 x 44, and then [desc] says what it does. */
+fun barButton(ctx: Context, text: String, icon: Int?, desc: String? = null, fg: Int = K.TEXT, line: Int = K.BUTTON_LINE, fill: Int = 0, onClick: () -> Unit): View {
+    val pic = icon?.let { ctx.getDrawable(it)!!.mutate().apply { setTint(fg); setBounds(0, 0, ctx.dpi(20f), ctx.dpi(20f)) } }
+    val v = if (text.isEmpty()) ImageButton(ctx).apply { setImageDrawable(pic); scaleType = ImageView.ScaleType.CENTER; setPadding(0, 0, 0, 0); minimumWidth = ctx.dpi(44f) }
+        else Button(ctx).apply {
+            this.text = text; isAllCaps = false; stateListAnimator = null; typeface = Fonts.sans(ctx, 500); textSize = 14f; setTextColor(fg)
+            minWidth = 0; minimumWidth = 0; minHeight = 0; setPadding(ctx.dpi(14f), 0, ctx.dpi(14f), 0)
+            setCompoundDrawables(pic, null, null, null); compoundDrawablePadding = ctx.dpi(8f)
+        }
+    return v.apply { background = box(fill, 10f, ctx, line); minimumHeight = ctx.dpi(44f); contentDescription = desc; setOnClickListener { onClick() } }
+}
+/** Greyed, or not. */
+fun View.usable(yes: Boolean) { isEnabled = yes; alpha = if (yes) 1f else 0.4f }
+
+fun chip(ctx: Context, text: String = "", fg: Int = K.TEXT) = label(ctx, text, 11f, 600, fg, mono = true).apply {
+    gravity = Gravity.CENTER_VERTICAL; background = box(K.OVER_PICTURE, 6f, ctx); setPadding(ctx.dpi(8f), 0, ctx.dpi(8f), 0); minHeight = ctx.dpi(22f)
+}
+fun TextView.show(m: Mark, p: Progress?) {
+    val t = badge(m, p)
+    visibility = if (t.isEmpty()) View.GONE else View.VISIBLE
+    if (text.toString() == t) return
+    text = t
+    setTextColor(when (m) { Mark.ENHANCED -> K.ACCENT; Mark.FAILED -> K.CAUTION; Mark.WAITING -> K.TEXT2; else -> K.TEXT })
+    background = if (m == Mark.ENHANCED) box(K.ACCENT_GROUND, 6f, context, K.ACCENT_LINE) else box(K.OVER_PICTURE, 6f, context, if (m == Mark.FAILED) 0x66FFB547 else K.OVER_LINE)
+}
+
+/** How much is done, 0..1. */
+class PartBar(ctx: Context) : View(ctx) {
+    var part = 0f; set(v) { if (v != field) { field = v; invalidate() } }
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    override fun onDraw(c: Canvas) {
+        p.color = 0x2EFFFFFF; c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
+        p.color = K.ACCENT; c.drawRect(0f, 0f, width * part, height.toFloat(), p)
+    }
+}
+
+fun confirmDelete(ctx: Context, all: List<Recording>, onDelete: () -> Unit) {
+    if (all.isEmpty()) return
+    val d = Dialog(ctx)
+    val body = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL; background = box(K.RAISED, 16f, ctx, K.BUTTON_LINE)
+        setPadding(ctx.dpi(22f), ctx.dpi(22f), ctx.dpi(22f), ctx.dpi(18f))
+        addView(label(ctx, deleteTitle(all), 18f, 600, K.TEXT))
+        addView(label(ctx, deleteText(all), 14f, 400, K.TEXT2).apply { maxLines = 6; setLineSpacing(0f, 1.2f) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dpi(10f) })
+        addView(LinearLayout(ctx).apply {
+            gravity = Gravity.END
+            addView(barButton(ctx, "Cancel", null) { d.dismiss() })
+            addView(barButton(ctx, "Delete", R.drawable.ic_delete, fg = K.ON_CRITICAL, line = K.CRITICAL, fill = K.CRITICAL) { d.dismiss(); onDelete() }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = ctx.dpi(8f) })
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dpi(18f) })
+    }
+    d.requestWindowFeature(Window.FEATURE_NO_TITLE)
+    d.setContentView(body, ViewGroup.LayoutParams(ctx.dpi(400f), -2))
+    d.window!!.setBackgroundDrawable(ColorDrawable(0))
+    d.show()
+    d.window!!.setLayout(ctx.dpi(400f), -2)
+}
+
+/** The enhanced video of each, else the original. */
+fun shareVideos(ctx: Context, all: List<Recording>) {
+    val uris = ArrayList(all.map { Uri.parse(versions(it).last().uri) })
+    if (uris.isEmpty()) return
+    val i = (if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0]) else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris))
+        .setType("video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    i.clipData = ClipData.newRawUri("Kepyur", uris[0]).apply { for (u in uris.drop(1)) addItem(ClipData.Item(u)) }   // (the grant goes by this)
+    try { ctx.startActivity(Intent.createChooser(i, null)) } catch (e: ActivityNotFoundException) { Native.log("recording: nothing to share to") }
+}
 
 /** The way out of a sheet, at the left of its bar. */
 fun backButton(ctx: Context, text: String, onBack: () -> Unit) = TextView(ctx).apply {

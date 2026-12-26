@@ -83,25 +83,15 @@ class RecordRulesTest {
         assertEquals(EndedBy.FULL, endedBy("full")); assertEquals(EndedBy.FORMAT, endedBy("format")); assertEquals(EndedBy.ERROR, endedBy("x"))
     }
 
-    @Test fun `an entry's line`() {
-        val now = LocalDateTime.of(2026, 12, 26, 18, 0)
-        fun at(m: Int, d: Int, h: Int, min: Int, y: Int = 2026) =
-            LocalDateTime.of(y, m, d, h, min).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        assertEquals("Today 16:51, 216 MB", entryLine(r.copy(startedMs = at(12, 26, 16, 51), bytes = 216_400_000), now))
-        assertEquals("Yesterday 17:03, 125 MB", entryLine(r.copy(startedMs = at(12, 25, 17, 3), bytes = 125_000_000), now))
-        assertEquals("12 Dec 09:10, 1.2 GB", entryLine(r.copy(startedMs = at(12, 12, 9, 10), bytes = 1_240_000_000), now))
-        assertEquals("31 Dec 2025 09:10, 1 MB", entryLine(r.copy(startedMs = at(12, 31, 9, 10, 2025), bytes = 300_000), now))
-    }
-
-    @Test fun `and its title`() {
+    @Test fun `an entry's title`() {
         assertEquals("R1, 5658 MHz", entryTitle(r))
         assertEquals("5658 MHz", entryTitle(r.copy(channel = "5658")))
     }
 
     @Test fun `the gallery's head`() {
         assertEquals("", galleryHead(emptyList()))
-        assertEquals("1 recording, 216 MB", galleryHead(listOf(r)))
-        assertEquals("3 recordings, 3.1 GB", galleryHead(listOf(r.copy(bytes = 1_000_000_000), r.copy(bytes = 1_000_000_000), r.copy(bytes = 1_100_000_000))))
+        assertEquals("1 recording · 216 MB", galleryHead(listOf(r)))
+        assertEquals("3 recordings · 3.1 GB", galleryHead(listOf(r.copy(bytes = 1_000_000_000), r.copy(bytes = 1_000_000_000), r.copy(bytes = 1_100_000_000))))
     }
 
     @Test fun `what a quality means for the storage`() {

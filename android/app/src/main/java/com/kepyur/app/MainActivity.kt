@@ -802,7 +802,7 @@ open class MainActivity : Activity() {
         when {
             sliders.open -> sliders.hide()
             player != null -> closePlayer()
-            gallery != null -> closeGallery()
+            gallery != null -> if (gallery?.back() == false) closeGallery()
             settings != null -> closeSettings()
             tune != null -> { closeTune(); showPanel(true) }
             panelShown && !panelHeld -> leaveScan()
@@ -875,19 +875,36 @@ open class MainActivity : Activity() {
         val d = dvr ?: return
         if (gallery != null) return
         dropDrag(); controls.hide(); sliders.hide()
-        val g = GalleryScreen(this, d.recordings, d.files, { openPlayer(it) }, { closeGallery() })
+        val g = GalleryScreen(this, d.recordings, d.files, { prefs.autoEnhance }, { d.busy }, object : GalleryActions {
+            override fun open(e: Entry, compare: Boolean) = openPlayer(e.r)
+            override fun enhance(ids: List<String>) = enhanceNow(ids)
+            override fun stop(id: String) { Enhancer.takeBack(this@MainActivity, id); gallery?.load() }
+            override fun delete(all: List<Recording>) = deleteNow(all)
+            override fun back() = closeGallery()
+        })
         gallery = g
         updateRest(); Enhancer.poke(this)
         root.addView(g, root.indexOfChild(card), FrameLayout.LayoutParams(-1, -1))
         g.load()
     }
 
-    private fun openPlayer(r: Recording) {
+    private fun enhanceNow(ids: List<String>) {
+        Enhancer.askFor(this, ids); gallery?.load()
+        askedFor = true; askNext()
+    }
+
+    private fun deleteNow(all: List<Recording>) {
         val d = dvr ?: return
+        d.files.execute {
+            val stay = all.count { Enhancer.letGo(it.id); !d.recordings.delete(it) }
+            ui.post { gallery?.load(); if (stay > 0) Toast.makeText(this, notDeletedText(stay), Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    private fun openPlayer(r: Recording) {
         if (player != null) return
         val p = PlayerScreen(this, r, { closePlayer() }) {
-            closePlayer()
-            d.files.execute { Enhancer.letGo(r.id); d.recordings.delete(r); ui.post { gallery?.load() } }
+            closePlayer(); deleteNow(listOf(r))
         }
         player = p
         root.addView(p, root.indexOfChild(card), FrameLayout.LayoutParams(-1, -1))

@@ -25,8 +25,9 @@ sealed interface Next {
     data object End : Next                 // there is nothing to do
 }
 
-/** Enhancing, a step at a time. Where it was is in the files, not here: a new one goes on with them. */
-class EnhanceLoop(private val work: EnhanceWork) {
+/** Enhancing, a step at a time. Where it was is in the files, not here: a new one goes on with them. [begun]: one is open, and
+ *  its first piece takes seconds. */
+class EnhanceLoop(private val work: EnhanceWork, private val begun: () -> Unit = {}) {
     var progress: Progress? = null; private set
     var queued = 0; private set
     private var hand: Recording? = null    // it is open
@@ -52,13 +53,15 @@ class EnhanceLoop(private val work: EnhanceWork) {
         if (hand == null) {
             if (work.open(r).isNotEmpty()) return trouble(r)   // (another app may have all of the phone's decoders for now)
             hand = r
+            if (p == null) progress = Progress(r.id, 0, 0, -1)
+            begun()
         }
         val from = work.seconds()
         val s = work.piece()
         when {
             s.what == "more" && s.why.isNotEmpty() -> return trouble(r)   // (opened anew: a decoder that broke stays broken)
             s.what == "more" || s.what == "done" -> {
-                val before = p?.done ?: (s.done - 1)
+                val before = if (p == null || p.pieces == 0) s.done - 1 else p.done
                 took += work.seconds() - from
                 if (s.pieces > 0) made += r.seconds * (s.done - before).coerceAtLeast(0) / s.pieces
                 val own = if (s.pieces > 0) r.seconds * (s.pieces - s.done) / s.pieces else 0.0

@@ -142,7 +142,7 @@ class PlayerScreen(ctx: Context, private val r: Recording, onBack: () -> Unit, p
 
     private fun ask() {
         pause()
-        AlertDialog.Builder(context).setTitle("Delete this recording?").setMessage(deleteText(r))
+        AlertDialog.Builder(context).setTitle(deleteTitle(listOf(r))).setMessage(deleteText(listOf(r)))
             .setPositiveButton("Delete") { _, _ -> onDelete() }.setNegativeButton("Cancel", null).show()
     }
 

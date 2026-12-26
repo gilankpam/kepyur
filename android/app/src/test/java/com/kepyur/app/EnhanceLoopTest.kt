@@ -175,6 +175,27 @@ class EnhanceLoopTest {
         assertEquals(Progress("a", 1, 3, 25, own = 10), l.progress)   // (5 s for a third of 30 s; 50 s of video are left, 20 of them its own)
     }
 
+    @Test fun `it says which one it begins, before the first piece is made`() {
+        val p = Phone(rec("a", 1), rec("b", 2)); val seen = ArrayList<Pair<Progress?, Int>>()
+        p.done["b"] = 2   // (begun before the app was started anew)
+        lateinit var l: EnhanceLoop
+        l = EnhanceLoop(p) { assertTrue(p.log.last().startsWith("open")); seen += l.progress to l.queued }
+        l.all()
+        assertEquals(listOf(Progress("a", 0, 0, -1) to 2, Progress("b", 0, 0, -1) to 1), seen)
+    }
+
+    @Test fun `what was made before does not count as made now`() {
+        val p = Phone(rec("a", 1)); p.done["a"] = 1; val l = EnhanceLoop(p)
+        l.step()
+        assertEquals(Progress("a", 2, 3, 5, own = 5), l.progress)   // (5 s for a third)
+    }
+
+    @Test fun `nor after a first piece that was stopped`() {
+        val p = Phone(rec("a", 1)); p.done["a"] = 1; val l = EnhanceLoop(p)
+        p.onPiece = { "stopped" }; l.step(); p.onPiece = { null }; l.step()
+        assertEquals(Progress("a", 2, 3, 5, own = 5), l.progress)
+    }
+
     @Test fun `one asked for goes first, and the other goes on where it was`() {
         val p = Phone(rec("a", 1), rec("b", 2)); val l = EnhanceLoop(p)
         l.step(); p.list[1] = p.list[1].copy(asked = 9)
