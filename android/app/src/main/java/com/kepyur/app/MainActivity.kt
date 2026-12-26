@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -18,12 +19,15 @@ import android.graphics.Rect
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbManager
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Rational
 import android.view.Gravity
 import android.view.SurfaceHolder
@@ -821,13 +825,20 @@ open class MainActivity : Activity() {
             "strips" -> { Native.setStrips(prefs.strips); Native.log("settings: strips ${prefs.strips}") }  // (from the next field or frame)
             "analog_rate" -> { Native.setWatchRate(rateSel(prefs.analogRate)); Native.log("settings: analog rate ${prefs.analogRate}") }
             "ridge" -> { Native.setRidge(prefs.ridge); Native.log("settings: weak signal boost ${prefs.ridge}") }
-            "auto_enhance" -> { Native.log("settings: auto enhance ${prefs.autoEnhance}"); Enhancer.halt(); Enhancer.poke(this) }
+            "auto_enhance" -> { Native.log("settings: auto enhance ${prefs.autoEnhance}"); Enhancer.halt(); Enhancer.poke(this); askBackground() }
             "keep_original" -> Native.log("settings: keep the original ${prefs.keepOriginal}")
             "stabilize" -> { Native.setStabilize(prefs.stabilize); Native.log("settings: stabilize ${prefs.stabilize}") }  // (from the next field)
         }
         // the decoder is rebuilt by a new watch; the readout follows prefs on the next poll
         // (watchingHz outlives the watch: only a watch in the last status is rebuilt)
         if ((key == "diversity" || key == "analog_rate") && lastRs?.watch != null && state == AppState.RUNNING) watch(watchingHz)
+    }
+
+    private fun askBackground() {
+        if (!asksBackground(prefs.autoEnhance, prefs.askedBackground, getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))) return
+        prefs.askedBackground = true
+        try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
+        catch (e: ActivityNotFoundException) { Native.log("enhancing: this phone has no question for the background") }
     }
 
     /** Settings' Back. */

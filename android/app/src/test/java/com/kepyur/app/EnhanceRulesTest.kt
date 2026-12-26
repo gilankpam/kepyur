@@ -126,5 +126,12 @@ class EnhanceRulesTest {
         assertEquals(listOf(4, 5, 6, 7), (0..16).filter(::ownFault))
     }
 
+    @Test fun `running in the background is asked for once, when it is turned on`() {
+        assertEquals(true, asksBackground(on = true, asked = false, allowed = false))
+        assertEquals(false, asksBackground(on = false, asked = false, allowed = false))
+        assertEquals(false, asksBackground(on = true, asked = true, allowed = false))   // (the answer was no)
+        assertEquals(false, asksBackground(on = true, asked = false, allowed = true))
+    }
+
     @Test fun `the enhanced video's name`() = assertEquals("Kepyur 2026-12-26 16.42.07 R1 enhanced.mp4", enhancedName(r.name))
 }

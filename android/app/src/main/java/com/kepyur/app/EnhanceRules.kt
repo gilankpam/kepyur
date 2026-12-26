@@ -46,6 +46,10 @@ fun seen(r: Recording, original: Boolean, enhanced: Boolean): Recording? {
  *  Else the system or the user ended it. */
 fun ownFault(reason: Int) = reason in 4..7
 
+/** Auto enhance was set [on] or off: ask Android's own question, whether Kepyur may run in the background? Some phones stop it with
+ *  the screen off otherwise. Once: a no stays a no. */
+fun asksBackground(on: Boolean, asked: Boolean, allowed: Boolean) = on && !asked && !allowed
+
 /** The one in hand. [secondsLeft]: for all that wait, -1: not known yet. */
 data class Progress(val id: String, val done: Int, val pieces: Int, val secondsLeft: Int)
 
