@@ -1,7 +1,6 @@
 // kp_mp4_tests: the recordings' file (dvr/mp4.h): what is in it, and that a killed one is finished with all there was.
 // ctest: mp4.CASE.
 #include <fcntl.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 #include <cstring>
@@ -10,33 +9,9 @@
 #include "cases.h"
 #include "decoder_tests.h"
 #include "mp4.h"
+#include "temp_file.h"
 
 namespace {
-
-using Bytes = std::vector<uint8_t>;
-
-struct TempFile {
-  char name[32] = "/tmp/kp_mp4_XXXXXX";
-  int fd;
-  TempFile() : fd(mkstemp(name)) { unlink(name); }
-  ~TempFile() { close(fd); }
-  TempFile(const TempFile &) = delete;
-  uint64_t size() const {
-    struct stat st;
-    fstat(fd, &st);
-    return static_cast<uint64_t>(st.st_size);
-  }
-  Bytes read(uint64_t at, size_t n) const {
-    Bytes b(n);
-    const ssize_t got = pread(fd, b.data(), n, static_cast<off_t>(at));
-    b.resize(got > 0 ? static_cast<size_t>(got) : 0);
-    return b;
-  }
-  void put(const Bytes &b) {
-    CHECK(ftruncate(fd, 0) == 0 && pwrite(fd, b.data(), b.size(), 0) == static_cast<ssize_t>(b.size()));
-    lseek(fd, 0, SEEK_END);
-  }
-};
 
 uint64_t be(const uint8_t *p, int n) {
   uint64_t v = 0;

@@ -20,9 +20,10 @@ if(ANDROID)
 endif()
 
 # ---- recordings: the picture and the decoder's notes to disk, on the phone and on the desktop (tests) ----
-add_library(kepyur_dvr STATIC dvr/mp4.cpp)
+find_package(ZLIB REQUIRED)
+add_library(kepyur_dvr STATIC dvr/mp4.cpp dvr/notes_file.cpp)
 target_include_directories(kepyur_dvr PUBLIC dvr)
-target_link_libraries(kepyur_dvr PUBLIC kepyur_dsp)
+target_link_libraries(kepyur_dvr PUBLIC kepyur_dsp PRIVATE ZLIB::ZLIB)
 target_compile_options(kepyur_dvr PRIVATE -O2 -Wall -Wextra)
 
 # ---- radio ----
@@ -103,7 +104,7 @@ if(NOT ANDROID)
     kp_case_tests(${t} kp_${t}_tests)
   endforeach()
   # recordings (dvr/)
-  foreach(t mp4)
+  foreach(t mp4 notes_file)
     add_executable(kp_${t}_tests tests/${t}_tests.cpp)
     target_link_libraries(kp_${t}_tests PRIVATE kepyur_dvr)
     target_compile_options(kp_${t}_tests PRIVATE -O2 -Wall -Wextra)
