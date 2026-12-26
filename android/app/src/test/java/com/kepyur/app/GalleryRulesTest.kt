@@ -105,4 +105,11 @@ class GalleryRulesTest {
     @Test fun `the labels keep clear of Done`() {   // (picture, screen, Done and its margin, in px)
         assertEquals(15, labelMargin(694, 844, 66, 12)); assertEquals(12, labelMargin(520, 844, 66, 12)); assertEquals(90, labelMargin(844, 844, 66, 12)); assertEquals(52, labelMargin(768, 844, 66, 12))
     }
+
+    @Test fun `one that was begun and has to wait says so, and why`() {
+        val asked = Entry(r.copy(asked = 5), true); val p = Progress(r.id, 3, 7, 900, own = 180)
+        val m = markOf(asked, false, p, Wait.HOT)
+        assertEquals(Mark.WAITING, m); assertEquals("Waits to cool down", workLine(asked, m, p, Wait.HOT)); assertEquals("13:20 · waits to cool down", tileLine(asked, m, Wait.HOT))
+        assertEquals(Mark.ENHANCING, markOf(asked, false, p, null))
+    }
 }

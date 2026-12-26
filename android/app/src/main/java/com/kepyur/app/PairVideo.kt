@@ -40,6 +40,7 @@ class PairVideo(ctx: Context, private val original: Uri, private val enhanced: U
     @Volatile private var closed = false
     @Volatile var line = 0.5f; set(v) { field = v.coerceIn(0f, 1f); work.removeCallbacks(redraw); work.post(redraw) }
     @Volatile private var ended = false
+    @Volatile private var wanted: Surface? = null   // null: nothing may be open (an open() may still be on its way)
 
     private class Seek(val us: Long, val exact: Boolean)
     private val seek = AtomicReference<Seek?>()   // (a newer one takes the place of one that waits)
@@ -47,16 +48,16 @@ class PairVideo(ctx: Context, private val original: Uri, private val enhanced: U
     override fun play() { if (ended) seek(0, true); playing = true; wake() }
     override fun pause() { playing = false; wake() }
     override fun speed(x: Float) { speed = x; wake() }
-    override fun seek(ms: Int, exact: Boolean) { atMs = ms; ended = false; seek.set(Seek(ms * 1000L, exact)); wake() }
+    override fun seek(ms: Int, exact: Boolean) { atMs = ms; ended = false; seek.set(Seek(placeUs(ms), exact)); wake() }
     private fun wake() { work.removeCallbacks(step); work.post(step) }
 
     override fun show(on: SurfaceHolder?) {
-        if (on == null) { playing = false; ready = false; now { shut() } }
-        else { seek.compareAndSet(null, Seek(atMs * 1000L, true)); val s = on.surface; work.post { openBy = System.nanoTime() + 3_000_000_000; open(s) } }
+        if (on == null) { wanted = null; playing = false; ready = false; now { shut() } }
+        else { seek.compareAndSet(null, Seek(placeUs(atMs), true)); val s = on.surface; wanted = s; work.post { openBy = System.nanoTime() + 3_000_000_000; open(s) } }
     }
 
     override fun close() {
-        closed = true; playing = false; ready = false
+        closed = true; wanted = null; playing = false; ready = false
         now { shut(); Native.log("compare: ${pace.shown} pairs, ${pace.leftOut} left out, longest stall ${stallNs / 1_000_000} ms") }
         thread.quitSafely(); ears.quitSafely()
     }
@@ -79,15 +80,16 @@ class PairVideo(ctx: Context, private val original: Uri, private val enhanced: U
 
     private fun open(s: Surface) {
         shut()
+        if (wanted !== s) return
         try {
             val g = Gl(s, dp); gl = g
-            a = Lane(original, g.textures[0]).also { lastUs = it.last() }
+            a = Lane(original, g.textures[0]); lastUs = a!!.last()
             b = Lane(enhanced, g.textures[1])
             shownUs = -1; heardNs = System.nanoTime()
             step.run()
         } catch (e: Exception) {
             shut()
-            if (System.nanoTime() < openBy) work.postDelayed({ if (!closed) open(s) }, OPENING, 200) else fail("$e")
+            if (System.nanoTime() < openBy) work.postDelayed({ open(s) }, OPENING, 200) else fail("$e")
         }
     }
 
@@ -165,7 +167,9 @@ class PairVideo(ctx: Context, private val original: Uri, private val enhanced: U
         private val info = MediaCodec.BufferInfo()
         private val came = Object(); private var pictures = 0
         private var index = -1; private var us = 0L
-        private var fed = false; private var over = false
+        private var fed = false; private var over = false   // the file's end is in, and out
+        private var some = false; private var gave = false  // see anew()
+        private val format: MediaFormat
         var got = false; private set
 
         init {
@@ -173,11 +177,14 @@ class PairVideo(ctx: Context, private val original: Uri, private val enhanced: U
                 from.setDataSource(app, uri, null)
                 val track = (0 until from.trackCount).first { from.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("video/") }
                 from.selectTrack(track)
-                val f = from.getTrackFormat(track)
+                format = from.getTrackFormat(track)
                 to.setOnFrameAvailableListener({ synchronized(came) { pictures++; came.notifyAll() } }, Handler(ears.looper))
-                codec = MediaCodec.createDecoderByType(f.getString(MediaFormat.KEY_MIME)!!).also { it.configure(f, surface, null, 0); it.start() }
+                codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)   // (kept first: close() has to give it back if it does not start)
+                start()
             } catch (e: Exception) { close(); throw e }
         }
+
+        private fun start() = codec!!.let { it.configure(format, surface, null, 0); it.start() }
 
         fun close() {
             codec?.let { c -> runCatching { c.stop() }; c.release() }; codec = null
@@ -200,7 +207,8 @@ class PairVideo(ctx: Context, private val original: Uri, private val enhanced: U
             from.seekTo(at, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             val key = from.sampleTime.coerceAtLeast(0)
             val first = if (exact) walk(at).also { from.seekTo(key, MediaExtractor.SEEK_TO_PREVIOUS_SYNC) } else key
-            codec!!.flush(); index = -1; fed = false; over = false
+            when (anew(some, gave)) { Anew.NOTHING -> {}; Anew.FLUSH -> codec!!.flush(); Anew.START -> { codec!!.stop(); start() } }
+            index = -1; fed = false; over = false; some = false
             return first
         }
 
@@ -209,6 +217,7 @@ class PairVideo(ctx: Context, private val original: Uri, private val enhanced: U
             while (!fed) {
                 val i = c.dequeueInputBuffer(0)
                 if (i < 0) return
+                some = true
                 val n = from.readSampleData(c.getInputBuffer(i)!!, 0)
                 if (n < 0) { c.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); fed = true }
                 else { c.queueInputBuffer(i, 0, n, from.sampleTime, 0); from.advance() }
@@ -221,8 +230,9 @@ class PairVideo(ctx: Context, private val original: Uri, private val enhanced: U
             if (index >= 0) return us
             if (over) return NO_MORE
             val i = codec!!.dequeueOutputBuffer(info, 3000)
+            if (i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) gave = true
             if (i < 0) return null
-            got = true
+            got = true; gave = true
             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) over = true
             if (info.size == 0) { codec!!.releaseOutputBuffer(i, false); return if (over) NO_MORE else null }
             index = i; us = info.presentationTimeUs

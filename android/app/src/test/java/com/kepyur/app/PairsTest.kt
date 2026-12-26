@@ -47,4 +47,15 @@ class PairsTest {
         assertEquals(List(10) { Due.LATE } + Due.NOW, List(11) { p.of(40_000L + it, 900_000) })
         assertEquals(10, p.leftOut); assertEquals(3, p.shown)
     }
+
+    @Test fun `a place in ms leads back to the same picture`() {   // (an exact seek takes the last picture not after it)
+        for (n in 0..4000L) for (us in listOf(n * 1_001_000_000 / 60_000, n * 20_000)) {
+            assertEquals(us, listOf(us - 16_683, us, us + 16_683).last { it <= placeUs((us / 1000).toInt()) })
+        }
+    }
+
+    @Test fun `a decoder that has given nothing yet is not flushed, it would lose what its start told it`() {
+        assertEquals(Anew.NOTHING, anew(fed = false, gave = false)); assertEquals(Anew.START, anew(fed = true, gave = false))
+        assertEquals(Anew.FLUSH, anew(fed = true, gave = true)); assertEquals(Anew.NOTHING, anew(fed = false, gave = true))
+    }
 }

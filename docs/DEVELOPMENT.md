@@ -682,7 +682,10 @@ Two `MediaPlayer`s on top of each other would have been less code, but each keep
 
 It needs both videos: with Settings → Original on "Delete when enhanced" there is nothing to compare. It is greyed and ends while something is
 recorded (`Dvr.busy`), and enhancing waits for it: else the video chip has three or four codecs at once. When it cannot get its decoders within 3 s, or
-one gives no picture for 3 s, it closes with a message and the player goes on.
+one gives no picture for 3 s, it closes with a message and the player goes on. A decoder that refuses is given back before the next try, 0.2 s
+later (six refusals made by hand: 2 decoders in use afterwards; 8 before this was so). One that has given nothing yet is started anew
+for a seek, not flushed: by Android's documentation a flush that early can lose the format. A place in ms means the picture within that ms, else
+each Done and Compare went one NTSC picture back.
 
 **Measured**, on a vivo V2413 (Android 17), numbered videos of 60 s with a gap of 1.5 s, PAL and NTSC, read back from a recorded display:
 
@@ -701,6 +704,9 @@ turned off; Stop leaves no files; killed in a piece, the job goes on with both t
 **Assumptions and limits**
 
 - One phone, one maker's video chip, a display of its own at 60 Hz (the phone's own screen was dark). Others may not give two decoders at once; then there is only the message.
+- With Auto enhance switched off, an unfinished video that was put aside for an asked-for one stays until the enhancer next looks: 5 s
+  while the app is open, else when it is opened again (read in the code; that it is gone then was not looked at).
+- A fast drag of the time bar in Compare was tried right after opening, on one phone; that a chip needs the new start was not seen, only read.
 - Not tried: Android 10 to 16, a recording of an hour, a phone hot from a flight, TalkBack, a recording that begins while Compare is
   open (tested as a rule, it needs the adapter).
 - No picture may be out of order in the file (no B pictures; our encoders make none).

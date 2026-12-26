@@ -12,9 +12,10 @@ data class Entry(val r: Recording, val notes: Boolean)
 
 /** What its badge says; NONE: a raw one that is left as it is. */
 enum class Mark { NONE, ENHANCED, ENHANCING, WAITING, FAILED }
-fun markOf(e: Entry, auto: Boolean, p: Progress?): Mark = when {
+/** [waiting]: why nothing is enhanced now (then the one that was begun waits too). */
+fun markOf(e: Entry, auto: Boolean, p: Progress?, waiting: Wait? = null): Mark = when {
     e.r.enhanced != null -> Mark.ENHANCED
-    wanted(e.r, e.notes, auto) -> if (p?.id == e.r.id) Mark.ENHANCING else Mark.WAITING
+    wanted(e.r, e.notes, auto) -> if (p?.id == e.r.id && waiting == null) Mark.ENHANCING else Mark.WAITING
     e.r.leave == "failed" -> Mark.FAILED
     else -> Mark.NONE
 }

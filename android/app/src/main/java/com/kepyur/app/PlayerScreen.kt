@@ -248,7 +248,7 @@ class PlayerScreen(ctx: Context, first: Entry, private val recordings: Recording
 
     /** What the top says. */
     private fun renew() {
-        val p = Enhancer.progress; val m = markOf(e, auto(), p); val t = workLine(e, m, p, Enhancer.waiting)
+        val p = Enhancer.progress; val m = markOf(e, auto(), p, Enhancer.waiting); val t = workLine(e, m, p, Enhancer.waiting)
         if (m == Mark.ENHANCED) badge.show(m, p) else { badge.text = "RAW"; badge.setTextColor(K.TEXT2); badge.background = box(0x99040608.toInt(), 6f, context, 0x40FFFFFF) }
         val l = playerLine(e.r, LocalDateTime.now(), recording())
         if (line.text.toString() != l) line.text = l

@@ -15,6 +15,18 @@ fun pairStep(a: Long?, b: Long?, from: Long = 0): PairStep = when {
     else -> PairStep.SHOW
 }
 
+/** A place in ms, as the player's controls and Android's player have it, is the picture within that ms: they cut the rest off. */
+fun placeUs(ms: Int): Long = ms * 1000L + 999
+
+/** How a decoder is made ready for another place. [fed]: it was given something since its start or the last time; [gave]: something came
+ *  out of it since its start. */
+enum class Anew { NOTHING, FLUSH, START }
+fun anew(fed: Boolean, gave: Boolean): Anew = when {
+    !fed -> Anew.NOTHING
+    gave -> Anew.FLUSH
+    else -> Anew.START   // (flushed this early it would lose the format it was started with: MediaCodec's documentation)
+}
+
 /** Where a video is, in us, at a time of System.nanoTime(). */
 class PlayClock {
     private var at = 0L; private var since = 0L; private var speed = 1f

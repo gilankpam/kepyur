@@ -52,7 +52,7 @@ class GalleryScreen(ctx: Context, private val recordings: Recordings, private va
     }
 
     private fun chosen() = all.filter { it.r.id in selected.orEmpty() }
-    private fun able() = chosen().filter { (Act.ENHANCE to true) in menuOf(it, markOf(it, auto(), Enhancer.progress), false) }
+    private fun able() = chosen().filter { (Act.ENHANCE to true) in menuOf(it, markOf(it, auto(), Enhancer.progress, Enhancer.waiting), false) }
 
     private fun choose(ids: Set<String>?) {
         selected = ids
@@ -147,7 +147,7 @@ class GalleryScreen(ctx: Context, private val recordings: Recordings, private va
     private fun menu(e: Entry, at: View) {
         val body = LinearLayout(context).apply { orientation = VERTICAL; background = box(K.MENU, 12f, context, K.BUTTON_LINE); setPadding(d(6f), d(6f), d(6f), d(6f)) }
         val w = PopupWindow(body, d(196f), 0, true).apply { elevation = context.dp(12f) }
-        for ((act, yes) in menuOf(e, markOf(e, auto(), Enhancer.progress), recording())) {
+        for ((act, yes) in menuOf(e, markOf(e, auto(), Enhancer.progress, Enhancer.waiting), recording())) {
             val (text, icon, colour) = when (act) {
                 Act.ENHANCE -> Triple("Enhance", R.drawable.ic_enhance, K.ACCENT)
                 Act.STOP -> Triple("Stop enhancing", R.drawable.ic_close, K.TEXT)
@@ -216,7 +216,7 @@ class GalleryScreen(ctx: Context, private val recordings: Recordings, private va
         }
 
         fun mark() {
-            val e = e ?: return; val p = Enhancer.progress; val m = markOf(e, auto(), p); val chosen = selected?.let { e.r.id in it }
+            val e = e ?: return; val p = Enhancer.progress; val m = markOf(e, auto(), p, Enhancer.waiting); val chosen = selected?.let { e.r.id in it }
             made.show(m, p)
             part.visibility = if (m == Mark.ENHANCING) VISIBLE else GONE; part.part = percent(p) / 100f
             val t = tileLine(e, m, Enhancer.waiting)
