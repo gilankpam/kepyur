@@ -664,7 +664,7 @@ open class MainActivity : Activity() {
         if (records) {
             pill = RecordPill(this) { dvr?.tap() }.also {
                 root.addView(it, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
-                dvr = Dvr(this, worker, prefs, it)
+                dvr = Dvr(this, prefs, it)
             }
         }
         sliders = PictureSliders(this, { i, v -> prefs.setLook(i, v); look() }, { prefs.wide = it; placePicture() }, { sliders.hide() })
@@ -828,7 +828,7 @@ open class MainActivity : Activity() {
         val d = dvr ?: return
         if (gallery != null) return
         dropDrag(); controls.hide(); sliders.hide()
-        val g = GalleryScreen(this, d.recordings, worker, { openPlayer(it) }, { closeGallery() })
+        val g = GalleryScreen(this, d.recordings, d.files, { openPlayer(it) }, { closeGallery() })
         gallery = g
         root.addView(g, root.indexOfChild(card), FrameLayout.LayoutParams(-1, -1))
         g.load()
@@ -839,7 +839,7 @@ open class MainActivity : Activity() {
         if (player != null) return
         val p = PlayerScreen(this, r, { closePlayer() }) {
             closePlayer()
-            worker.execute { d.recordings.delete(r); ui.post { gallery?.load() } }
+            d.files.execute { d.recordings.delete(r); ui.post { gallery?.load() } }
         }
         player = p
         root.addView(p, root.indexOfChild(card), FrameLayout.LayoutParams(-1, -1))

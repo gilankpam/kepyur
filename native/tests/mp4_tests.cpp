@@ -176,6 +176,28 @@ void samples_that_never_got_to_the_disk() {
   CHECK(finish_mp4(mp4.fd, index.fd).samples == 50 && parse(mp4).size.size() == 50);
 }
 
+// What was written long before the end is on the disk (the recorder syncs it every 2 s) and is not read again: finishing an
+// hour must not take many seconds. So a fault there costs that picture, not all after it.
+void only_the_end_is_looked_at() {
+  TempFile mp4, index;
+  record(mp4, index, 3000, false);  // a minute
+  Bytes video = mp4.read(0, mp4.size());
+  size_t from = video.size();
+  for (int k = 100; k < 3000; k++) from -= stored(k, length(k)).size();
+  std::fill_n(video.begin() + static_cast<long>(from), stored(100, length(100)).size(), uint8_t{0});
+  mp4.put(video);
+  CHECK(finish_mp4(mp4.fd, index.fd).samples == 3000);
+}
+
+// (0: remove it, -1: leave it for another time)
+void a_video_without_its_index_is_not_nothing() {
+  TempFile mp4, index, none;
+  record(mp4, index, 60, true);
+  CHECK(finish_killed(mp4.fd, -1) == -1);
+  CHECK(finish_killed(none.fd, -1) == 0);
+  CHECK(std::fabs(finish_killed(mp4.fd, index.fd) - 1.2) < 1e-6);
+}
+
 void finished_twice_is_the_same() {
   TempFile mp4, index;
   record(mp4, index, 60, true);
@@ -219,7 +241,7 @@ void a_full_disk_says_so() {
 
 constexpr TestCase kCases[] = {
     KP_CASE(a_finished_file_has_every_sample), KP_CASE(the_shapes), KP_CASE(a_gap_is_kept), KP_CASE(killed_at_any_byte),
-    KP_CASE(samples_that_never_got_to_the_disk), KP_CASE(finished_twice_is_the_same), KP_CASE(past_4_GB), KP_CASE(a_full_disk_says_so),
+    KP_CASE(samples_that_never_got_to_the_disk), KP_CASE(only_the_end_is_looked_at), KP_CASE(a_video_without_its_index_is_not_nothing), KP_CASE(finished_twice_is_the_same), KP_CASE(past_4_GB), KP_CASE(a_full_disk_says_so),
 };
 }  // namespace
 

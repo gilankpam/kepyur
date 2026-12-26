@@ -18,7 +18,7 @@ import java.time.LocalDateTime
 import java.util.concurrent.Executor
 
 /** Full-screen sheet: Kepyur's own recordings, newest first. A tap plays one. */
-class GalleryScreen(ctx: Context, private val recordings: Recordings, private val worker: Executor,
+class GalleryScreen(ctx: Context, private val recordings: Recordings, private val files: Executor,
                     private val onOpen: (Recording) -> Unit, onBack: () -> Unit) : LinearLayout(ctx) {
     private val d = { v: Float -> ctx.dpi(v) }
     private var all: List<Recording> = emptyList()
@@ -66,14 +66,14 @@ class GalleryScreen(ctx: Context, private val recordings: Recordings, private va
     }
 
     /** The list anew, then the stills one by one as they are read. */
-    fun load() = worker.execute {
+    fun load() = files.execute {
         val found = recordings.all()
         post {
             all = found; head.text = galleryHead(found)
             empty.visibility = if (found.isEmpty()) View.VISIBLE else View.GONE
             adapter.notifyDataSetChanged()
         }
-        for (r in found) worker.execute {   // (each by itself: a recording that is to end does not wait for them all)
+        for (r in found) files.execute {   // (each by itself: a recording that is to end does not wait for them all)
             if (!isAttachedToWindow || stills.containsKey(r.id)) return@execute
             val b = recordings.still(r)?.let { BitmapFactory.decodeFile(it.path, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }) }
             post { stills[r.id] = b; adapter.notifyDataSetChanged() }

@@ -566,7 +566,9 @@ never the live picture. With the notes on or off the picture is the same bit for
 | `still.jpg` | for the gallery, from a third of the way in |
 
 A video always ends through `finish_mp4`, after a tap or after a kill: at the next start of the app `finishKilled` makes whole
-what the app was killed over. One that cannot be made whole for want of room is kept and tried again at each start.
+what the app was killed over. It looks for each picture's bytes in the last 30 s only (what is older was synced), so that an
+hour does not have to be read through. All work on the files is on a thread of its own (`Dvr.files`), never the radio's: the
+picture does not wait for it. One that cannot be made whole for want of room is kept and tried again at each start.
 
 **It ends** on a tap, another channel, a scan, the app hidden, the adapter gone, PAL to NTSC or back, less than 500 MB free, or
 an encoder that fails (`EndedBy`). It goes on by itself, as a new video, after the adapter is back on the same channel within a
@@ -588,6 +590,7 @@ minute, and after PAL became NTSC. A signal that is lost does not end it.
 
 - One phone, one encoder chip. Others may ignore `video-qp-max` or the High profile (it falls back), take longer to start
   (0.6 s here: the recording begins when it is ready), or stall for longer.
+- Going on by itself after a replug is tested as a sequence of calls (`RecordFlow`), not with an adapter.
 - Not tried: a live signal, a long flight, heat, the Quest's encoder.
 - Android removes a pending file after about 7 days (its documentation; not tried): after a kill the app has to be started within a week,
   or that video is gone.

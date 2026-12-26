@@ -80,7 +80,7 @@ private:
     set(AMEDIAFORMAT_KEY_WIDTH, static_cast<int>(_w)), set(AMEDIAFORMAT_KEY_HEIGHT, static_cast<int>(_h));
     set(AMEDIAFORMAT_KEY_COLOR_FORMAT, kNv12);
     set(AMEDIAFORMAT_KEY_FRAME_RATE, fps), set(AMEDIAFORMAT_KEY_BIT_RATE, bits), set(AMEDIAFORMAT_KEY_BITRATE_MODE, kVbr);
-    set(AMEDIAFORMAT_KEY_I_FRAME_INTERVAL, 1);
+    set(AMEDIAFORMAT_KEY_I_FRAME_INTERVAL, 1), set("max-bframes", 0);  // (the file wants them in the order they are shown)
     set(AMEDIAFORMAT_KEY_COLOR_RANGE, kLimited), set(AMEDIAFORMAT_KEY_COLOR_TRANSFER, kSmpte170);
     set(AMEDIAFORMAT_KEY_COLOR_STANDARD, _h == 576 ? kPalColours : kNtscColours);
     // As coarse as it takes: without this Android holds every encoder to a quality of its own, whatever the size, and analog

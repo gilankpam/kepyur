@@ -49,5 +49,8 @@ struct Finished {
 };
 // Makes a file whole from what is on disk: every picture that is all there. Of a finished file: the same again.
 Finished finish_mp4(int mp4_fd, int index_fd);
+// The same for one whose app was killed: its seconds; 0: there is nothing of it to keep; -1: there may be, but it could not
+// be made whole now. index_fd < 0: the index could not be opened.
+double finish_killed(int mp4_fd, int index_fd);
 
 }  // namespace kp

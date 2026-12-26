@@ -2,7 +2,9 @@ package com.kepyur.app
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
@@ -105,5 +107,40 @@ class RecordRulesTest {
         assertEquals("Mbit/s, from the next recording. At 8, about 60 MB a minute. 41.0 GB free: room for about 6 hours.", qualityText(8, 41_000_000_000))
         assertEquals("Mbit/s, from the next recording. At 16, about 120 MB a minute. 10.0 GB free: room for about 54 minutes.", qualityText(16, 10_000_000_000))
         assertEquals("Mbit/s, from the next recording. At 5, about 40 MB a minute. 450 MB free: no room to record.", qualityText(5, 450_000_000))
+    }
+
+    // a flow with a recording that ended by [by] at 1000 ms
+    private fun ended(by: EndedBy) = RecordFlow().apply { start(hz); assertNotNull(stop(by, 1000)) }
+
+    @Test fun `an adapter pulled out and back in, as the app goes through it`() {
+        val f = ended(EndedBy.ADAPTER)
+        assertFalse(f.again(2000, null, false))      // (no radio)
+        assertFalse(f.tuned(hz - 0.4))               // the last channel again, as it was stored: whole Hz
+        assertFalse(f.again(5000, hz, false))        // no picture yet
+        assertTrue(f.again(6000, hz, true))
+        f.start(hz)
+        assertFalse(f.again(6250, hz, true))         // once
+    }
+
+    @Test fun `not on another channel, nor after the app was hidden, a scan or a tap`() {
+        val f = ended(EndedBy.ADAPTER)
+        assertFalse(f.tuned(5695e6)); assertFalse(f.tuned(hz))
+        assertFalse(f.again(6000, hz, true))
+        for (by in listOf(EndedBy.HIDDEN, EndedBy.SCAN, EndedBy.USER)) {
+            val g = ended(EndedBy.ADAPTER)
+            assertNull(g.stop(by, 2000))
+            assertFalse("$by", g.again(6000, hz, true))
+        }
+        val h = ended(EndedBy.FORMAT)                // (and the adapter gone right after PAL became NTSC)
+        assertNull(h.stop(EndedBy.ADAPTER, 1100))
+        assertTrue(h.again(6000, hz, true))
+    }
+
+    @Test fun `tuning ends one on another channel only`() {
+        val f = RecordFlow(); val n = f.start(hz)
+        assertFalse(f.tuned(hz)); assertFalse(f.tuned(hz + 0.5)); assertTrue(f.tuned(5659e6))
+        assertSame(n, f.now)
+        f.failed(RecordFlow.Now(hz)); assertSame(n, f.now)   // (another's failure)
+        f.failed(n); assertNull(f.now); assertFalse(f.again(1500, hz, true))
     }
 }

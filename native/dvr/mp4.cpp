@@ -251,9 +251,14 @@ Finished finish_mp4(int mp4_fd, int index_fd) {
   const uint64_t media_at = beginning(0).size();
   uint64_t end = media_at;
   size_t whole = 0;
+  // Each picture's own bytes are looked for in the last half minute only: the recorder has what is older on the disk (it
+  // syncs every 2 s), and to read a long video through again takes many seconds.
+  const uint64_t old = s.empty() || s.back().pts < 30 * kClock ? 0 : s.back().pts - 30 * kClock;
   for (; whole < s.size(); whole++) {
     const uint64_t size = s[whole].size & ~kKey;
-    if (size == 0 || end + size > static_cast<uint64_t>(video_end) || (whole && s[whole].pts <= s[whole - 1].pts) || !is_there(mp4_fd, end, size)) break;
+    if (size == 0 || end + size > static_cast<uint64_t>(video_end) || (whole && s[whole].pts <= s[whole - 1].pts) ||
+        (s[whole].pts >= old && !is_there(mp4_fd, end, size)))
+      break;
     end += size;
   }
   s.resize(whole);
@@ -268,6 +273,12 @@ Finished finish_mp4(int mp4_fd, int index_fd) {
   f.ok = ftruncate(mp4_fd, static_cast<off_t>(end)) == 0 && write_at(mp4_fd, moov(h, sps, pps, s, dur, media_at), end) &&
          write_at(mp4_fd, beginning(end - media_at), 0) && fsync(mp4_fd) == 0;
   return f;
+}
+
+double finish_killed(int mp4_fd, int index_fd) {
+  if (index_fd < 0) return lseek(mp4_fd, 0, SEEK_END) == 0 ? 0 : -1;
+  const Finished f = finish_mp4(mp4_fd, index_fd);
+  return f.ok ? f.seconds : f.samples ? -1 : 0;
 }
 
 }  // namespace kp

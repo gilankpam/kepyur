@@ -15,7 +15,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Kepyur's own recordings. The videos are in Movies/Kepyur, where the phone's gallery shows them; what only Kepyur needs
- *  (meta.json, the decoder's notes, a still) is in filesDir/dvr/ID/. All of it blocks: call it on the worker. */
+ *  (meta.json, the decoder's notes, a still) is in filesDir/dvr/ID/. All of it blocks: call it on Dvr.files. */
 class Recordings(private val ctx: Context) {
     private val root = File(ctx.filesDir, "dvr")
     private val videos get() = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -69,10 +69,10 @@ class Recordings(private val ctx: Context) {
         } catch (e: Exception) { Native.log("recording: could not end ${r.name}: $e") }   // (as it was: finishKilled() has it again)
     }
 
-    /** Those the app was killed over, but [except] (the one being made): made whole. One it cannot read stays as it is. */
-    fun finishKilled(except: String? = null) {
+    /** Those the app was killed over: made whole. One it cannot read stays as it is. */
+    fun finishKilled() {
         for (r in read()) {
-            if (r.done || r.id == except) continue
+            if (r.done) continue
             try {
                 ctx.contentResolver.openFileDescriptor(Uri.parse(r.uri), "rw")?.use { end(r, Native.dvrFinish(it.fd, dir(r).path)) }
             } catch (e: Exception) { Native.log("recording: could not finish ${r.name}: $e") }
