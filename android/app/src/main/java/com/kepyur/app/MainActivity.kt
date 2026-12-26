@@ -876,9 +876,9 @@ open class MainActivity : Activity() {
         if (gallery != null) return
         dropDrag(); controls.hide(); sliders.hide()
         val g = GalleryScreen(this, d.recordings, d.files, { prefs.autoEnhance }, { d.busy }, object : GalleryActions {
-            override fun open(e: Entry, compare: Boolean) = openPlayer(e.r)
+            override fun open(e: Entry, compare: Boolean) = openPlayer(e)
             override fun enhance(ids: List<String>) = enhanceNow(ids)
-            override fun stop(id: String) { Enhancer.takeBack(this@MainActivity, id); gallery?.load() }
+            override fun stop(id: String) = stopNow(id)
             override fun delete(all: List<Recording>) = deleteNow(all)
             override fun back() = closeGallery()
         })
@@ -901,11 +901,17 @@ open class MainActivity : Activity() {
         }
     }
 
-    private fun openPlayer(r: Recording) {
+    private fun stopNow(id: String) { Enhancer.takeBack(this, id); gallery?.load() }
+
+    private fun openPlayer(e: Entry) {
+        val d = dvr ?: return
         if (player != null) return
-        val p = PlayerScreen(this, r, { closePlayer() }) {
-            closePlayer(); deleteNow(listOf(r))
-        }
+        val p = PlayerScreen(this, e, d.recordings, d.files, { prefs.autoEnhance }, { d.busy }, object : PlayerActions {
+            override fun back() = closePlayer()
+            override fun enhance(id: String) = enhanceNow(listOf(id))
+            override fun stop(id: String) = stopNow(id)
+            override fun delete(r: Recording) { closePlayer(); deleteNow(listOf(r)) }
+        })
         player = p
         root.addView(p, root.indexOfChild(card), FrameLayout.LayoutParams(-1, -1))
     }

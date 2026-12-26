@@ -12,6 +12,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.util.TypedValue
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -65,6 +66,8 @@ fun barButton(ctx: Context, text: String, icon: Int?, desc: String? = null, fg: 
         }
     return v.apply { background = box(fill, 10f, ctx, line); minimumHeight = ctx.dpi(44f); contentDescription = desc; setOnClickListener { onClick() } }
 }
+/** What does not fit ends in "…". */
+fun TextView.cut() = apply { ellipsize = TextUtils.TruncateAt.END }
 /** Greyed, or not. */
 fun View.usable(yes: Boolean) { isEnabled = yes; alpha = if (yes) 1f else 0.4f }
 

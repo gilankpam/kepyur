@@ -76,4 +76,23 @@ class GalleryRulesTest {
 
     @Test fun `what is selected and gone does not count`() =
         assertEquals(setOf("a"), stillThere(setOf("a", "b"), listOf(Entry(r.copy(id = "a"), true), Entry(r.copy(id = "c"), true))))
+
+    @Test fun `the line under the player's title`() {
+        fun on(m: Int, d: Int) = r.copy(startedMs = at(m, d, 13, 51))
+        assertEquals(listOf("Today, 13:51 · 4:05", "Yesterday, 13:51 · 4:05", "12 Dec, 13:51 · 4:05"), listOf(on(12, 26), on(12, 25), on(12, 12)).map { playerLine(it, now, false) })
+        val x = on(12, 26)
+        assertEquals("Today, 13:51 · 4:05 · original deleted", playerLine(x.copy(enhanced = e, original = false), now, false))
+        assertEquals("Today, 13:51 · 4:05 · recording now", playerLine(x.copy(enhanced = e), now, true)); assertEquals("Today, 13:51 · 4:05", playerLine(x, now, true))
+    }
+
+    @Test fun `what stands in Enhance's place`() {
+        val asked = Entry(r.copy(asked = 5), true)
+        assertEquals("", workLine(raw, Mark.NONE, null, null)); assertEquals("", workLine(raw, Mark.WAITING, null, Wait.BATTERY))   // (waits by Auto enhance: a tap starts it now)
+        assertEquals("Enhancing 42% · about 3 min", workLine(raw, Mark.ENHANCING, Progress(r.id, 3, 7, 900, own = 180), null))
+        assertEquals("Enhancing 0%", workLine(raw, Mark.ENHANCING, Progress(r.id, 0, 7, -1), null))
+        assertEquals("Waits to cool down", workLine(asked, Mark.WAITING, null, Wait.HOT)); assertEquals("Waits its turn", workLine(asked, Mark.WAITING, null, null))
+        assertEquals("", workLine(Entry(both, true), Mark.ENHANCED, null, null))
+    }
+
+    @Test fun `5 seconds stop at both ends`() = assertEquals(listOf(0, 7000, 9500), listOf(jump(3000, -5000, 9500), jump(2000, 5000, 9500), jump(8000, 5000, 9500)))
 }

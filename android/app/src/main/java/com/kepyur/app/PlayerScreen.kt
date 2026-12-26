@@ -1,130 +1,177 @@
 package com.kepyur.app
 
-import android.app.AlertDialog
-import android.content.ActivityNotFoundException
-import android.content.ClipData
 import android.content.Context
-import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
-import android.media.MediaPlayer
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.view.Gravity
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import java.time.LocalDateTime
+import java.util.concurrent.Executor
 
 private const val AWAY_MS = 4000L
 
-/** One recording, full screen. Its buttons go after 4 s of playing, a tap brings them back. close() it before it is removed. */
-class PlayerScreen(ctx: Context, private val r: Recording, onBack: () -> Unit, private val onDelete: () -> Unit) : FrameLayout(ctx) {
+interface PlayerActions {
+    fun back()
+    fun enhance(id: String)
+    fun stop(id: String)
+    fun delete(r: Recording)
+}
+
+/** One recording, full screen: the enhanced video, else the original. Its buttons go after 4 s of playing, a tap brings them
+ *  back. [auto]: the setting Auto enhance; [recording]: one is being made. close() it before it is removed. */
+class PlayerScreen(ctx: Context, first: Entry, private val recordings: Recordings, private val files: Executor, private val auto: () -> Boolean,
+                   private val recording: () -> Boolean, private val on: PlayerActions) : FrameLayout(ctx) {
     private val d = { v: Float -> ctx.dpi(v) }
-    private val made = versions(r)
-    private var on = made.lastIndex   // (enhanced, where there is one)
-    private val uri get() = Uri.parse(made[on].uri)
-    private var from = 0; private var goes = true   // where it begins when it is open, and whether it plays
-    private var player: MediaPlayer? = MediaPlayer()
-    private var ready = false
+    private var e = first
+    private val total = (e.r.seconds * 1000).toInt()
+    private var video: Video? = null
+    private var surface: SurfaceHolder? = null
+    private var closed = false
+    private var speed = 0      // of SPEEDS
     private var dragging = false
-    private val play = secondaryButton(ctx, "Pause") { toggle() }.apply { minWidth = d(92f) }
-    private val at = label(ctx, recTime(0), 13f, 600, K.TEXT, mono = true)
+
+    private fun glass(text: String, icon: Int?, desc: String? = null, click: () -> Unit) = barButton(context, text, icon, desc, line = K.GLASS_LINE, fill = K.GLASS, onClick = click)
+    private val badge = chip(ctx)
+    private val line = label(ctx, "", 12f, 400, K.TEXT2).cut()
+    private val enhance = barButton(ctx, "Enhance", R.drawable.ic_enhance, fg = K.ON_ACCENT, line = K.ACCENT, fill = K.ACCENT) {
+        e = e.copy(r = e.r.copy(asked = 1, leave = "")); on.enhance(e.r.id); renew(); bars(true)   // (what is written down is read in a second)
+    }
+    private val workText = label(ctx, "", 12f, 500, K.WORK_TEXT)
+    private val part = PartBar(ctx)
+    private val work = LinearLayout(ctx).apply {
+        gravity = Gravity.CENTER_VERTICAL; setPadding(d(14f), 0, 0, 0); background = box(0xB3080B0E.toInt(), 10f, ctx, K.WORK_LINE)
+        addView(LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; addView(workText); addView(part, LinearLayout.LayoutParams(-1, d(4f)).apply { topMargin = d(5f) }) }, LinearLayout.LayoutParams(d(176f), -2))
+        addView(barButton(ctx, "", R.drawable.ic_close, "Stop enhancing", fg = K.TEXT2, line = 0) { e = e.copy(r = e.r.copy(asked = 0, leave = "stopped")); on.stop(e.r.id); renew(); bars(true) }, LinearLayout.LayoutParams(d(44f), d(44f)))
+    }
+    private val compare = glass("Compare", R.drawable.ic_compare) { }
+
+    private val play = ImageButton(ctx).apply { background = box(Color.WHITE, 24f, ctx); setPadding(0, 0, 0, 0); imageTintList = ColorStateList.valueOf(K.SURFACE); setOnClickListener { toggle() } }
+    private val at = label(ctx, playTime(0), 13f, 500, K.TEXT, mono = true)
+    private val rate = glass(SPEEDS[0].second, null) { speed = (speed + 1) % SPEEDS.size; video?.speed(SPEEDS[speed].first); state(); bars(true) } as Button
     private val seek = SeekBar(ctx).apply {
-        max = (r.seconds * 1000).toInt(); contentDescription = "Position"
-        progressTintList = ColorStateList.valueOf(K.TEXT); thumbTintList = ColorStateList.valueOf(K.TEXT)
-        progressBackgroundTintList = ColorStateList.valueOf(K.TEXT3)
+        max = total; contentDescription = "Position"
+        progressTintList = ColorStateList.valueOf(K.ACCENT); thumbTintList = ColorStateList.valueOf(Color.WHITE); progressBackgroundTintList = ColorStateList.valueOf(0x99FFFFFF.toInt())
     }
     private val problem = label(ctx, "This video can't be played.", 15f, 500, K.TEXT2).apply { gravity = Gravity.CENTER; visibility = GONE }
-    private val top = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(d(8f), 0, d(24f), 0); setBackgroundColor(SHADE) }
-    private val bottom = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(d(24f), 0, d(24f), 0); setBackgroundColor(SHADE) }
-    private val away = Runnable { if (player?.isPlaying == true && !dragging) bars(false) }
+    private fun shade(way: GradientDrawable.Orientation, dark: Int) = GradientDrawable(way, intArrayOf(dark, 0))
+    private val top = LinearLayout(ctx).apply { setPadding(d(6f), d(8f), d(12f), 0); background = shade(GradientDrawable.Orientation.TOP_BOTTOM, 0xB8000000.toInt()) }
+    private val bottom = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.BOTTOM; setPadding(d(16f), 0, d(16f), d(10f)); background = shade(GradientDrawable.Orientation.BOTTOM_TOP, 0xC7000000.toInt()) }
+
+    private val away = Runnable { if (video?.playing == true && !dragging) bars(false) }
     private val tick = object : Runnable {
         override fun run() {
-            val p = player ?: return
-            if (ready && !dragging && p.isPlaying) { seek.progress = p.currentPosition; at.text = recTime(p.currentPosition / 1000L) }
+            video?.let { if (it.playing && !dragging) place(it.atMs) }
             postDelayed(this, 200)
+        }
+    }
+    private val look = object : Runnable {   // what becomes of it while one looks
+        override fun run() {
+            if (e.r.enhanced == null) files.execute {
+                val r = recordings.find(e.r.id)
+                val now = r?.let { Entry(it, recordings.hasNotes(it)) }
+                post { if (!closed && now != null) { val before = e; e = now; if (before.r.enhanced == null && now.r.enhanced != null) begin(video?.atMs ?: 0, video?.playing ?: true) } }
+            }
+            renew()
+            postDelayed(this, 1000)
         }
     }
 
     init {
         setBackgroundColor(Color.BLACK)
-        val video = SurfaceView(ctx).apply {
+        val view = SurfaceView(ctx).apply {
             setZOrderMediaOverlay(true)   // over the live picture's, which goes on under it
             holder.addCallback(object : SurfaceHolder.Callback {
-                override fun surfaceCreated(h: SurfaceHolder) { shown = h; player?.setDisplay(h); if (!ready) open() else show(seek.progress) }
+                override fun surfaceCreated(h: SurfaceHolder) { surface = h; video?.show(h) ?: begin(0, true) }
                 override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, ht: Int) {}
-                override fun surfaceDestroyed(h: SurfaceHolder) { shown = null; pause(); player?.setDisplay(null) }   // (the app is hidden)
+                override fun surfaceDestroyed(h: SurfaceHolder) { surface = null; video?.show(null); state(); bars(true) }   // (the app is hidden)
             })
         }
-        addView(AspectFrame(ctx, if (r.wide) 16f / 9f else 4f / 3f).apply { addView(video, LayoutParams(-1, -1)) }, LayoutParams(-1, -1, Gravity.CENTER))
+        addView(AspectFrame(ctx, if (e.r.wide) 16f / 9f else 4f / 3f).apply { addView(view, LayoutParams(-1, -1)) }, LayoutParams(-1, -1, Gravity.CENTER))
         addView(problem, LayoutParams(-1, -1))
-        setOnClickListener { if (top.visibility == VISIBLE && player?.isPlaying == true) bars(false) else bars(true) }
+        setOnClickListener { bars(!(top.visibility == VISIBLE && video?.playing == true)) }
 
-        top.addView(backButton(ctx, "Recordings", onBack), LinearLayout.LayoutParams(-2, d(48f)))
-        top.addView(label(ctx, entryTitle(r), 15f, 600, K.TEXT).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
-        val small = { t: String, click: () -> Unit -> secondaryButton(ctx, t, onClick = click).apply { minHeight = d(48f); minimumHeight = d(48f) } }
-        if (made.size > 1) top.addView(Segmented(ctx, made.map { it.name }, on, 42f) { pick(it) }, LinearLayout.LayoutParams(d(220f), -2).apply { marginEnd = d(8f) })
-        top.addView(small("Share") { share() })
-        top.addView(small("Delete") { ask() }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = d(8f) })
-        addView(top, LayoutParams(-1, d(60f), Gravity.TOP))
+        val row = { start: Float -> LinearLayout.LayoutParams(-2, d(44f)).apply { marginStart = d(start) } }
+        val square = { start: Float -> LinearLayout.LayoutParams(d(44f), d(44f)).apply { marginStart = d(start) } }
+        top.addView(barButton(ctx, "", R.drawable.ic_back, "Back", line = 0) { on.back() }, square(0f))
+        top.addView(LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL
+            addView(LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL; addView(label(ctx, entryTitle(e.r), 15f, 600, K.TEXT, mono = true).cut()); addView(badge, row(8f).apply { height = -2 }) })
+            addView(line)
+        }, LinearLayout.LayoutParams(0, d(44f), 1f).apply { marginStart = d(6f) })
+        top.addView(enhance, row(6f)); top.addView(work, row(6f)); top.addView(compare, row(6f))
+        top.addView(glass("", R.drawable.ic_share, "Share") { pause(); shareVideos(ctx, listOf(e.r)) }, square(6f))
+        top.addView(glass("", R.drawable.ic_delete, "Delete") { pause(); confirmDelete(ctx, listOf(e.r)) { on.delete(e.r) } }, square(6f))
+        addView(top, LayoutParams(-1, d(96f), Gravity.TOP))
 
-        bottom.addView(play)
-        bottom.addView(at, LinearLayout.LayoutParams(-2, -2).apply { marginStart = d(14f) })
-        bottom.addView(seek, LinearLayout.LayoutParams(0, d(48f), 1f))
-        bottom.addView(label(ctx, recTime(r.seconds.toLong()), 13f, 600, K.TEXT, mono = true))
-        addView(bottom, LayoutParams(-1, d(62f), Gravity.BOTTOM))
+        bottom.addView(seek, LinearLayout.LayoutParams(-1, d(44f)))
+        bottom.addView(LinearLayout(ctx).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(barButton(ctx, "", R.drawable.ic_back5, "Back 5 seconds", line = 0) { by(-5000) }, square(0f))
+            addView(play, LinearLayout.LayoutParams(d(48f), d(48f)).apply { marginStart = d(6f) })
+            addView(barButton(ctx, "", R.drawable.ic_forward5, "Forward 5 seconds", line = 0) { by(5000) }, square(6f))
+            addView(at, LinearLayout.LayoutParams(-2, -2).apply { marginStart = d(14f) })
+            addView(label(ctx, " / ${playTime(e.r.seconds.toLong())}", 13f, 500, K.TEXT2, mono = true), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(rate, row(0f).apply { width = d(60f) })
+        })
+        addView(bottom, LayoutParams(-1, d(110f), Gravity.BOTTOM))
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(s: SeekBar, ms: Int, user: Boolean) {
-                if (!user || !ready) return
-                at.text = recTime(ms / 1000L)
+                if (!user) return
+                at.text = playTime(ms / 1000L)
                 // (while a finger moves: the key picture before it, which is at once there; a key is a second apart)
-                player?.seekTo(ms.toLong(), if (dragging) MediaPlayer.SEEK_PREVIOUS_SYNC else MediaPlayer.SEEK_CLOSEST)
+                video?.seek(ms, !dragging)
             }
             override fun onStartTrackingTouch(s: SeekBar) { dragging = true }
-            override fun onStopTrackingTouch(s: SeekBar) { dragging = false; show(s.progress); bars(true) }
+            override fun onStopTrackingTouch(s: SeekBar) { dragging = false; video?.seek(s.progress, true); bars(true) }
         })
-        post(tick)
+        state(); renew()
+        post(tick); postDelayed(look, 1000)
     }
 
-    private var shown: SurfaceHolder? = null
-
-    /** The other video of it, at the same picture: they are alike, frame for frame. */
-    private fun pick(i: Int) {
-        if (i == on) return
-        val p = player ?: return
-        if (ready) { goes = p.isPlaying; from = if (goes) p.currentPosition else seek.progress }
-        on = i; ready = false
+    /** The best video there is, from there on. (The two are alike, picture for picture.) */
+    private fun begin(ms: Int, plays: Boolean) {
+        video?.close()
         problem.visibility = GONE
-        p.reset(); p.setDisplay(shown)
-        open(); bars(true)
-    }
-
-    private fun open() {
-        val p = player ?: return
-        p.setOnPreparedListener {
-            ready = true
-            if (from > 0) p.seekTo(from.toLong(), MediaPlayer.SEEK_CLOSEST)
-            if (goes) p.start()
-            state(); bars(true)
-        }
-        // (the place it gives after the end is near the start, on a vivo V2413)
-        p.setOnCompletionListener { seek.progress = seek.max; at.text = recTime(r.seconds.toLong()); state(); bars(true) }
-        p.setOnErrorListener { _, what, extra -> failed("$what, $extra"); true }
-        try { p.setDataSource(context, uri); p.prepareAsync() } catch (e: Exception) { failed("$e") }
+        val events = VideoEvents(ready = { state(); bars(true) }, ended = { place(total); state(); bars(true) }, failed = ::failed)
+        video = PlainVideo(context, Uri.parse(versions(e.r).last().uri), ms, plays, events).also { it.speed(SPEEDS[speed].first); surface?.let(it::show) }
+        renew()
     }
 
     private fun failed(why: String) {
-        Native.log("recording: ${r.name} can't be played: $why")
-        ready = false; problem.visibility = VISIBLE; bottom.visibility = GONE; bars(true)
+        Native.log("recording: ${e.r.name} can't be played: $why")
+        problem.visibility = VISIBLE; bars(true)
     }
 
-    private fun show(ms: Int) { if (ready) player?.seekTo(ms.toLong(), MediaPlayer.SEEK_CLOSEST) }
+    private fun place(ms: Int) { seek.progress = ms; at.text = playTime(ms / 1000L) }
+    private fun by(ms: Int) { val v = video ?: return; if (!v.ready) return; val to = jump(v.atMs, ms, total); v.seek(to, true); place(to); bars(true) }
+    private fun toggle() { val v = video ?: return; if (v.playing) v.pause() else v.play(); state(); bars(true) }
+    private fun pause() { video?.pause(); state(); bars(true) }
 
-    private fun toggle() { if (!ready) return; if (player?.isPlaying == true) pause() else { player?.start(); state(); bars(true) } }   // (at the end: from the start)
-    private fun pause() { if (ready && player?.isPlaying == true) player?.pause(); state(); bars(true) }
-    private fun state() { play.text = if (player?.isPlaying == true) "Pause" else "Play" }
+    private fun state() {
+        val goes = video?.playing == true
+        play.setImageResource(if (goes) R.drawable.ic_pause else R.drawable.ic_play); play.contentDescription = if (goes) "Pause" else "Play"
+        rate.text = SPEEDS[speed].second; rate.contentDescription = "Playback speed ${rate.text}"
+    }
+
+    /** What the top says. */
+    private fun renew() {
+        val p = Enhancer.progress; val m = markOf(e, auto(), p); val t = workLine(e, m, p, Enhancer.waiting)
+        if (m == Mark.ENHANCED) badge.show(m, p) else { badge.text = "RAW"; badge.setTextColor(K.TEXT2); badge.background = box(0x99040608.toInt(), 6f, context, 0x40FFFFFF) }
+        val l = playerLine(e.r, LocalDateTime.now(), recording())
+        if (line.text.toString() != l) line.text = l
+        work.visibility = if (t.isEmpty()) GONE else VISIBLE; workText.text = t; part.part = if (m == Mark.ENHANCING) percent(p) / 100f else 0f
+        enhance.visibility = if (t.isEmpty() && m != Mark.ENHANCED) VISIBLE else GONE; enhance.usable(canEnhance(e.r, e.notes))
+        compare.usable(canCompare(e.r, recording()))
+    }
 
     private fun bars(on: Boolean) {
         removeCallbacks(away)
@@ -133,23 +180,9 @@ class PlayerScreen(ctx: Context, private val r: Recording, onBack: () -> Unit, p
         if (on) postDelayed(away, AWAY_MS)
     }
 
-    private fun share() {
-        pause()
-        val i = Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        i.clipData = ClipData.newRawUri(r.name, uri)   // (the grant goes by this)
-        try { context.startActivity(Intent.createChooser(i, null)) } catch (e: ActivityNotFoundException) { Native.log("recording: nothing to share to") }
-    }
-
-    private fun ask() {
-        pause()
-        AlertDialog.Builder(context).setTitle(deleteTitle(listOf(r))).setMessage(deleteText(listOf(r)))
-            .setPositiveButton("Delete") { _, _ -> onDelete() }.setNegativeButton("Cancel", null).show()
-    }
-
     fun close() {
-        removeCallbacks(tick); removeCallbacks(away)
-        player?.release(); player = null; ready = false
+        closed = true
+        for (r in listOf(tick, away, look)) removeCallbacks(r)
+        video?.close(); video = null
     }
-
-    private companion object { const val SHADE = 0xB3000000.toInt() }
 }

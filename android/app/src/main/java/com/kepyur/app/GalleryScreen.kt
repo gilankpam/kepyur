@@ -178,8 +178,8 @@ class GalleryScreen(ctx: Context, private val recordings: Recordings, private va
         private val made = chip(context); private val length = chip(context)
         private val part = PartBar(context)
         private val check = ImageView(context).apply { setPadding(d(2f), d(2f), d(2f), d(2f)) }
-        private val title = label(context, "", 13f, 600, K.TEXT, mono = true)
-        private val line = label(context, "", 12f, 400, K.TEXT3)
+        private val title = label(context, "", 13f, 600, K.TEXT, mono = true).cut()
+        private val line = label(context, "", 12f, 400, K.TEXT3).cut()
         private val more = barButton(context, "", R.drawable.ic_more, fg = K.TEXT2, line = 0) { e?.let { menu(it, moreView()) } }
         private fun moreView(): View = more
         private val frame = object : FrameLayout(context) {

@@ -76,6 +76,24 @@ fun waitText(w: Wait?) = when (w) {
 fun playTime(seconds: Long): String =
     if (seconds >= 3600) "%d:%02d:%02d".format(Locale.US, seconds / 3600, seconds / 60 % 60, seconds % 60) else "%d:%02d".format(Locale.US, seconds / 60, seconds % 60)
 
+/** Under the player's title. [recording]: one is being made. */
+fun playerLine(r: Recording, now: LocalDateTime, recording: Boolean): String {
+    val at = startOf(r)
+    return "${dayName(at.toLocalDate(), now.toLocalDate())}, ${at.say("HH:mm")} · ${playTime(r.seconds.toLong())}" + when {
+        !r.original -> " · original deleted"
+        recording && versions(r).size == 2 -> " · recording now"   // (so Compare is greyed)
+        else -> ""
+    }
+}
+/** What stands in the place of the player's Enhance; "": that button, or nothing. */
+fun workLine(e: Entry, mark: Mark, p: Progress?, waiting: Wait?): String = when {
+    mark == Mark.ENHANCING -> "Enhancing ${percent(p)}%" + about(p?.own ?: -1)
+    mark == Mark.WAITING && e.r.asked > 0 -> waitText(waiting).replaceFirstChar { it.uppercase() }
+    else -> ""
+}
+fun jump(atMs: Int, byMs: Int, totalMs: Int): Int = (atMs + byMs).coerceIn(0, totalMs)
+val SPEEDS = listOf(1f to "1×", 0.5f to "½×", 0.25f to "¼×")
+
 fun deleteTitle(all: List<Recording>): String = if (all.size == 1) "Delete this recording?" else "Delete ${all.size} recordings?"
 fun deleteText(all: List<Recording>): String {
     val videos = all.sumOf { versions(it).size }; val size = sizeText(all.sumOf { it.allBytes })
