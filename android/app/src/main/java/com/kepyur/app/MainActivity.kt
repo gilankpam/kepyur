@@ -258,9 +258,26 @@ open class MainActivity : Activity() {
         Native.setSurface(h.surface, direct)
     }
 
+    override fun onStart() {
+        super.onStart()
+        hidden = false; updateRest()
+    }
+
+    private var hidden = true
+    private var resting = false
+    /** Where nobody sees the live picture the phone has better things to do (the recordings) than to decode it. */
+    private fun updateRest() {
+        val d = dvr ?: return
+        val rest = rests(hidden, gallery != null, d.busy)
+        if (resting && !rest) tracker.tuned(SystemClock.elapsedRealtime(), resumed = true)   // no "Signal lost" for it
+        resting = rest
+        Native.setRest(rest)   // (each time: the radio may be another one)
+    }
+
     override fun onStop() {
         dropDrag()
         dvr?.stop(EndedBy.HIDDEN)
+        hidden = true; updateRest()
         super.onStop()
     }
 
@@ -486,6 +503,7 @@ open class MainActivity : Activity() {
             if (state == AppState.RUNNING) render(Native.status())
             else if (frozen) renderFrozen()
             dvr?.poll(if (state == AppState.RUNNING) lastRs?.watch else null)
+            updateRest()
             ui.postDelayed(this, 250)
         }
     }
@@ -846,7 +864,7 @@ open class MainActivity : Activity() {
     }
 
     private fun closePlayer() { player?.let { it.close(); root.removeView(it) }; player = null }
-    private fun closeGallery() { closePlayer(); gallery?.let { root.removeView(it) }; gallery = null }
+    private fun closeGallery() { closePlayer(); gallery?.let { root.removeView(it) }; gallery = null; updateRest() }
 
     internal open fun openSettings() {
         if (settings != null) return

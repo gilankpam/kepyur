@@ -95,6 +95,9 @@ public:
   void set_strips(bool on) { _strips = on; }
   // Each field comes with what the decoder knows of its parts (Frame::notes), from the next field on.
   void set_notes(bool on) { _notes = on; }
+  // Nobody sees the picture: the watch goes on, with its stream, but nothing is decoded. The status says that nothing is
+  // locked. Off again: a new decoder, a picture within half a second.
+  void set_rest(bool on) { _rest = on; }
   // Stabilize: a shaking picture (a camera fixed to a wing or a ground vehicle) steadied from the picture alone
   // (dsp/stabilize.h), from the next field on. It needs whole fields: no strips while it is on, so the latency's
   // `field` stage is a whole field's again, and `decode` grows by the stabilizer's time.
@@ -255,6 +258,7 @@ private:
   std::atomic<bool> _stop{false};
   std::atomic<bool> _strips{false};   // set_strips
   std::atomic<bool> _notes{false};    // set_notes
+  std::atomic<bool> _rest{false};     // set_rest
   std::atomic<bool> _stabilize{false};  // set_stabilize
   std::atomic<bool> _ridge{false};      // set_ridge
   std::atomic<int8_t> _brightness{0}, _contrast{0}, _saturation{0};  // set_look

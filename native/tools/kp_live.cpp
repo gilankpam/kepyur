@@ -47,7 +47,7 @@ static std::atomic<bool> g_stop{false};
 
 int main(int argc, char **argv) {
   std::string mode = "scan";
-  double mhz = 5769, secs = 60, rec_secs = 0, stop_after = -1, retune_s = -1, retune_mhz = 0, low_band_at = -1, narrow_at = -1, gain = Radio::kGainAuto;
+  double mhz = 5769, secs = 60, rec_secs = 0, stop_after = -1, retune_s = -1, retune_mhz = 0, low_band_at = -1, narrow_at = -1, gain = Radio::kGainAuto, rest_from = -1, rest_to = -1;
   std::string rec_prefix, snap_prefix;
   uint64_t snap_last = 0;
   int rate = 1, watch_rate = 2;
@@ -70,6 +70,7 @@ int main(int argc, char **argv) {
     else if (k == "--snapshots" && i + 1 < argc) snap_prefix = argv[++i];
     else if (k == "--stop-after" && i + 1 < argc) stop_after = std::atof(argv[++i]);
     else if (k == "--retune" && i + 2 < argc) { retune_s = std::atof(argv[++i]); retune_mhz = std::atof(argv[++i]); }
+    else if (k == "--rest" && i + 2 < argc) { rest_from = std::atof(argv[++i]); rest_to = std::atof(argv[++i]); }
     else if (k == "--frames") frames = true;
     else if (k == "--no-undc") undc = false;
     else if (k == "--strips") strips = true;
@@ -83,7 +84,7 @@ int main(int argc, char **argv) {
     else if (k == "--record" && i + 2 < argc) { rec_secs = std::atof(argv[++i]); rec_prefix = argv[++i]; }
     else if (k == "-v") set_log_debug(true);
     else {
-      std::fprintf(stderr, "usage: kp_live [--scan [--stop-after SECONDS] | --survey [--low-band-at SECONDS] | --idle | --watch MHZ [--retune SECONDS MHZ] | --test RATE_SEL SECONDS] "
+      std::fprintf(stderr, "usage: kp_live [--scan [--stop-after SECONDS] | --survey [--low-band-at SECONDS] | --idle | --watch MHZ [--retune SECONDS MHZ] [--rest FROM TO (s)] | --test RATE_SEL SECONDS] "
                            "[--antennas 1|2|best] [--rate 40|20|10|auto] [--gain DB|auto] [--record SECONDS PREFIX] [--frames] [--strips] [--stabilize] [--ridge] [--narrow] [--narrow-at SECONDS] [--snapshots PREFIX] [-v]\n");
       return 2;
     }
@@ -132,6 +133,10 @@ int main(int argc, char **argv) {
     if (retune_s >= 0 && std::chrono::steady_clock::now() - t0 > std::chrono::duration<double>(retune_s)) {
       radio.watch(retune_mhz * 1e6);
       retune_s = -1;
+    }
+    if (rest_from >= 0) {
+      const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+      radio.set_rest(t > rest_from && t < rest_to);
     }
     if (narrow_at >= 0 && std::chrono::steady_clock::now() - t0 > std::chrono::duration<double>(narrow_at)) {
       radio.set_narrow(true);

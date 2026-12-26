@@ -26,6 +26,7 @@ class Dvr(ctx: Context, private val prefs: Prefs, private val pill: RecordPill) 
     init { files.execute { recordings.finishKilled() } }
 
     val on get() = flow.now != null
+    val busy get() = flow.busy(SystemClock.elapsedRealtime())
 
     fun tap() = when {
         on -> stop(EndedBy.USER)

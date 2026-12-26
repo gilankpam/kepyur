@@ -62,7 +62,11 @@ fun endedBy(end: String): EndedBy = when (end) { "format" -> EndedBy.FORMAT; "fu
 /** Starts it again by itself? The flight goes on: the adapter dropped out and is back on the same channel, or the camera
  *  went from PAL to NTSC. [hz]: what is watched now; [picture]: and there is one. */
 fun restarts(by: EndedBy, endedMs: Long, endedHz: Double, nowMs: Long, hz: Double?, picture: Boolean): Boolean =
-    (by == EndedBy.ADAPTER || by == EndedBy.FORMAT) && picture && hz != null && sameChannel(hz, endedHz) && nowMs - endedMs <= 60_000
+    goesOn(by, endedMs, nowMs) && picture && hz != null && sameChannel(hz, endedHz)
+fun goesOn(by: EndedBy, endedMs: Long, nowMs: Long) = (by == EndedBy.ADAPTER || by == EndedBy.FORMAT) && nowMs - endedMs <= 60_000
+
+/** Is the live picture not decoded for now (Native.setRest)? [recording]: one is made, or may go on by itself. */
+fun rests(hidden: Boolean, gallery: Boolean, recording: Boolean) = (hidden || gallery) && !recording
 
 /** What the pill says of an end. [seconds]: Native.dvrStop's. */
 fun endMessage(by: EndedBy, end: String, seconds: Double): String = when {

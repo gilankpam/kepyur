@@ -390,6 +390,10 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setSurface(JNIEnv *env, jclass
 
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setStrips(JNIEnv *, jclass, jboolean on) { g_strips = on; }
 
+JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setRest(JNIEnv *, jclass, jboolean on) {
+  if (g_radio) g_radio->set_rest(on);
+}
+
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setBlindSpotRepair(JNIEnv *, jclass, jboolean on) {
   if (g_radio) g_radio->set_blind_spot_repair(on);
 }

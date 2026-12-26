@@ -29,6 +29,9 @@ class RecordFlow {
         return now?.let { !sameChannel(it.hz, to) } ?: false
     }
 
+    /** One is being made, or may go on by itself yet. */
+    fun busy(nowMs: Long) = now != null || ended?.let { goesOn(it.by, it.atMs, nowMs) } == true
+
     /** Is one to be started by itself now? */
     fun again(nowMs: Long, hz: Double?, picture: Boolean) =
         now == null && ended?.let { restarts(it.by, it.atMs, it.hz, nowMs, hz, picture) } == true

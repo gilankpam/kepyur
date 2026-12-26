@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The radio's scan and watch through kp_sim (a recording played back as a tunable adapter, real time), on rec/
 (KEPYUR_REC). Skipped where the recording is not there.
-usage: check_sim.py KP_SIM [scan|watch|weak]   (that part alone)"""
+usage: check_sim.py KP_SIM [scan|watch|rest|weak]   (that part alone)"""
 import glob, json, os, select, subprocess, sys, tempfile, time
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
@@ -176,6 +176,43 @@ def analog(sim):
           % (st['reopens'], v['fps']), st)
 
 
+def rest(sim):
+    # nobody looks (Radio::set_rest) from 4 to 8 s: no picture and hardly any work, and it is back at once
+    name, env = analog_env()
+    with tempfile.TemporaryFile() as said:
+        p = subprocess.Popen([sim, '--watch', '5769', '--antennas', '2', '--frames', '--rest', '4', '8'], env={**os.environ, **env}, stdout=subprocess.PIPE, stderr=said)
+        first = None
+        came, cpu = [], []  # when bytes came; (when, each thread's seconds of CPU)
+        while True:
+            now = time.time()
+            if first and now - first > 11.5:
+                break
+            chunk = os.read(p.stdout.fileno(), 1 << 24) if select.select([p.stdout], [], [], 0.02)[0] else b''
+            if chunk:
+                first = first or now
+                came.append(now)
+            cpu.append((now, {t: sum(int(v) for v in open(t).read().rsplit(')', 1)[1].split()[11:13]) / os.sysconf('SC_CLK_TCK')
+                              for t in glob.glob('/proc/%d/task/*/stat' % p.pid)}))
+        p.terminate()
+        p.communicate(timeout=10)
+        said.seek(0)
+        err = said.read().decode(errors='replace').splitlines()
+    lines = [json.loads(l) for l in err if l.startswith('{')]
+    gap = max((b - a, a) for a, b in zip(came, came[1:]))
+    st = lines[-1]
+    check(3.5 < gap[0] < 5, 'rest for 4 s: no picture for %.2f s' % gap[0], st)
+    at = lambda t: min(cpu, key=lambda c: abs(c[0] - t))[1]
+    used = lambda a, b: {t: at(b)[t] - at(a).get(t, 0) for t in at(b)}
+    awake, resting = used(gap[1] - 2, gap[1]), used(gap[1] + 1, gap[1] + 3)
+    simulator = max(resting, key=resting.get)  # (the thread that plays the recording: none of a phone's work)
+    awake, resting = (sum(v for t, v in u.items() if t != simulator) for u in (awake, resting))
+    check(resting < awake / 3, 'and %.2f of a core instead of %.2f' % (resting / 2, awake / 2), st)
+    locked = [s['watch']['locked'] for s in lines]  # (a line a second)
+    check(locked[2] and not any(locked[4:7]) and all(locked[9:]) and len(locked) > 10 and {s['watch']['mhz'] for s in lines} == {5769},
+          'the status: not locked meanwhile, the same channel, locked again by the second line after', st)
+    check(not any('restarted' in l for l in err) and st['reopens'] == 0, 'the stream was not touched', st)
+
+
 def weak_analog(sim):
     # Weak signal boost where there is no signal left to speak of: the sync reads clean and the picture is torn, and the
     # apps are told so (radio/picture_grade.h: TornGrade)
@@ -188,7 +225,7 @@ def weak_analog(sim):
 
 
 def main():
-    for part, rec, cases in (('scan', 'ab-still', analog_scan), ('watch', 'ab-still', analog), ('weak', 'snow40', weak_analog)):
+    for part, rec, cases in (('scan', 'ab-still', analog_scan), ('watch', 'ab-still', analog), ('rest', 'ab-still', rest), ('weak', 'snow40', weak_analog)):
         if len(sys.argv) > 2 and sys.argv[2] != part:
             continue
         if os.path.exists(os.path.join(AREC, rec + '.cs16')):

@@ -63,6 +63,8 @@ object Native {
     @JvmStatic external fun setSurface(surface: Surface?, front: Boolean)
     /** Settings' Low latency: the picture in strips where the front buffer is drawn into (the default), or whole. */
     @JvmStatic external fun setStrips(on: Boolean)
+    /** Nobody sees the picture: the watch goes on, but nothing is decoded until this is off again. */
+    @JvmStatic external fun setRest(on: Boolean)
     /** Debug: the adapter's DC filter undone on the watched stream (on by default), from the next samples. */
     @JvmStatic external fun setBlindSpotRepair(on: Boolean)
     /** The surface given is a Quest layer: it takes strips too, each posted as it comes. */
