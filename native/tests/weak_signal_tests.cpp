@@ -649,6 +649,22 @@ static void a_weak_signal_is_cleaner_with_fpvdroids_three() {
   }
 }
 
+// The torn lines are counted with Hold torn lines off too, for the apps' warning (radio/picture_grade.h: TornGrade), of
+// every row drawn, and none is held then. A clean signal has none.
+static void torn_lines_are_counted_without_holding_them() {
+  const Signal s = coloured(0.8, 0.6);
+  const double above = 1.5;
+  for (const double cnr : {99.0, -2.0}) {
+    const Watched w = watch(on_a_carrier(s, cnr, above), above);
+    const double share = static_cast<double>(w.st.rows_torn) / static_cast<double>(std::max<uint64_t>(1, w.st.rows_drawn));
+    const bool ok = w.st.rows_held == 0 && w.st.rows_drawn >= w.pics.size() * 200 && (cnr > 50 ? share == 0 : share > 0.3 && share <= 1);
+    CHECK(ok);
+    if (shown(ok))
+      std::fprintf(stderr, "  %.0f dB: %llu of %llu rows torn, %llu held, %zu pictures\n", cnr, (unsigned long long)w.st.rows_torn,
+                   (unsigned long long)w.st.rows_drawn, (unsigned long long)w.st.rows_held, w.pics.size());
+  }
+}
+
 // The follower and the ridge together (FrontEnd::hand_over), on the same still scene. While the follower has a
 // picture the ridge stays out and the pictures are no noisier than the follower's own. Faded to where the follower
 // has snow (a reading of about -5 dB) the ridge is in, and there is much less noise. Faded to nothing it is out
@@ -1155,6 +1171,7 @@ static const TestCase kCases[] = {
     KP_CASE(a_noisy_signals_brightness_with_the_comb_off),
     KP_CASE(a_noisy_signal_gets_a_channel_filter),
     KP_CASE(a_weak_signal_is_cleaner_with_fpvdroids_three),
+    KP_CASE(torn_lines_are_counted_without_holding_them),
     KP_CASE(the_ridge_takes_over_under_the_follower),
     KP_CASE(the_noise_filter_takes_pals_grain_as_ntscs),
     KP_CASE(a_fade_leaves_no_lock_beside_the_signal),

@@ -1,4 +1,5 @@
-// kepyur: fpvDROID's TornLines (its native/dsp/torn_lines.h, e1a1f16), taken as it is but for what keep() is given.
+// kepyur: fpvDROID's TornLines (its native/dsp/torn_lines.h, e1a1f16), taken as it is but for what keep() is given, and
+// for hold_row()'s `hold`: here the torn rows are counted with the switch off too, for the apps' warning.
 // fpvDROID decoder: Hold torn lines (PictureOpts::hold_torn). Which lines a burst of interference has torn, and
 // which rows of the picture are held for it: left as the picture before had them.
 //
@@ -33,9 +34,9 @@ public:
   // (The switch has gone on or off: what was kept until then is not the picture's that comes.)
   void forget();
   // The discriminator's output as it came, the next cnt samples of it (no more than the ring holds): those of the
-  // block d from `from` on, the first being sample `at` of the stream. Every one while the switch is on, for line()
-  // to measure. marks: for every kMark of the block, are they noise more than signal (1) or not (0), as the carrier
-  // follower knows it (carrier_strength.h); null: not known.
+  // block d from `from` on, the first being sample `at` of the stream. Every one, for line() to measure. marks: for
+  // every kMark of the block, are they noise more than signal (1) or not (0), as the carrier follower knows it
+  // (carrier_strength.h); null: not known.
   static constexpr size_t kMark = 32;
   void keep(uint64_t at, const float *d, const uint8_t *marks, size_t from, size_t cnt);
   // A field begins: none of its lines is measured yet.
@@ -45,9 +46,11 @@ public:
   void line(int64_t k, double ls, double T, float sign, LevelPair lv);
   // Row k of a field (0 or 1) is about to be drawn; lag: how many rows away the lines it is combed with are (the
   // comb filter; 0: with none). True: it is held, and is to keep what it has. False: it is drawn, and counts as
-  // shown. (Once for each row that is drawn: the rule goes by the rows before it.)
-  bool hold_row(int field, int64_t k, int lag);
-  // Rows that were torn as they were drawn, and rows held.
+  // shown. (Once for each row that is drawn: the rule goes by the rows before it.) hold: the switch; off, no row is
+  // held and the torn ones are counted alone.
+  bool hold_row(int field, int64_t k, int lag, bool hold);
+  // Rows judged, those of them that were torn as they were drawn, and rows held.
+  uint64_t rows() const { return _judged; }
   uint64_t rows_torn() const { return _torn; }
   uint64_t rows_held() const { return _held; }
 
@@ -86,7 +89,7 @@ private:
   std::vector<Row> _rows[2];      // each field's rows
   bool _torn_before = false;      // the row judged before this one was torn
   int _leak = 0;                  // torn rows of the last few hundred, times 256 (a leaky count)
-  uint64_t _torn = 0, _held = 0;
+  uint64_t _judged = 0, _torn = 0, _held = 0;
 };
 
 }  // namespace kp

@@ -109,7 +109,7 @@ uint8_t TornLines::run_of(double ls, double T, float sign, LevelPair lv) {
   return static_cast<uint8_t>(std::min(longest, 255));
 }
 
-bool TornLines::hold_row(int field, int64_t k, int lag) {
+bool TornLines::hold_row(int field, int64_t k, int lag, bool hold) {
   const size_t r = static_cast<size_t>(k), apart = static_cast<size_t>(lag);
   const LineNoise noise = _noise[r];
   // (with the comb filter a row is combed with the lines lag above and below it: torn, they tear it too)
@@ -120,9 +120,10 @@ bool TornLines::hold_row(int field, int64_t k, int lag) {
   const bool after = _torn_before;  // the row after a torn one has some of it still
   _torn_before = torn;
   _leak += (torn ? 256 : 0) - (_leak >> 8);
+  _judged++;
   _torn += torn;
   Row &row = _rows[field][r];
-  if ((torn || after || beside >= kBurstBegin) && row.shown && row.held < kHoldMax &&
+  if (hold && (torn || after || beside >= kBurstBegin) && row.shown && row.held < kHoldMax &&
       (_leak < kBurstLines * 256 || noise.whole)) {
     row.held++;
     _held++;

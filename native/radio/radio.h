@@ -253,7 +253,7 @@ private:
   std::atomic<bool> _narrow{false};     // set_narrow
   Stabilizer _steady;                 // decode thread
   bool _steady_on = false;            // ... its last field was steadied
-  std::atomic<bool> _picture_poor{false};  // the watch's PictureGrade, as its decode thread last set it
+  std::atomic<bool> _picture_poor{false};  // the watch's PictureGrade or TornGrade, as its decode thread last set it
   std::atomic<float> _display_ms{0};  // note_display
   std::atomic<float> _screen_ms{0};   // note_screen
   // Whether frames go to the sink: false while nothing is watched, so a frame still on its way through the
