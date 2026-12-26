@@ -1,0 +1,115 @@
+package com.kepyur.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.time.LocalDateTime
+
+class EnhanceRulesTest {
+    private val r = Recording("20261226-164207", "content://media/external/video/media/12", "Kepyur 2026-12-26 16.42.07 R1.mp4",
+        1_798_278_127_000, "R1", 5658.0, true, 8, 134.5, 216_000_000, true)
+    private val e = Enhanced("content://media/external/video/media/13", "Kepyur 2026-12-26 16.42.07 R1 enhanced.mp4", 100_000_000)
+
+    @Test fun `a recording of an older version is raw and has its original`() {
+        val old = """{"id":"a","uri":"u","name":"n","startedMs":1,"channel":"R1","mhz":5658,"wide":false,"mbit":8,"seconds":9,"bytes":5,"done":true}"""
+        val x = decodeRecording(old)!!
+        assertNull(x.enhanced); assertEquals(true, x.original); assertEquals("", x.leave)
+    }
+
+    @Test fun `and the new words are read back`() {
+        for (x in listOf(r.copy(enhanced = e), r.copy(enhanced = e, original = false), r.copy(leave = "failed")))
+            assertEquals(x, decodeRecording(encodeRecording(x)))
+    }
+
+    private val go = World(auto = true, recording = false, watching = false, battery = 80, charging = false, thermal = 0, freeBytes = 50_000_000_000)
+    private val need = needBytes(134.5)
+
+    @Test fun `each reason to wait`() {
+        assertNull(waitsFor(go, need, false))
+        assertEquals(Wait.OFF, waitsFor(go.copy(auto = false), need, false))
+        assertEquals(Wait.RECORDING, waitsFor(go.copy(recording = true), need, false))
+        assertEquals(Wait.WATCHING, waitsFor(go.copy(watching = true), need, false))
+        assertEquals(Wait.BATTERY, waitsFor(go.copy(battery = 19), need, false))
+        assertNull(waitsFor(go.copy(battery = 20), need, false))
+        assertNull(waitsFor(go.copy(battery = 5, charging = true), need, false))
+        assertEquals(Wait.SPACE, waitsFor(go.copy(freeBytes = need - 1), need, false))
+        assertNull(waitsFor(go.copy(freeBytes = need), need, false))
+        assertEquals(715_200_000, need)   // (1.6 MB a second, and what is always kept free)
+    }
+
+    @Test fun `hot from moderate on, and again only when it is cool`() {
+        assertNull(waitsFor(go.copy(thermal = 1), need, false))
+        assertEquals(Wait.HOT, waitsFor(go.copy(thermal = 2), need, false))
+        assertEquals(Wait.HOT, waitsFor(go.copy(thermal = 1), need, true))
+        assertNull(waitsFor(go, need, true))
+    }
+
+    @Test fun `the reason that is said is the first`() {
+        var w = World(auto = false, recording = true, watching = true, battery = 1, charging = false, thermal = 5, freeBytes = 0)
+        assertEquals(Wait.OFF, waitsFor(w, need, true)); w = w.copy(auto = true)
+        assertEquals(Wait.RECORDING, waitsFor(w, need, true)); w = w.copy(recording = false)
+        assertEquals(Wait.WATCHING, waitsFor(w, need, true)); w = w.copy(watching = false)
+        assertEquals(Wait.BATTERY, waitsFor(w, need, true)); w = w.copy(battery = 50)
+        assertEquals(Wait.HOT, waitsFor(w, need, true)); w = w.copy(thermal = 0)
+        assertEquals(Wait.SPACE, waitsFor(w, need, true))
+    }
+
+    @Test fun `the oldest that has something to be made of`() {
+        val all = listOf(r.copy(id = "new", startedMs = 9), r.copy(id = "old", startedMs = 5), r.copy(id = "older, done", startedMs = 4, enhanced = e),
+            r.copy(id = "failed", startedMs = 3, leave = "failed"), r.copy(id = "deleted", startedMs = 3, leave = "deleted"),
+            r.copy(id = "not whole", startedMs = 2, done = false), r.copy(id = "no notes", startedMs = 1))
+        val notes = { x: Recording -> x.id != "no notes" }
+        assertEquals(listOf("old", "new"), toEnhance(all, notes).map { it.id })
+        assertEquals("old", nextToEnhance(all, notes)?.id)
+        assertNull(nextToEnhance(all.drop(2), notes))
+    }
+
+    @Test fun `the label`() {
+        assertEquals("Raw", entryLabel(r, null))
+        assertEquals("Raw", entryLabel(r, Progress("another", 3, 7, 60)))
+        assertEquals("Enhancing 42 %", entryLabel(r, Progress(r.id, 3, 7, 60)))
+        assertEquals("Enhancing 99 %", entryLabel(r, Progress(r.id, 7, 7, 0)))
+        assertEquals("Enhanced", entryLabel(r.copy(enhanced = e), null))
+        assertEquals("Could not be enhanced", entryLabel(r.copy(leave = "failed"), null))
+        assertEquals("Raw", entryLabel(r.copy(leave = "deleted"), null))
+    }
+
+    @Test fun `the gallery's line`() {
+        assertEquals("", enhanceLine(null, null, 0))
+        assertEquals("", enhanceLine(Wait.BATTERY, null, 0))
+        assertEquals("", enhanceLine(Wait.OFF, null, 3))
+        assertEquals("Enhancing 3 recordings, about 4 minutes left", enhanceLine(null, Progress("a", 1, 9, 230), 3))
+        assertEquals("Enhancing, about a minute left", enhanceLine(null, Progress("a", 1, 9, 20), 1))
+        assertEquals("Enhancing", enhanceLine(null, Progress("a", 0, 9, -1), 1))
+        assertEquals("Waits until the recording ends", enhanceLine(Wait.RECORDING, null, 1))
+        assertEquals("Waits until you stop watching", enhanceLine(Wait.WATCHING, null, 1))
+        assertEquals("Waits for the charger: battery low", enhanceLine(Wait.BATTERY, Progress("a", 1, 9, 230), 1))
+        assertEquals("Waits for the phone to cool down", enhanceLine(Wait.HOT, null, 1))
+        assertEquals("Not enough space to enhance", enhanceLine(Wait.SPACE, null, 1))
+    }
+
+    @Test fun `what is left is said of all that wait`() {
+        // 100 s made in 60 s; 80 s of this one are left, and another of 120 s
+        assertEquals(120, secondsLeft(60.0, 100.0, 200.0))
+        assertEquals(-1, secondsLeft(0.0, 0.0, 200.0))
+    }
+
+    @Test fun `both videos count`() {
+        val now = LocalDateTime.of(2030, 1, 1, 0, 0)
+        assertEquals("316 MB", entryLine(r.copy(enhanced = e), now).substringAfter(", "))
+        assertEquals("100 MB", entryLine(r.copy(enhanced = e, original = false), now).substringAfter(", "))
+        assertEquals("2 recordings, 316 MB", galleryHead(listOf(r, r.copy(enhanced = e, original = false))))
+    }
+
+    @Test fun `a video deleted in another app`() {
+        val both = r.copy(enhanced = e)
+        assertEquals(both, seen(both, true, true))
+        assertEquals(both.copy(original = false), seen(both, false, true))
+        assertEquals(r.copy(leave = "deleted"), seen(both, true, false))
+        assertNull(seen(both, false, false))
+        assertEquals(r, seen(r, true, true)); assertNull(seen(r, false, true))
+        assertNull(seen(both.copy(original = false), true, false))
+    }
+
+    @Test fun `the enhanced video's name`() = assertEquals("Kepyur 2026-12-26 16.42.07 R1 enhanced.mp4", enhancedName(r.name))
+}

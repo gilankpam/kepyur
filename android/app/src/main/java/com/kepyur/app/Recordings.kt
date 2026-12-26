@@ -3,6 +3,7 @@ package com.kepyur.app
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.MediaExtractor
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Environment
@@ -33,14 +34,7 @@ class Recordings(private val ctx: Context) {
         try {
             val dir = File(root, id)
             if (!dir.mkdirs()) return null
-            // (pending: other apps do not see it until it is whole)
-            uri = ctx.contentResolver.insert(videos, ContentValues().apply {
-                put(MediaStore.Video.Media.DISPLAY_NAME, name)
-                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Kepyur")
-                put(MediaStore.Video.Media.DATE_TAKEN, System.currentTimeMillis())
-                put(MediaStore.Video.Media.IS_PENDING, 1)
-            }) ?: throw java.io.IOException("no place for a video")
+            uri = newVideo(name, System.currentTimeMillis())
             val r = Recording(id, uri.toString(), name, System.currentTimeMillis(), channel, mhz, wide, mbit, 0.0, 0, false)
             write(r)
             return r to (ctx.contentResolver.openFileDescriptor(uri, "rw") ?: throw java.io.IOException("no file for a video"))
@@ -52,17 +46,32 @@ class Recordings(private val ctx: Context) {
         }
     }
 
+    /** Pending: other apps do not see it until it is whole. */
+    private fun newVideo(name: String, takenMs: Long): Uri = ctx.contentResolver.insert(videos, ContentValues().apply {
+        put(MediaStore.Video.Media.DISPLAY_NAME, name)
+        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+        put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Kepyur")
+        put(MediaStore.Video.Media.DATE_TAKEN, takenMs)
+        put(MediaStore.Video.Media.IS_PENDING, 1)
+    }) ?: throw java.io.IOException("no place for a video")
+
+    /** Whole: for all to see. Its size. */
+    private fun publish(uri: Uri, seconds: Double): Long {
+        val bytes = ctx.contentResolver.openFileDescriptor(uri, "r")!!.use { it.statSize }
+        ctx.contentResolver.update(uri, ContentValues().apply {
+            put(MediaStore.Video.Media.IS_PENDING, 0)
+            put(MediaStore.Video.Media.DURATION, (seconds * 1000).toLong())
+        }, null, null)
+        return bytes
+    }
+
     /** It is over. seconds as Native.dvrStop says: under 1 s it is removed; -1: left for finishKilled(). */
     fun end(r: Recording, seconds: Double) {
         if (seconds < 0) return
         if (seconds < 1) return delete(r)
         val uri = Uri.parse(r.uri)
         try {
-            val bytes = ctx.contentResolver.openFileDescriptor(uri, "r")!!.use { it.statSize }
-            ctx.contentResolver.update(uri, ContentValues().apply {
-                put(MediaStore.Video.Media.IS_PENDING, 0)
-                put(MediaStore.Video.Media.DURATION, (seconds * 1000).toLong())
-            }, null, null)
+            val bytes = publish(uri, seconds)
             write(r.copy(seconds = seconds, bytes = bytes, done = true))
             File(dir(r), "index").delete()
             makeStill(r, seconds)
@@ -79,19 +88,97 @@ class Recordings(private val ctx: Context) {
         }
     }
 
-    /** Newest first. One whose video was deleted (in another app) goes. */
-    fun all(): List<Recording> = read().filter { it.done }.filter { r ->
-        val there = try {
-            ctx.contentResolver.query(Uri.parse(r.uri), arrayOf(MediaStore.Video.Media._ID), null, null, null)?.use { it.count > 0 }
-        } catch (e: Exception) { null }
-        if (there == false) dir(r).deleteRecursively()
-        there != false   // (null: it could not be asked)
+    /** Newest first. One whose videos were deleted (in another app) goes. */
+    fun all(): List<Recording> = read().filter { it.done }.mapNotNull { r ->
+        val now = seen(r, !r.original || there(r.uri), r.enhanced == null || there(r.enhanced.uri))
+        if (now == null) dir(r).deleteRecursively()
+        else if (now != r) try { write(now) } catch (e: Exception) { Native.log("recording: $e") }
+        now
     }.sortedByDescending { it.startedMs }
+
+    private fun there(uri: String): Boolean = try {   // (true too when it could not be asked)
+        ctx.contentResolver.query(Uri.parse(uri), arrayOf(MediaStore.Video.Media._ID), null, null, null)?.use { it.count > 0 } != false
+    } catch (e: Exception) { true }
+
+    fun find(id: String): Recording? = runCatching { File(File(root, id), "meta.json").readText() }.getOrNull()?.let(::decodeRecording)
+    fun hasNotes(r: Recording) = File(dir(r), "notes").length() > 0
+    fun open(r: Recording): ParcelFileDescriptor? = runCatching { ctx.contentResolver.openFileDescriptor(Uri.parse(r.uri), "r") }.getOrNull()
+
+    /** The enhanced version's file, open: the one that was begun, or a new one. null: there is no place for it. It is known
+     *  by enhanced.uri beside the notes until it is whole. */
+    fun beginEnhanced(r: Recording): ParcelFileDescriptor? {
+        val note = File(dir(r), "enhanced.uri")
+        // (Android removes what was pending for a week)
+        runCatching { note.readText() }.getOrNull()?.let { u ->
+            try { return ctx.contentResolver.openFileDescriptor(Uri.parse(u), "rw") } catch (e: Exception) { Native.log("enhancing: begun anew: $e") }
+        }
+        dropEnhanced(r)
+        var uri: Uri? = null
+        return try {
+            uri = newVideo(enhancedName(r.name), r.startedMs)
+            note.writeText(uri.toString())
+            ctx.contentResolver.openFileDescriptor(uri, "rw")
+        } catch (e: Exception) {
+            Native.log("enhancing: no file: $e")
+            uri?.let { u -> runCatching { ctx.contentResolver.delete(u, null, null) } }
+            note.delete()
+            null
+        }
+    }
+
+    /** It is whole. Checked first; then it is shown, then written down, and only then the original goes, if it is to.
+     *  false: it is not what it should be. */
+    fun endEnhanced(r: Recording, seconds: Double, deleteOriginal: Boolean): Boolean {
+        try {
+            val uri = Uri.parse(File(dir(r), "enhanced.uri").readText())
+            val was = times(Uri.parse(r.uri)); val now = times(uri)
+            if (was.isEmpty() || !was.contentEquals(now)) throw java.io.IOException("${now.size} pictures for ${was.size}")
+            if (!shows(uri, 0) || !shows(uri, now.last())) throw java.io.IOException("its pictures can't be read")
+            val bytes = publish(uri, seconds)
+            val e = r.copy(enhanced = Enhanced(uri.toString(), enhancedName(r.name), bytes))
+            write(e)
+            clearWork(r)
+            if (deleteOriginal) {
+                ctx.contentResolver.delete(Uri.parse(r.uri), null, null)
+                write(e.copy(original = false))
+                File(dir(r), "notes").delete()
+            }
+            return true
+        } catch (e: Exception) { Native.log("enhancing: ${r.name}: $e") }
+        return find(r.id)?.enhanced != null   // (all but the original's end)
+    }
+
+    /** What was made of it so far. */
+    fun dropEnhanced(r: Recording) {
+        runCatching { File(dir(r), "enhanced.uri").readText() }.getOrNull()?.let { u -> runCatching { ctx.contentResolver.delete(Uri.parse(u), null, null) } }
+        clearWork(r)
+    }
+    private fun clearWork(r: Recording) { for (f in listOf("enhanced.state", "enhanced.index", "enhanced.uri")) File(dir(r), f).delete() }
+
+    fun leave(r: Recording, why: String) = try { dropEnhanced(r); write(r.copy(leave = why)) } catch (e: Exception) { Native.log("enhancing: $e") }
+
+    /** When each picture is shown, in microseconds. */
+    private fun times(uri: Uri): LongArray {
+        val x = MediaExtractor()
+        try {
+            x.setDataSource(ctx, uri, null)
+            x.selectTrack(0)
+            return generateSequence { x.sampleTime.takeIf { it >= 0 }?.also { x.advance() } }.toList().toLongArray()
+        } finally { x.release() }
+    }
+
+    private fun shows(uri: Uri, us: Long): Boolean {
+        val m = MediaMetadataRetriever()
+        try { m.setDataSource(ctx, uri); return m.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST, 64, 48) != null } finally { m.release() }
+    }
 
     fun still(r: Recording): File? = File(dir(r), "still.jpg").takeIf { it.exists() }
 
     fun delete(r: Recording) {
-        try { ctx.contentResolver.delete(Uri.parse(r.uri), null, null) } catch (e: Exception) { Native.log("recording: could not delete ${r.name}: $e"); return }
+        try {
+            for (u in listOfNotNull(if (r.original) r.uri else null, r.enhanced?.uri)) ctx.contentResolver.delete(Uri.parse(u), null, null)
+        } catch (e: Exception) { Native.log("recording: could not delete ${r.name}: $e"); return }
+        dropEnhanced(r)
         dir(r).deleteRecursively()
     }
 

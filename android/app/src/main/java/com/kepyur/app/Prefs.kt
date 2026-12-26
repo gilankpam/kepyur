@@ -75,6 +75,15 @@ class Prefs(ctx: Context) {
         get() = p.getInt("dvr_mbit", 8).let { if (it in DVR_MBIT) it else 8 }
         set(v) = p.edit().putInt("dvr_mbit", v).apply()
 
+    /** Recordings are enhanced by themselves, while nobody watches */
+    var autoEnhance: Boolean
+        get() = p.getBoolean("auto_enhance", true)
+        set(v) = p.edit().putBoolean("auto_enhance", v).apply()
+    /** The recording as it was stays when its enhanced version is ready */
+    var keepOriginal: Boolean
+        get() = p.getBoolean("keep_original", true)
+        set(v) = p.edit().putBoolean("keep_original", v).apply()
+
     // the quest build only
     /** The room shows around the picture (an older "passthrough" is left unread: only a hand can turn it off now) */
     var passthrough: Boolean

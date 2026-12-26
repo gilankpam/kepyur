@@ -20,7 +20,7 @@ class RecordRulesTest {
     @Test fun `room is counted with the enhanced video and 500 MB kept free`() {
         assertEquals(0, minutesLeft(500_000_000, 8))
         assertEquals(0, minutesLeft(100, 8))
-        assertEquals(352, minutesLeft(41_000_000_000, 8))
+        assertEquals(289, minutesLeft(41_000_000_000, 8))
     }
 
     @Test fun `a file is named after its time and channel`() {
@@ -104,12 +104,25 @@ class RecordRulesTest {
     }
 
     @Test fun `what a quality means for the storage`() {
-        assertEquals("Mbit/s, from the next recording. At 8, about 60 MB a minute. 41.0 GB free: room for about 6 hours.", qualityText(8, 41_000_000_000))
-        assertEquals("Mbit/s, from the next recording. At 16, about 120 MB a minute. 10.0 GB free: room for about 54 minutes.", qualityText(16, 10_000_000_000))
+        assertEquals("Mbit/s, from the next recording. At 8, about 60 MB a minute. 41.0 GB free: room for about 5 hours.", qualityText(8, 41_000_000_000))
+        assertEquals("Mbit/s, from the next recording. At 16, about 120 MB a minute. 10.0 GB free: room for about 47 minutes.", qualityText(16, 10_000_000_000))
         assertEquals("Mbit/s, from the next recording. At 5, about 40 MB a minute. 450 MB free: no room to record.", qualityText(5, 450_000_000))
     }
 
     // a flow with a recording that ended by [by] at 1000 ms
+    @Test fun `the live decoder rests where nobody sees it, but for a recording`() {
+        for (hidden in listOf(false, true)) for (gallery in listOf(false, true)) for (recording in listOf(false, true))
+            assertEquals("$hidden $gallery $recording", (hidden || gallery) && !recording, rests(hidden, gallery, recording))
+    }
+
+    @Test fun `a recording that may go on by itself counts as one`() {
+        val f = RecordFlow()
+        assertFalse(f.busy(0))
+        f.start(hz); assertTrue(f.busy(0))
+        f.stop(EndedBy.ADAPTER, 1000); assertTrue(f.busy(60_000)); assertFalse(f.busy(61_001))
+        f.start(hz); f.stop(EndedBy.USER, 1000); assertFalse(f.busy(1001))
+    }
+
     private fun ended(by: EndedBy) = RecordFlow().apply { start(hz); assertNotNull(stop(by, 1000)) }
 
     @Test fun `an adapter pulled out and back in, as the app goes through it`() {

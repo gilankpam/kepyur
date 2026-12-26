@@ -7,9 +7,15 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** One recording, as its meta.json has it. [done]: its video is whole (false while it is made, or when the app was killed). */
+/** One recording, as its meta.json has it. [done]: its video is whole (false while it is made, or when the app was killed).
+ *  [original]: the video as it was recorded is there. [leave]: why it is not to be enhanced (again): "failed", or
+ *  "deleted" by the user in another app; else "". */
 data class Recording(val id: String, val uri: String, val name: String, val startedMs: Long, val channel: String,
-                     val mhz: Double, val wide: Boolean, val mbit: Int, val seconds: Double, val bytes: Long, val done: Boolean)
+                     val mhz: Double, val wide: Boolean, val mbit: Int, val seconds: Double, val bytes: Long, val done: Boolean,
+                     val enhanced: Enhanced? = null, val original: Boolean = true, val leave: String = "") {
+    /** All its videos together. */
+    val allBytes get() = (if (original) bytes else 0) + (enhanced?.bytes ?: 0)
+}
 
 /** "02:14", from an hour on "1:02:14" */
 fun recTime(seconds: Long): String {
@@ -19,9 +25,9 @@ fun recTime(seconds: Long): String {
 
 const val KEEP_FREE = 500_000_000L   // bytes; the recorder ends by itself there (RecordOpts::least_free)
 
-/** Minutes of recording there is room for: a minute's video, its notes (10 MB) and its enhanced version (45 MB). */
+/** Minutes of recording there is room for: a minute's video, its notes (10 MB) and its enhanced version (70 MB). */
 fun minutesLeft(freeBytes: Long, mbit: Int): Int =
-    ((freeBytes - KEEP_FREE).coerceAtLeast(0) / (mbit * 7_500_000L + 55_000_000L)).toInt()
+    ((freeBytes - KEEP_FREE).coerceAtLeast(0) / (mbit * 7_500_000L + 80_000_000L)).toInt()
 
 /** What stands for the channel: its name, else its frequency. */
 fun recChannel(name: String, mhz: Double): String = name.ifEmpty { "%.0f".format(Locale.US, mhz) }
@@ -32,13 +38,17 @@ fun fileName(at: LocalDateTime, channel: String): String =
 fun encodeRecording(r: Recording): String = JSONObject()
     .put("id", r.id).put("uri", r.uri).put("name", r.name).put("startedMs", r.startedMs).put("channel", r.channel)
     .put("mhz", r.mhz).put("wide", r.wide).put("mbit", r.mbit).put("seconds", r.seconds).put("bytes", r.bytes).put("done", r.done)
+    .put("original", r.original).put("leave", r.leave)
+    .put("enhanced", r.enhanced?.let { JSONObject().put("uri", it.uri).put("name", it.name).put("bytes", it.bytes) })   // (null: left out)
     .toString()
 
 /** null: not readable */
 fun decodeRecording(json: String): Recording? = try {
     JSONObject(json).run {
         Recording(getString("id"), getString("uri"), getString("name"), getLong("startedMs"), getString("channel"),
-            getDouble("mhz"), getBoolean("wide"), getInt("mbit"), getDouble("seconds"), getLong("bytes"), getBoolean("done"))
+            getDouble("mhz"), getBoolean("wide"), getInt("mbit"), getDouble("seconds"), getLong("bytes"), getBoolean("done"),
+            optJSONObject("enhanced")?.run { Enhanced(getString("uri"), getString("name"), getLong("bytes")) },
+            optBoolean("original", true), optString("leave", ""))
     }
 } catch (e: org.json.JSONException) { null }
 
@@ -88,7 +98,7 @@ fun entryLine(r: Recording, now: LocalDateTime): String {
         at.year == now.year -> "d MMM"
         else -> "d MMM yyyy"
     }
-    return at.format(DateTimeFormatter.ofPattern("$day HH:mm", Locale.US)) + ", " + sizeText(r.bytes)
+    return at.format(DateTimeFormatter.ofPattern("$day HH:mm", Locale.US)) + ", " + sizeText(r.allBytes)
 }
 
 fun entryTitle(r: Recording): String {
@@ -97,7 +107,7 @@ fun entryTitle(r: Recording): String {
 }
 
 fun galleryHead(all: List<Recording>): String =
-    if (all.isEmpty()) "" else "${all.size} recording${if (all.size == 1) "" else "s"}, ${sizeText(all.sumOf { it.bytes })}"
+    if (all.isEmpty()) "" else "${all.size} recording${if (all.size == 1) "" else "s"}, ${sizeText(all.sumOf { it.allBytes })}"
 
 /** Under Recording quality. The minutes count what will be made of the video too (minutesLeft). */
 fun qualityText(mbit: Int, freeBytes: Long): String {
