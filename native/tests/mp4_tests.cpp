@@ -104,7 +104,7 @@ void record(TempFile &mp4, TempFile &index, int n, bool finish, uint64_t step = 
   Mp4Writer w(mp4.fd, index.fd, shape_of(720, 576, false));
   CHECK(w.begin(kSps, kPps));
   for (int k = 0; k < n; k++) CHECK(w.add(unit(k, length(k)), 5000 + static_cast<uint64_t>(k) * step, k % 50 == 0));
-  if (finish) CHECK(w.finish());
+  if (finish) CHECK(finish_mp4(mp4.fd, index.fd).ok);
 }
 
 void a_finished_file_has_every_sample() {
@@ -135,7 +135,7 @@ void a_gap_is_kept() {
   Mp4Writer w(mp4.fd, index.fd, shape_of(720, 576, false));
   CHECK(w.begin(kSps, kPps));
   for (const uint64_t t : {0, 1800, 902700}) CHECK(w.add(unit(1, 60), t, true));
-  CHECK(w.finish());
+  CHECK(finish_mp4(mp4.fd, index.fd).ok);
   CHECK((parse(mp4).dur == std::vector<uint64_t>{1800, 900900, 900900}));
 }
 
@@ -156,7 +156,7 @@ void killed_at_any_byte() {
     size_t whole = 0, end = media;
     while (whole < 60 && head + 12 * (whole + 1) <= cut_i && end + stored(static_cast<int>(whole), length(static_cast<int>(whole))).size() <= cut_v)
       end += stored(static_cast<int>(whole), length(static_cast<int>(whole))).size(), whole++;
-    const Finished f = finish_killed(v.fd, x.fd);
+    const Finished f = finish_mp4(v.fd, x.fd);
     const Movie m = parse(v);
     CHECK(f.samples == static_cast<int>(whole) && f.ok == (whole > 0));
     if (whole) CHECK(m.ok && m.size.size() == whole && std::fabs(f.seconds - static_cast<double>(whole) * 0.02) < (whole == 1 ? 1 : 1e-6));
@@ -173,14 +173,14 @@ void samples_that_never_got_to_the_disk() {
   for (int k = 50; k < 60; k++) last += stored(k, length(k)).size();
   std::fill(video.end() - static_cast<long>(last), video.end(), uint8_t{0});
   mp4.put(video);
-  CHECK(finish_killed(mp4.fd, index.fd).samples == 50 && parse(mp4).size.size() == 50);
+  CHECK(finish_mp4(mp4.fd, index.fd).samples == 50 && parse(mp4).size.size() == 50);
 }
 
 void finished_twice_is_the_same() {
   TempFile mp4, index;
   record(mp4, index, 60, true);
   const Bytes once = mp4.read(0, mp4.size());
-  CHECK(finish_killed(mp4.fd, index.fd).samples == 60);
+  CHECK(finish_mp4(mp4.fd, index.fd).samples == 60);
   CHECK(mp4.read(0, mp4.size()) == once && mp4.size() == once.size());
 }
 
@@ -202,7 +202,7 @@ void past_4_GB() {
   for (int k = 1; k <= 80; k++)
     add({static_cast<uint8_t>(inside >> 24), static_cast<uint8_t>(inside >> 16), static_cast<uint8_t>(inside >> 8), static_cast<uint8_t>(inside)}, kBig, 5000 + static_cast<uint64_t>(k) * 1800);
   add(stored(3, 60), static_cast<uint32_t>(stored(3, 60).size()), 5000 + 81 * 1800);
-  CHECK(finish_killed(mp4.fd, index.fd).samples == 82);
+  CHECK(finish_mp4(mp4.fd, index.fd).samples == 82);
   const Movie m = parse(mp4);
   CHECK(m.ok && m.size.size() == 82 && m.at.back() > (uint64_t{1} << 32) && mp4.read(m.at.back(), m.size.back()) == stored(3, 60));
 }
@@ -212,7 +212,7 @@ void a_full_disk_says_so() {
   TempFile index;
   Mp4Writer w(full, index.fd, shape_of(720, 576, false));
   CHECK(!w.begin(kSps, kPps));
-  CHECK(w.error().find("space") != std::string::npos);
+  CHECK(w.error().find("space") != std::string::npos && w.full());
   CHECK(!w.add(unit(0, 50), 0, true));
   close(full);
 }

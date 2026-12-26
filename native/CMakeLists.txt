@@ -21,9 +21,13 @@ endif()
 
 # ---- recordings: the picture and the decoder's notes to disk, on the phone and on the desktop (tests) ----
 find_package(ZLIB REQUIRED)
-add_library(kepyur_dvr STATIC dvr/mp4.cpp dvr/notes_file.cpp)
+add_library(kepyur_dvr STATIC dvr/mp4.cpp dvr/notes_file.cpp dvr/recorder.cpp)
 target_include_directories(kepyur_dvr PUBLIC dvr)
 target_link_libraries(kepyur_dvr PUBLIC kepyur_dsp PRIVATE ZLIB::ZLIB)
+if(NOT ANDROID)  # (bionic has them in libc)
+  find_package(Threads REQUIRED)
+  target_link_libraries(kepyur_dvr PUBLIC Threads::Threads)
+endif()
 target_compile_options(kepyur_dvr PRIVATE -O2 -Wall -Wextra)
 
 # ---- radio ----
@@ -104,7 +108,7 @@ if(NOT ANDROID)
     kp_case_tests(${t} kp_${t}_tests)
   endforeach()
   # recordings (dvr/)
-  foreach(t mp4 notes_file)
+  foreach(t mp4 notes_file recorder)
     add_executable(kp_${t}_tests tests/${t}_tests.cpp)
     target_link_libraries(kp_${t}_tests PRIVATE kepyur_dvr)
     target_compile_options(kp_${t}_tests PRIVATE -O2 -Wall -Wextra)

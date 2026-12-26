@@ -177,6 +177,7 @@ bool Mp4Writer::write_all(int fd, const void *p, size_t n) {
     const ssize_t k = write(fd, static_cast<const char *>(p) + done, n - done);
     if (k < 0 && errno == EINTR) continue;
     if (k <= 0) {
+      _full = k < 0 && (errno == ENOSPC || errno == EDQUOT || errno == EFBIG);
       _error = k < 0 ? std::strerror(errno) : "nothing written";
       return false;
     }
@@ -230,13 +231,7 @@ bool Mp4Writer::add(std::span<const uint8_t> x, uint64_t pts90k, bool key) {
   return true;
 }
 
-bool Mp4Writer::finish() {
-  const Finished f = finish_killed(_mp4, _index);
-  if (!f.ok && _error.empty()) _error = f.samples ? "the video could not be finished" : "no picture";
-  return f.ok;
-}
-
-Finished finish_killed(int mp4_fd, int index_fd) {
+Finished finish_mp4(int mp4_fd, int index_fd) {
   Finished f;
   Header h;
   const Header ours;
