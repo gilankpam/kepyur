@@ -604,8 +604,8 @@ minute, and after PAL became NTSC. A signal that is lost does not end it.
 
 ### Enhancing
 
-2026-12-26, the phone's only, with Settings → DVR → Auto enhance on (off by default). While nobody watches, each recording gets a second, repaired video: as many pictures, at the
-same times.
+2026-12-26, the phone's only. A recording gets a second, repaired video while nobody watches: as many pictures, at the same
+times. Each one with Settings → DVR → Auto enhance on (off by default), and those the user asks for with Enhance, in the gallery or the player, with it on or off.
 
 **The repair** (`dvr/repair.h`). Each field is made better from itself and the three either side. How noisy each spot is comes
 from the notes and from the picture itself; motion is found on small, noise-weighted copies; then each 8 pixels of a row are
@@ -623,8 +623,14 @@ a row it is given up: it stays raw, and what was made of it goes. A piece that c
 piece during which the app stood still for over 2 s is no error: a phone that freezes the app can leave the encoder hanging (seen
 once on the vivo V2413, in three freezes), and it goes straight on with a new one. A freeze during the last check still counts.
 
-**When** (`EnhanceRules.kt`, `EnhanceLoop.kt`; `Enhancer` is the thread). Oldest first; not while the live picture is in front or a
-recording is made, under 20 % battery without a charger, from Android's thermal status "moderate" on until it is "none", or
+**Asked for, stopped, given up** are marks in `meta.json`: `asked` (when; 0: not) and `leave` ("failed", "stopped", "deleted"). `wanted`
+says what follows: one asked for is enhanced; one with a `leave` is not, whatever Auto enhance says; any other goes by that setting. Enhance
+sets `asked`, clears `leave` and gives it all its tries again; Stop does the opposite and throws away what was made of it.
+Those asked for go first, in the order they were asked for, then the oldest. One that is asked for takes the place of what Auto enhance has
+in hand, which keeps its pieces.
+
+**When** (`EnhanceRules.kt`, `EnhanceLoop.kt`; `Enhancer` is the thread). Not while the live picture is in front, a
+recording is made or two videos are compared, under 20 % battery without a charger (but for one asked for), from Android's thermal status "moderate" on until it is "none", or
 without room. Watching stops it: a piece within a field, once the app's poll has said so (every 0.25 s); not while the video chip is
 opened (0.5 s on a vivo V2413). `EnhanceService` (foreground, `mediaProcessing`, before Android 15 `dataSync`)
 starts as the app is left, or in its gallery. `EnhanceJob` (persisted) starts it again after a kill, a restart of the phone or a
@@ -656,12 +662,53 @@ says so.
 - **A phone maker's battery saver can stop it.** The vivo V2413 freezes the app 5 s after the screen goes off, although it
   has a foreground service and a wake lock, and within minutes of lying still it is in deep sleep, where Android holds jobs back
   too. It then goes on when the phone is used. With the app off the battery-optimisation list it works on with the screen
-  off: Android's dialog for that is shown once, when Auto enhance is turned on, after the one for the notification. Other makers' phones: not tried.
+  off: Android's dialog for that is shown once, when Auto enhance is turned on or at the first Enhance by hand, after the one for the notification. Other makers' phones: not tried.
 - Takes with boost on that gain little: `r4-g15-20` 0.8 to 1.2 dB. A field that the decoder drew some lines off its place stays there.
   Fast hand-held pictures gain least where they were clean.
 - Thin wires can vanish, and streaks in a blown-out sky stay.
 - One phone, one video chip. The decoder must give NV12, else the recording stays raw.
 - Not tried: a real flight, Android's 6 hours a day, a hot phone, a recording of an hour, the Quest.
+
+### Gallery, player and Compare
+
+`GalleryScreen` and `PlayerScreen` draw; what they say and offer is in `GalleryRules.kt`, with tests. The player works on a `Video`: `PlainVideo`,
+Android's `MediaPlayer`, for one, and `PairVideo` for Compare.
+
+**Compare** (`PairVideo.kt`, `Pairs.kt`). Two decoders of our own, one thread, one drawing: the original left of a line, the enhanced
+video right of it. The two are paired by their pictures' times, which the enhancer keeps to the microsecond, not by a clock each. A picture
+without its partner is left out, and a pair is shown only when both are there. So a phone that is too slow leaves pairs out or
+stands still for a moment; one side never runs ahead. After 10 late pairs in a row the clock is set back instead.
+Two `MediaPlayer`s on top of each other would have been less code, but each keeps its own time.
+
+It needs both videos: with Settings → Original on "Delete when enhanced" there is nothing to compare. It is greyed and ends while something is
+recorded (`Dvr.busy`), and enhancing waits for it: else the video chip has three or four codecs at once. When it cannot get its decoders within 3 s, or
+one gives no picture for 3 s, it closes with a message and the player goes on.
+
+**Measured**, on a vivo V2413 (Android 17), numbered videos of 60 s with a gap of 1.5 s, PAL and NTSC, read back from a recorded display:
+
+| | pairs | left out | longest stall |
+|---|---|---|---|
+| PAL, 1× | 2998 | 1 | 32 ms |
+| NTSC, 1× | 3595 | 0 | 16 ms |
+| ½× and ¼×, both | 110 to 265 | 0 | 15 to 33 ms |
+
+The two sides showed the same number in each of the 10,483 recorded pictures that could be read; also after 20 seeks (into the gap, to both ends), with the line dragged,
+after the app was hidden, and after ten times Done and Compare. ½× and ¼× ran at 0.498 to 0.506 and 0.246 to 0.253.
+
+Enhance by hand there, with clips of 8 s (one piece each): the asked-for ones take the turn of what Auto enhance has in hand and go on when it is
+turned off; Stop leaves no files; killed in a piece, the job goes on with both that were asked for (Android had not started it 49 s after its time, so it was started by hand).
+
+**Assumptions and limits**
+
+- One phone, one maker's video chip, a display of its own at 60 Hz (the phone's own screen was dark). Others may not give two decoders at once; then there is only the message.
+- Not tried: Android 10 to 16, a recording of an hour, a phone hot from a flight, TalkBack, a recording that begins while Compare is
+  open (tested as a rule, it needs the adapter).
+- No picture may be out of order in the file (no B pictures; our encoders make none).
+- The gallery reads each still once and keeps it while it is open, 240 KB each: hundreds of recordings were not tried.
+
+**The testbed**, `scripts/dvr-testbed.sh`: a second app, `com.kepyur.app.test`, with made-up recordings, on a display of its own
+(scrcpy 4), so the user's app and recordings are not touched. `scripts/pair_check.py` makes the numbered videos and reads the numbers off a recording or a
+screenshot. The phone must be awake for it; its own screen lights up for half a second and is then dark. `clean` removes the app and what it enhanced.
 
 ## Scan screen and spectrum
 
