@@ -100,4 +100,10 @@ class RecordRulesTest {
         assertEquals("1 recording, 216 MB", galleryHead(listOf(r)))
         assertEquals("3 recordings, 3.1 GB", galleryHead(listOf(r.copy(bytes = 1_000_000_000), r.copy(bytes = 1_000_000_000), r.copy(bytes = 1_100_000_000))))
     }
+
+    @Test fun `what a quality means for the storage`() {
+        assertEquals("Mbit/s, from the next recording. At 8, about 60 MB a minute. 41.0 GB free: room for about 6 hours.", qualityText(8, 41_000_000_000))
+        assertEquals("Mbit/s, from the next recording. At 16, about 120 MB a minute. 10.0 GB free: room for about 54 minutes.", qualityText(16, 10_000_000_000))
+        assertEquals("Mbit/s, from the next recording. At 5, about 40 MB a minute. 450 MB free: no room to record.", qualityText(5, 450_000_000))
+    }
 }

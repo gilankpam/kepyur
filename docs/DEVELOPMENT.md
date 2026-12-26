@@ -24,6 +24,7 @@ The web version is the app's own decoder compiled to WebAssembly, talking to the
 - `native/radio/` — the adapter (wifi-sdr `Receiver`) + a DSP thread: scan, watch, stream test. `radio.cpp` the
   adapter, scan and status, `watch_analog.cpp` the watch's pipeline, `rules.cpp` the list and what is watched after
   a scan.
+- `native/dvr/` — recording what is watched: the encoder, the MP4, the decoder's notes (see "DVR").
 - `native/jni/` — the app's native side; frames go straight to the video Surface.
 - `native/tools/` — desktop: `kp_replay` (recordings), `kp_live` (adapter on this PC), `kp_sim`
   (kp_live against a recording played back as a tunable adapter).
@@ -59,6 +60,7 @@ scripts/phone.sh run        # normal start
 scripts/phone.sh scan       # while it runs: scan
 scripts/phone.sh tune 5769  # watch a frequency, found or not
 scripts/phone.sh logs NAME  # pull kepyur.log + logcat
+scripts/phone.sh dvr rec/home-20.cs16   # that recording through the DVR, without an adapter or the app -> logs/dvr-home-20
 scripts/phone.sh record2    # while watching: record 5 s of both antennas into rec/ (see Two antennas)
 ```
 
@@ -540,6 +542,59 @@ the scene, and the zoom cuts off what is at the picture's very edge). The CPU on
 measured; if the Quest cannot carry the redraw, the way out is to keep the measure and move the Quest's picture
 layer (its quad's pose) instead of redrawing the pixels. The lines marked `shortcut:` in
 `stabilize.cpp` (the peak line, the agreement) are first guesses from these recordings.
+
+## DVR
+
+The phone's only for now (`MainActivity.records`; the Quest needs a place for the button). A recording is the picture as
+the pilot sees it, one frame a field, and beside it the decoder's notes: what it knew of each part of each field. The notes
+are for a repair after the flight, which is not built yet; the video is a plain MP4 without them. The raw radio signal
+is never saved.
+
+**The way of a field.** `Radio`'s raw tap hands each finished frame to `Recorder::push` on the decode thread, ahead of
+Stabilize. That copies it and returns; two threads of the recorder do the rest: one the colours to NV12, the encoder and what comes
+out of it into the files, the other a look every 2 s (`fdatasync`, and the room left). With 40 fields waiting the recording drops one,
+never the live picture. With the notes on or off the picture is the same bit for bit (40 takes of 3 s compared).
+
+**Files.** The video is in `Movies/Kepyur`, pending (hidden from other apps) until it is whole. The rest is in the app's
+`files/dvr/ID/`:
+
+| file | what |
+|---|---|
+| `meta.json` | channel, frequency, start, length, shape, quality, whether it is done |
+| `index` | each picture's size and time while it records; `finish_mp4` makes the MP4's `moov` out of it, then it goes |
+| `notes` | `dvr/notes_file.h`, format version 1: chunks of 50 fields, zlib, each with a checksum. Readings to 2 dB, levels to 1/256 MHz, colour noise to 1 % |
+| `still.jpg` | for the gallery, from a third of the way in |
+
+A video always ends through `finish_mp4`, after a tap or after a kill: at the next start of the app `finishKilled` makes whole
+what the app was killed over. One that cannot be made whole for want of room is kept and tried again at each start.
+
+**It ends** on a tap, another channel, a scan, the app hidden, the adapter gone, PAL to NTSC or back, less than 500 MB free, or
+an encoder that fails (`EndedBy`). It goes on by itself, as a new video, after the adapter is back on the same channel within a
+minute, and after PAL became NTSC. A signal that is lost does not end it.
+
+**Measured**, on a vivo V2413 (`c2.mtk.avc.encoder`) with `scripts/phone.sh dvr`, not with a live signal:
+
+- `push` takes about 0.3 ms, 99 % of them under about 0.6 ms; no field dropped in the final runs of `home-20` (NTSC) and
+  `pal-20`. The recorder's threads take 25 to 30 % of a core.
+- The notes' readings cost 2.5 % of a core (40 MS/s, two antennas, `indoor-night`, 2.1 GHz).
+- Killed at five moments: every video plays, at most 0.4 s are missing.
+- Size: 5, 8 and 16 Mbit/s gave 6.6, 9.6 and 18.5 on a weak take: noise is hard to encode, `video-qp-max` 51 keeps it to that
+  (without it 5 gave 19). At the same size the picture is 0.4 to 0.8 dB under x264's.
+- Notes, a minute: 1 to 3 MB for a good picture, 9 to 14 for the weakest takes.
+- The encoder can stall: up to 92 ms seen. In one early run, with a queue of 8, 29 fields were lost at once; why is not known.
+  The queue of 40 leaves about 0.7 s, at 65 MB of memory when full.
+
+**Assumptions and limits**
+
+- One phone, one encoder chip. Others may ignore `video-qp-max` or the High profile (it falls back), take longer to start
+  (0.6 s here: the recording begins when it is ready), or stall for longer.
+- Not tried: a live signal, a long flight, heat, the Quest's encoder.
+- Android removes a pending file after about 7 days (its documentation; not tried): after a kill the app has to be started within a week,
+  or that video is gone.
+- After a reinstall the gallery is empty; the videos are still in `Movies/Kepyur`, without their notes.
+- Stabilize is not in the recording, the sliders (brightness, contrast, saturation) are. There is no sound.
+- At 10 MS/s the notes read the brightest parts about 4 dB too low: they lie at the edge of the channel filter.
+- The room in Settings counts 10 MB of notes and 45 MB of a repaired video a minute, which is not made yet.
 
 ## Scan screen and spectrum
 

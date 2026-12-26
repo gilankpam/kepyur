@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Record your flights** (phone): tap REC at the top of the live picture; it shows for how long it has been going. Menu →
+  Recordings plays, shares and deletes them, and they are in Movies/Kepyur for every other app. If the phone kills Kepyur in
+  mid-flight the video is finished at the next start. Quality is in Settings → DVR. Tried with recorded signals on one phone,
+  not live.
 - **See who is on a channel before you pick it** (phone, Quest and web): each channel the scan finds shows a picture from
   its camera, a new one on every pass, dimmed when it is old. Tried on recordings, not live.
 - **Low band scans the low band only** (phone, Quest and web): it used to add it to the main one. Off, the scan takes the

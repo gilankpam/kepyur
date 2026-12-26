@@ -786,7 +786,7 @@ open class MainActivity : Activity() {
 
     internal fun newSettings(ctx: Context, quest: Boolean = false): SettingsScreen {
         return SettingsScreen(ctx, prefs, version(), { if (state == AppState.NO_ADAPTER) "No adapter" else adapterLabel() }, { settingChanged(it) }, { startUsbTest() }, { copyLog(ctx) },
-            { settingsBack() }, quest, statsOn, { statsOn = it; drawHud() }) { lastRs?.watchMsps ?: 0.0 }
+            { settingsBack() }, quest, statsOn, { statsOn = it; drawHud() }, dvr?.recordings?.let { it::freeBytes }) { lastRs?.watchMsps ?: 0.0 }
     }
 
     private fun diversityMode() = if (prefs.diversity == "best") Native.DIV_BEST else Native.DIV_COMBINE

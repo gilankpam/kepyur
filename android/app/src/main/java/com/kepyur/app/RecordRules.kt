@@ -94,3 +94,10 @@ fun entryTitle(r: Recording): String {
 
 fun galleryHead(all: List<Recording>): String =
     if (all.isEmpty()) "" else "${all.size} recording${if (all.size == 1) "" else "s"}, ${sizeText(all.sumOf { it.bytes })}"
+
+/** Under Recording quality. The minutes count what will be made of the video too (minutesLeft). */
+fun qualityText(mbit: Int, freeBytes: Long): String {
+    val left = minutesLeft(freeBytes, mbit)
+    val room = when { left == 0 -> "no room to record"; left < 120 -> "room for about $left minute${if (left == 1) "" else "s"}"; else -> "room for about ${(left + 30) / 60} hours" }
+    return "Mbit/s, from the next recording. At $mbit, about ${(mbit * 75 + 50) / 100 * 10} MB a minute. ${sizeText(freeBytes)} free: $room."
+}
