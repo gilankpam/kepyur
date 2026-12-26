@@ -172,6 +172,13 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
             prefs.dvrMbit = DVR_MBIT[it]; room.text = qualityText(prefs.dvrMbit, free()); onChanged("dvr_mbit")
         }
         rowLine(row("Recording quality", null, "", null, room).apply { addView(seg, LayoutParams(d(200f), -2).apply { marginStart = d(16f) }) })
+        rowLine(row("Auto enhance", null, "Makes a second, cleaner video of each recording: repairs new and older ones by itself while you are not watching.",
+            toggle("Auto enhance", prefs.autoEnhance, "auto_enhance") { prefs.autoEnhance = it }))
+        val original = Segmented(context, listOf("Delete when enhanced", "Always keep"), if (prefs.keepOriginal) 1 else 0, 42f) {
+            prefs.keepOriginal = it == 1; onChanged("keep_original")
+        }
+        rowLine(row("Original", null, "Applies to recordings enhanced from now on. A deleted original can't be brought back.", null)
+            .apply { addView(original, LayoutParams(d(300f), -2).apply { marginStart = d(16f) }) })
     }
 
     private fun about(version: String) = page("About", null).apply {

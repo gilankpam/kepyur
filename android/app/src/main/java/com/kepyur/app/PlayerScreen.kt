@@ -22,7 +22,10 @@ private const val AWAY_MS = 4000L
 /** One recording, full screen. Its buttons go after 4 s of playing, a tap brings them back. close() it before it is removed. */
 class PlayerScreen(ctx: Context, private val r: Recording, onBack: () -> Unit, private val onDelete: () -> Unit) : FrameLayout(ctx) {
     private val d = { v: Float -> ctx.dpi(v) }
-    private val uri = Uri.parse(r.uri)
+    private val made = versions(r)
+    private var on = made.lastIndex   // (enhanced, where there is one)
+    private val uri get() = Uri.parse(made[on].uri)
+    private var from = 0; private var goes = true   // where it begins when it is open, and whether it plays
     private var player: MediaPlayer? = MediaPlayer()
     private var ready = false
     private var dragging = false
@@ -50,9 +53,9 @@ class PlayerScreen(ctx: Context, private val r: Recording, onBack: () -> Unit, p
         val video = SurfaceView(ctx).apply {
             setZOrderMediaOverlay(true)   // over the live picture's, which goes on under it
             holder.addCallback(object : SurfaceHolder.Callback {
-                override fun surfaceCreated(h: SurfaceHolder) { player?.setDisplay(h); if (!ready) open() else show(seek.progress) }
+                override fun surfaceCreated(h: SurfaceHolder) { shown = h; player?.setDisplay(h); if (!ready) open() else show(seek.progress) }
                 override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, ht: Int) {}
-                override fun surfaceDestroyed(h: SurfaceHolder) { pause(); player?.setDisplay(null) }   // (the app is hidden)
+                override fun surfaceDestroyed(h: SurfaceHolder) { shown = null; pause(); player?.setDisplay(null) }   // (the app is hidden)
             })
         }
         addView(AspectFrame(ctx, if (r.wide) 16f / 9f else 4f / 3f).apply { addView(video, LayoutParams(-1, -1)) }, LayoutParams(-1, -1, Gravity.CENTER))
@@ -62,6 +65,7 @@ class PlayerScreen(ctx: Context, private val r: Recording, onBack: () -> Unit, p
         top.addView(backButton(ctx, "Recordings", onBack), LinearLayout.LayoutParams(-2, d(48f)))
         top.addView(label(ctx, entryTitle(r), 15f, 600, K.TEXT).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
         val small = { t: String, click: () -> Unit -> secondaryButton(ctx, t, onClick = click).apply { minHeight = d(48f); minimumHeight = d(48f) } }
+        if (made.size > 1) top.addView(Segmented(ctx, made.map { it.name }, on, 42f) { pick(it) }, LinearLayout.LayoutParams(d(220f), -2).apply { marginEnd = d(8f) })
         top.addView(small("Share") { share() })
         top.addView(small("Delete") { ask() }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = d(8f) })
         addView(top, LayoutParams(-1, d(60f), Gravity.TOP))
@@ -84,9 +88,27 @@ class PlayerScreen(ctx: Context, private val r: Recording, onBack: () -> Unit, p
         post(tick)
     }
 
+    private var shown: SurfaceHolder? = null
+
+    /** The other video of it, at the same picture: they are alike, frame for frame. */
+    private fun pick(i: Int) {
+        if (i == on) return
+        val p = player ?: return
+        if (ready) { goes = p.isPlaying; from = if (goes) p.currentPosition else seek.progress }
+        on = i; ready = false
+        problem.visibility = GONE
+        p.reset(); p.setDisplay(shown)
+        open(); bars(true)
+    }
+
     private fun open() {
         val p = player ?: return
-        p.setOnPreparedListener { ready = true; p.start(); state(); bars(true) }
+        p.setOnPreparedListener {
+            ready = true
+            if (from > 0) p.seekTo(from.toLong(), MediaPlayer.SEEK_CLOSEST)
+            if (goes) p.start()
+            state(); bars(true)
+        }
         // (the place it gives after the end is near the start, on a vivo V2413)
         p.setOnCompletionListener { seek.progress = seek.max; at.text = recTime(r.seconds.toLong()); state(); bars(true) }
         p.setOnErrorListener { _, what, extra -> failed("$what, $extra"); true }
@@ -120,7 +142,7 @@ class PlayerScreen(ctx: Context, private val r: Recording, onBack: () -> Unit, p
 
     private fun ask() {
         pause()
-        AlertDialog.Builder(context).setTitle("Delete this recording?").setMessage("The video is removed from the phone too.")
+        AlertDialog.Builder(context).setTitle("Delete this recording?").setMessage(deleteText(r))
             .setPositiveButton("Delete") { _, _ -> onDelete() }.setNegativeButton("Cancel", null).show()
     }
 

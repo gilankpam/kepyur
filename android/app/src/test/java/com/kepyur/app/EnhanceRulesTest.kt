@@ -113,5 +113,13 @@ class EnhanceRulesTest {
         assertNull(seen(both.copy(original = false), true, false))
     }
 
+    @Test fun `what the player offers`() {
+        assertEquals(listOf(Version("Original", r.uri)), versions(r))
+        assertEquals(listOf(Version("Original", r.uri), Version("Enhanced", e.uri)), versions(r.copy(enhanced = e)))
+        assertEquals(listOf(Version("Enhanced", e.uri)), versions(r.copy(enhanced = e, original = false)))
+        assertEquals("The video is removed from the phone too.", deleteText(r))
+        assertEquals("Both videos, the original and the enhanced one, are removed from the phone too.", deleteText(r.copy(enhanced = e)))
+    }
+
     @Test fun `the enhanced video's name`() = assertEquals("Kepyur 2026-12-26 16.42.07 R1 enhanced.mp4", enhancedName(r.name))
 }

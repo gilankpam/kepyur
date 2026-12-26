@@ -821,6 +821,8 @@ open class MainActivity : Activity() {
             "strips" -> { Native.setStrips(prefs.strips); Native.log("settings: strips ${prefs.strips}") }  // (from the next field or frame)
             "analog_rate" -> { Native.setWatchRate(rateSel(prefs.analogRate)); Native.log("settings: analog rate ${prefs.analogRate}") }
             "ridge" -> { Native.setRidge(prefs.ridge); Native.log("settings: weak signal boost ${prefs.ridge}") }
+            "auto_enhance" -> { Native.log("settings: auto enhance ${prefs.autoEnhance}"); Enhancer.halt(); Enhancer.poke(this) }
+            "keep_original" -> Native.log("settings: keep the original ${prefs.keepOriginal}")
             "stabilize" -> { Native.setStabilize(prefs.stabilize); Native.log("settings: stabilize ${prefs.stabilize}") }  // (from the next field)
         }
         // the decoder is rebuilt by a new watch; the readout follows prefs on the next poll

@@ -70,3 +70,11 @@ fun enhanceLine(waiting: Wait?, p: Progress?, queued: Int): String = when {
         else -> ", about ${(p.secondsLeft + 30) / 60} minutes left"
     }
 }
+
+/** A video of a recording's, as the player offers it; the last one first. */
+data class Version(val name: String, val uri: String)
+fun versions(r: Recording): List<Version> =
+    listOfNotNull(if (r.original) Version("Original", r.uri) else null, r.enhanced?.let { Version("Enhanced", it.uri) })
+
+fun deleteText(r: Recording): String =
+    if (versions(r).size > 1) "Both videos, the original and the enhanced one, are removed from the phone too." else "The video is removed from the phone too."

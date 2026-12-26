@@ -24,9 +24,10 @@ class GalleryScreen(ctx: Context, private val recordings: Recordings, private va
     private var all: List<Recording> = emptyList()
     private val stills = HashMap<String, Bitmap?>()   // (240 KB each, a screenful is 8: kept while the sheet is open)
     private val head = label(ctx, "", 13f, 400, K.TEXT3)
+    private val work = label(ctx, "", 13f, 400, K.TEXT2)   // what is enhanced, or why it waits
     private val empty = label(ctx, "No recordings yet. Tap REC while you watch.", 15f, 500, K.TEXT2).apply { gravity = Gravity.CENTER; visibility = View.GONE }
 
-    private class Cell(val still: ImageView, val length: TextView, val title: TextView, val line: TextView)
+    private class Cell(val still: ImageView, val label: TextView, val length: TextView, val title: TextView, val line: TextView)
 
     private val adapter = object : BaseAdapter() {
         override fun getCount() = all.size
@@ -38,10 +39,34 @@ class GalleryScreen(ctx: Context, private val recordings: Recordings, private va
             c.still.setImageBitmap(stills[r.id])
             c.length.text = recTime(r.seconds.toLong())
             c.title.text = entryTitle(r); c.line.text = entryLine(r, LocalDateTime.now())
-            v.contentDescription = "${c.title.text}, ${c.line.text}, ${c.length.text}, raw"
+            mark(v, r)
             return v
         }
     }
+
+    /** What is made of it: that changes while one looks. */
+    private fun mark(v: View, r: Recording) {
+        val c = v.tag as Cell; val text = entryLabel(r, Enhancer.progress)
+        if (c.label.text != text) { c.label.text = text; c.label.setTextColor(if (r.enhanced != null) K.ACCENT else K.TEXT2) }
+        v.contentDescription = "${c.title.text}, ${c.line.text}, ${c.length.text}, $text"
+    }
+
+    private var seen: Pair<String?, Int>? = null
+    private val tick = object : Runnable {
+        override fun run() {
+            val text = enhanceLine(Enhancer.waiting, Enhancer.progress, Enhancer.queued)
+            if (work.text != text) { work.text = text; work.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE }
+            for (i in 0 until grid.childCount) all.getOrNull(grid.firstVisiblePosition + i)?.let { mark(grid.getChildAt(i), it) }
+            val now = Enhancer.progress?.id to Enhancer.queued
+            if (seen != null && seen != now) load()   // (one is done, or left)
+            seen = now
+            postDelayed(this, 1000)
+        }
+    }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); post(tick) }
+    override fun onDetachedFromWindow() { removeCallbacks(tick); super.onDetachedFromWindow() }
+
+    private val grid = GridView(ctx)
 
     init {
         orientation = VERTICAL
@@ -49,12 +74,16 @@ class GalleryScreen(ctx: Context, private val recordings: Recordings, private va
         isClickable = true   // taps must not reach the video underneath
         val bar = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(d(8f), 0, d(24f), 0) }
         bar.addView(backButton(ctx, "Back", onBack), LayoutParams(-2, d(48f)))
-        bar.addView(label(ctx, "Recordings", 18f, 600, K.TEXT), LayoutParams(0, -2, 1f).apply { marginStart = d(12f) })
+        bar.addView(LinearLayout(ctx).apply {
+            orientation = VERTICAL
+            addView(label(ctx, "Recordings", 18f, 600, K.TEXT)); addView(work)
+        }, LayoutParams(0, -2, 1f).apply { marginStart = d(12f) })
+        work.visibility = View.GONE
         bar.addView(head)
         addView(bar, LayoutParams(-1, d(60f)))
         addView(View(ctx).apply { setBackgroundColor(K.LINE) }, LayoutParams(-1, 1))
         val body = FrameLayout(ctx)
-        body.addView(GridView(ctx).apply {
+        body.addView(grid.apply {
             numColumns = 4
             horizontalSpacing = d(14f); verticalSpacing = d(16f)
             setPadding(d(24f), d(12f), d(24f), d(12f)); clipToPadding = false
@@ -88,19 +117,19 @@ class GalleryScreen(ctx: Context, private val recordings: Recordings, private va
     private fun cell(): View = LinearLayout(context).apply {
         orientation = VERTICAL
         val still = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(K.VOID) }
-        val length = badge("", true)
+        val length = badge("", true); val made = badge("", false)
         val frame = FrameLayout(context).apply {
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, context.dp(10f))
             }
             clipToOutline = true
             addView(still, FrameLayout.LayoutParams(-1, -1))
-            addView(badge("Raw", false), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(d(6f), d(6f), 0, 0) })
+            addView(made, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(d(6f), d(6f), 0, 0) })
             addView(length, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, d(6f), d(6f)) })
         }
         addView(frame, LayoutParams(-1, d(118f)))
         val title = label(context, "", 14f, 600, K.TEXT); val line = label(context, "", 12f, 400, K.TEXT3)
         addView(title, LayoutParams(-1, -2).apply { topMargin = d(5f) }); addView(line)
-        tag = Cell(still, length, title, line)
+        tag = Cell(still, made, length, title, line)
     }
 }
