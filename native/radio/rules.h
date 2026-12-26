@@ -18,6 +18,7 @@ namespace kp {
 
 // A video signal a scan found.
 struct Pilot {
+  uint64_t id = 0;       // its own number for as long as it is listed: hz moves from pass to pass (2.5 MHz in pal-40)
   double hz = 0;         // carrier, as measured
   std::string name;      // nearest standard channel ("R4"), "" if none
   std::string std_name;  // NTSC / PAL
@@ -30,7 +31,7 @@ struct Pilot {
 };
 
 // Merge sightings into `list`. The same pilot (within 4 MHz) is replaced by the newer sighting unless that has over
-// 3 dB less SNR, then only seen_ms is updated; its picture is the newest one either way. Sorted best first: most bars, then SNR.
+// 3 dB less SNR, then only seen_ms is updated; its picture is the newest one either way, its id the first one. Sorted best first: most bars, then SNR.
 void merge_pilots(std::vector<Pilot> &list, const std::vector<Pilot> &found);
 
 // What to watch after a scan that began at scan_t0_ms; 0 = go idle. In order: the listed pilot within 4 MHz of

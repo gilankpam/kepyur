@@ -17,6 +17,13 @@ import android.widget.TextView
 import java.nio.ByteBuffer
 import kotlin.math.abs
 
+/** What an empty list says under its title. Low band is remembered, so it may be on from another day. */
+fun emptyText(scanning: Boolean, lowBand: Boolean) = when {
+    lowBand -> "Only the low band is scanned. Turn off Low band for the usual channels."
+    scanning -> "Still scanning. A channel shows up here as soon as a video transmitter powers on."
+    else -> "Tap Scan to look again."
+}
+
 const val SNAP_W = 240; const val SNAP_H = 180   // dsp/snapshot.h
 const val LIVE_S = 15L   // heard this lately: live
 
@@ -137,7 +144,7 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
         })
     }
 
-    fun render(s: RadioStatus, watching: Tuned?, channels: List<Channel>, last: Tuned?, wide: Boolean) {
+    fun render(s: RadioStatus, watching: Tuned?, channels: List<Channel>, last: Tuned?, wide: Boolean, lowBand: Boolean) {
         val scanning = s.mode == "scan"
         // Last used: one tap back to it while nothing is watched
         val showLast = watching == null && last != null
@@ -154,8 +161,7 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
         val nothing = ps.isEmpty()
         if (nothing) {
             emptyTitle.put(if (scanning) "Nothing on air yet" else "Scan paused")
-            emptyBody.put(if (scanning) "Still scanning. A channel shows up here as soon as a video transmitter powers on."
-                          else "Tap Scan to look again.")
+            emptyBody.put(emptyText(scanning, lowBand))
         }
         empty.visibility = if (nothing) VISIBLE else GONE
         list.visibility = if (nothing) GONE else VISIBLE

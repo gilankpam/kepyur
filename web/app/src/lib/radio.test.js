@@ -35,6 +35,18 @@ test('cmd_times_out', async () => {
   expect(await caught).toBe('timeout: open');
 });
 
+test('a_late_reply_is_not_the_next_ones', async () => { // the bridge answers every command, in order, however late
+  vi.useFakeTimers();
+  const worker = fakeWorker({ silent: ['snapshot'] });
+  const radio = createRadio(worker, { timeoutMs: 15000 });
+  const first = radio.cmd('snapshot 1').catch((e) => e.message);
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(await first).toBe('timeout: snapshot');
+  const second = radio.cmd('snapshot 2');
+  for (const text of ['one', 'two']) worker.onmessage({ data: { t: 'ev', json: { ev: 'reply', cmd: 'snapshot', ok: true, text } } });
+  expect((await second).text).toBe('two');
+});
+
 test('connect_happy_path', async () => {
   let stateAtOpen = null;
   const s = setup({ replies: { open: () => { stateAtOpen = s.app.state; return { ok: true, text: 'USB 3' }; } } });

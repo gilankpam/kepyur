@@ -16,6 +16,13 @@ class PanelTest {
 
     private fun p(age: Long) = Pilot(5695.0, "R2", "NTSC", 3, age)
 
+    @Test fun an_empty_list_says_which_band() {
+        assertEquals("Still scanning. A channel shows up here as soon as a video transmitter powers on.", emptyText(true, false))
+        assertEquals("Tap Scan to look again.", emptyText(false, false))
+        for (scanning in listOf(true, false))
+            assertEquals("Only the low band is scanned. Turn off Low band for the usual channels.", emptyText(scanning, true))
+    }
+
     @Test fun a_picture_is_old_after_15_s() {
         assertFalse(isStale(p(3))); assertFalse(isStale(p(15)))
         assertTrue(isStale(p(16))); assertTrue(isStale(p(30)))

@@ -385,7 +385,7 @@ private:
   // scan
   std::vector<std::complex<int16_t>> _cap;
   size_t _cap_need = 0;
-  uint64_t _pic_id = 0;  // the last picture's number
+  uint64_t _pilot_id = 0, _pic_id = 0;  // the last pilot's and picture's number
   std::vector<Hump> _humps;  // this step's candidates (from the first kPsdSpan of the capture)
   // video stats for status
   DecoderStats _vstats;

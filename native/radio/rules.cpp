@@ -15,10 +15,11 @@ void merge_pilots(std::vector<Pilot> &list, const std::vector<Pilot> &found) {
       list.push_back(f);
       continue;
     }
-    const auto [id, pic] = f.pic ? std::pair{f.pic_id, f.pic} : std::pair{it->pic_id, it->pic};
+    const uint64_t id = it->id;
+    const auto [pic_id, pic] = f.pic ? std::pair{f.pic_id, f.pic} : std::pair{it->pic_id, it->pic};
     if (f.snr_db < it->snr_db - 3) it->seen_ms = f.seen_ms;
     else *it = f;
-    it->pic_id = id, it->pic = pic;
+    it->id = id, it->pic_id = pic_id, it->pic = pic;
   }
   std::stable_sort(list.begin(), list.end(), [](const Pilot &a, const Pilot &b) {
     if (a.bars() != b.bars()) return a.bars() > b.bars();

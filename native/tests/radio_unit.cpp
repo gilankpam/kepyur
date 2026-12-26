@@ -77,6 +77,17 @@ static void test_the_newest_picture_stays_with_its_pilot() {
   assert(l[0].hz == 5658e6 && l[0].pic_id == 4 && l[1].hz == 5800e6 && l[1].pic_id == 3);
 }
 
+static Pilot with_id(Pilot p, uint64_t id) { return p.id = id, p; }
+
+static void test_a_pilot_keeps_its_id() {  // pal-40's carrier moved this far from pass to pass
+  std::vector<Pilot> l;
+  merge_pilots(l, {with_id(A(5763.1e6, 30, 1000), 1), with_id(A(5800e6, 40, 1000), 2)});
+  merge_pilots(l, {with_id(A(5765.6e6, 30, 2000), 3)});  // replaced by the newer sighting
+  assert(l.size() == 2 && l[0].id == 2 && l[1].id == 1 && l[1].hz == 5765.6e6);
+  merge_pilots(l, {with_id(A(5764e6, 10, 3000), 4)});    // only seen again
+  assert(l[1].id == 1 && l[1].seen_ms == 3000);
+}
+
 static void test_scan_prefers_watched_over_best() {
   std::vector<Pilot> list;
   merge_pilots(list, {A(5658e6, 40, kNow), A(5769e6, 20, kNow)});
@@ -462,6 +473,7 @@ int main() {
   test_scan_merge_rule();
   test_merge_keeps_the_hump_width();
   test_the_newest_picture_stays_with_its_pilot();
+  test_a_pilot_keeps_its_id();
   test_scan_prefers_watched_over_best();
   test_scan_old_pilots_not_auto_watched();
   test_scan_back_to_blind_watch();

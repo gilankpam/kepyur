@@ -551,7 +551,7 @@ channel list on the right.
   tools use it.
 - **One band at a time** (2026-12-26). A survey's pass is the main band or, with Low band on, the low band alone; the
   border is 5635 MHz. A switch takes effect at once: the pass starts over and the other band's pilots leave the list.
-  The switch is remembered, so a scan that finds nothing may still have it on.
+  The switch is remembered, so an empty list says when it is on.
 - **Steps.** 40 MS/s, 20 MHz apart: 15 steps for the main band (5652 to 5932 MHz), 14 for the low one (5370 to
   5630 MHz); `scan()` takes both, 29. On the simulator a pass of the main band takes 2.8 s with one channel on air.
 - **Channel pictures** (2026-12-26). A step with a hump is decoded to tell whether it is video (`check_video`); the last

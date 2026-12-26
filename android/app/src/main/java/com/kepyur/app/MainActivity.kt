@@ -512,7 +512,7 @@ open class MainActivity : Activity() {
         if (testRunning && m == "idle") {
             s.optJSONObject("test")?.let { if (it.optBoolean("done")) { testResults.add(it.toString()); nextTest() } }
         }
-        panel.render(rs, watching, channels, prefs.last, prefs.wide)
+        panel.render(rs, watching, channels, prefs.last, prefs.wide, prefs.lowBand)
         if (spectrum.isShown) {   // not into a hidden pane (the Quest's, while its menu is closed or on another page)
             val axis = spectrumAxis(prefs.lowBand)
             spectrum.show(parseSpectrum(Native.spectrum(axis.start, axis.endInclusive)), rs.pilots, prefs.lowBand,

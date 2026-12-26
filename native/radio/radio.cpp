@@ -776,7 +776,7 @@ std::string Radio::status_json() {
     const auto &p = _pilots[i];
     o << (i ? "," : "") << "{\"mhz\":" << p.hz / 1e6
       << ",\"name\":" << jstr(p.name) << ",\"std\":" << jstr(p.std_name) << ",\"bars\":" << p.bars();
-    o << ",\"snr\":" << p.snr_db << ",\"pic\":" << p.pic_id;
+    o << ",\"snr\":" << p.snr_db << ",\"id\":" << p.id << ",\"pic\":" << p.pic_id;
     o << ",\"age_s\":" << (t - p.seen_ms) / 1000 << "}";
   }
   o << "]}";

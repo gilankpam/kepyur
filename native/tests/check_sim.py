@@ -63,6 +63,8 @@ def analog_scan(sim):
     band_peak('survey')
     ids = sorted({q.get('pic', 0) for s in LINES for q in s['pilots']})
     check(len(ids) >= 2 and ids[0] > 0, 'survey: R4 has a picture, a new one from pass to pass (%s)' % ids, st)
+    rows = {q.get('id', 0) for s in LINES for q in s['pilots']}
+    check(len(rows) == 1 and min(rows) > 0, 'survey: R4 is the same pilot in every pass (%s)' % rows, st)
     px = pics[-1][len(b'P6\n240 180\n255\n'):] if pics else b''
     check(len(px) == 240 * 180 * 3 and max(px) - min(px) > 100, 'and it is a picture (%d of them)' % len(pics), st)
     # Low band 4 s in, in mid-pass: at once 14 steps, and the main band's channel gone for good
@@ -83,6 +85,12 @@ def analog_scan(sim):
     check(any(abs(q['mhz'] - 5769) < 3 and q['name'] == 'R4' for q in st.get('pilots', [])),
           'narrow survey: R4 listed (as R4, not B3, which shares its step)', st)
     band_peak('narrow survey')
+    st, _ = run(sim, ['--survey', '--narrow', '--low-band-at', '4'], 14, **{**env, 'KP_SIM_CENTRE': '5436800000'})
+    before = [s for s in LINES if s.get('scan_steps') == 41]
+    low = [s for s in LINES if s.get('scan_steps') == 29]
+    check(before and low and len(before) + len(low) == len(LINES) and not any(s['pilots'] for s in before)
+          and [q['name'] for q in st['pilots']] == ['L3'] and st['pilots'][0]['pic'] > 0,
+          'narrow low band: 41 steps then 29, L3 listed with a picture, and only once the low band is on', st)
 
 
 def analog(sim):

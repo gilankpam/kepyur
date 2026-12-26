@@ -606,6 +606,7 @@ void Radio::scan_analog_done() {
             h.offset_hz / 1e6, h.width_hz / 1e6, h.snr_db, vc.video ? "VIDEO" : "no video", vc.std_name, vc.lock);
     if (!vc.video) continue;
     Pilot pl;
+    pl.id = ++_pilot_id;
     pl.hz = mhz * 1e6;
     const auto *ch = nearest_channel(mhz);
     pl.name = ch ? ch->name : "";
