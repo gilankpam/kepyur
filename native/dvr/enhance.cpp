@@ -12,6 +12,8 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <future>
+#include <mutex>
 
 #include "lost_fields.h"
 
@@ -20,7 +22,9 @@ namespace kp {
 namespace {
 
 constexpr size_t kReach = Repair::kReach;
-// Fields repaired in one go. With the kReach either side it is what is in memory at a time: 30 pictures, 20 MB.
+// Fields repaired in one go, while the ones after them are decoded and the ones before them encoded: a phone's cores and
+// its video chip work side by side (a minute of PAL took 68 s in turns, see DEVELOPMENT.md). In memory: 30 fields with the
+// kReach either side, 12 that are read and 24 pictures that are written, 35 MB.
 constexpr size_t kBatch = 12;
 constexpr uint64_t kSame = 2;  // ticks: two times of one field may be so far apart, the codecs count in microseconds
 
@@ -64,13 +68,16 @@ struct Enhance::Work {
   std::unique_ptr<Mp4Writer> mp4;
   std::unique_ptr<Repair> repair;
   std::vector<RepairField> hand;             // the fields around the ones in work
-  std::vector<std::vector<uint8_t>> as_was;  // the pictures of those that are not repaired; empty: it is
+  std::vector<std::vector<uint8_t>> as_was;  // the pictures of those that are not repaired
+  std::vector<RepairField> ahead;            // the fields after them, and their pictures
+  std::vector<std::vector<uint8_t>> ahead_was;
   size_t written = 0;      // of the hand: these are made
   bool ended = false;      // the source has no more
   std::vector<StoredField> chunk;  // the notes at hand, and which they are
   size_t chunk_at = 0, note = 0;
 
   // of the piece in work
+  std::mutex m;
   std::string why;         // what went wrong
   bool full = false;       // ... and that was for want of room
   bool changed = false;    // the encoder has other parameters than the file
@@ -81,6 +88,7 @@ struct Enhance::Work {
       : source(std::move(s)), make_encoder(std::move(m)), files(std::move(f)), shape(v), fps(rate), threads(n), notes(files.notes_fd), lost(lost_fields(notes)) {}
 
   bool fail(const std::string &what, bool room = false) {
+    std::lock_guard<std::mutex> l(m);
     if (why.empty()) why = what, full = room;
     return false;
   }
@@ -118,7 +126,7 @@ struct Enhance::Work {
     mp4 = std::make_unique<Mp4Writer>(files.mp4_fd, files.index_fd, shape);
     if (!mp4->resume(at.mp4, at.index)) return fail(mp4->error(), mp4->full());
     repair = std::make_unique<Repair>(shape.height / 2, threads);
-    hand.clear(), as_was.clear(), chunk.clear();
+    hand.clear(), as_was.clear(), ahead.clear(), ahead_was.clear(), chunk.clear();
     written = 0, ended = false;
     note = 0;
     while (note + NotesWriter::kChunk < notes.fields() && notes.pts(note + NotesWriter::kChunk) <= at.from) note += NotesWriter::kChunk;
@@ -154,11 +162,22 @@ struct Enhance::Work {
     if (n >= 0) f = std::move(chunk[static_cast<size_t>(n) - chunk_at]);
     const bool repaired = f.rows.size() == static_cast<size_t>(shape.height / 2) && !lost[static_cast<size_t>(n)];
     f.pts = pts;
-    hand.push_back(field_of(nv12.data(), shape.height, std::move(f)));
-    hand.back().lost = !repaired;
-    as_was.push_back(repaired ? std::vector<uint8_t>{} : std::move(nv12));
-    if (at.done && pts <= at.last) written = hand.size();
+    ahead.push_back(field_of(nv12.data(), shape.height, std::move(f)));
+    ahead.back().lost = !repaired;
+    ahead_was.push_back(repaired ? std::vector<uint8_t>{} : std::move(nv12));
     return true;
+  }
+  bool read_ahead(size_t fields) {
+    for (size_t k = 0; k < fields && !ended; k++)
+      if (stop || !read_one()) return false;
+    return true;
+  }
+  void take_in() {
+    for (size_t i = 0; i < ahead.size(); i++) {
+      hand.push_back(std::move(ahead[i])), as_was.push_back(std::move(ahead_was[i]));
+      if (at.done && hand.back().notes.pts <= at.last) written = hand.size();
+    }
+    ahead.clear(), ahead_was.clear();
   }
 
   bool write_ready(VideoEncoder &encoder, bool wait) {
@@ -180,39 +199,62 @@ struct Enhance::Work {
     return true;
   }
 
+  struct Picture {
+    uint64_t pts;
+    std::vector<uint8_t> nv12;
+  };
+  bool encode(VideoEncoder &encoder, const std::vector<Picture> &pictures) {
+    for (const Picture &p : pictures) {
+      if (stop) return false;
+      due.push_back(p.pts);
+      if (!encoder.put(p.nv12.data(), p.pts)) return fail("the video encoder failed");
+      if (!write_ready(encoder, false)) return false;
+    }
+    return true;
+  }
+
   // The next kPiece pictures, or what is left. false: stopped, or `why`.
   bool make(State &next, bool &last) {
     if (!placed && !place()) return false;
     std::unique_ptr<VideoEncoder> encoder;
-    std::vector<uint8_t> nv12(static_cast<size_t>(shape.width * shape.height * 3 / 2));
+    std::vector<Picture> fresh, before;  // repaired just now; and the ones that are being encoded
     config = false, due.clear();
     size_t made = 0;
-    while (made < kPiece) {
-      if (written > kReach) {
-        const auto old = static_cast<std::ptrdiff_t>(written - kReach);
-        hand.erase(hand.begin(), hand.begin() + old), as_was.erase(as_was.begin(), as_was.begin() + old);
-        written = kReach;
+    for (;;) {
+      while (!ended && hand.size() < written + std::min(kBatch, kPiece - made) + kReach) {
+        if (!read_ahead(written + std::min(kBatch, kPiece - made) + kReach - hand.size())) return false;
+        take_in();
       }
-      while (!ended && hand.size() < written + std::min(kBatch, kPiece - made) + kReach)
-        if (stop || !read_one()) return false;
       const size_t count = std::min({kBatch, kPiece - made, hand.size() - written});
       if (!count) break;
       if (!encoder) {
         encoder = make_encoder();
         if (!encoder || !encoder->start(shape.width, shape.height, fps, kBits)) return fail("the video encoder did not start");
       }
-      const bool whole = repair->run(hand, written, count, [&](size_t i, const uint8_t *i420) {
-        if (!why.empty()) return;
-        const uint8_t *p = nv12.data();
-        if (as_was[i].empty()) picture_of(i420, shape.height, nv12.data());
-        else p = as_was[i].data();
-        due.push_back(hand[i].notes.pts);
-        if (encoder->put(p, hand[i].notes.pts)) write_ready(*encoder, false);
-        else fail("the video encoder failed");
-      }, stop);
+      std::swap(fresh, before);
+      fresh.resize(count);
+      bool whole;
+      {
+        // (both are waited for where this block ends)
+        const auto reading = std::async(std::launch::async, [&] { return read_ahead(std::min(kBatch, kPiece - made - count)); });
+        const auto writing = std::async(std::launch::async, [&] { return encode(*encoder, before); });
+        whole = repair->run(hand, written, count, [&](size_t i, const uint8_t *i420) {
+          Picture &p = fresh[i - written];
+          p.pts = hand[i].notes.pts;
+          if (hand[i].lost) return p.nv12.swap(as_was[i]);
+          p.nv12.resize(static_cast<size_t>(shape.width * shape.height * 3 / 2));
+          picture_of(i420, shape.height, p.nv12.data());
+        }, stop);
+      }
       if (!whole || !why.empty()) return false;
+      take_in();
       written += count, made += count;
+      const auto old = static_cast<std::ptrdiff_t>(written - std::min(written, kReach));
+      hand.erase(hand.begin(), hand.begin() + old), as_was.erase(as_was.begin(), as_was.begin() + old);
+      written -= static_cast<size_t>(old);
+      if (made == kPiece) break;
     }
+    if (encoder && !encode(*encoder, fresh)) return false;
     if (encoder) {
       encoder->end();
       if (!write_ready(*encoder, true)) return false;

@@ -33,7 +33,9 @@ class Enhance {
 public:
   static constexpr size_t kPiece = 500;  // fields: 10 s of PAL, 8.3 s of NTSC
   static constexpr int kTries = 3;       // a piece that ended so often in an error, or in the app's death, is given up
-  static constexpr int kBits = 6'000'000;  // a second: the repaired picture has little noise left to spend them on
+  // A second. A vivo V2413's chip uses 7 to 9 of these 12 Mbit (3 takes). At 6 a well received, sharp picture came out
+  // 1.6 dB worse than its recording at 8, at 12 0.7 dB, at 16 0.5 dB.
+  static constexpr int kBits = 12'000'000;
   struct Files {  // the enhanced video's; empty the first time. The caller's to close; the state is a file of its own.
     int notes_fd, mp4_fd, index_fd;
     std::string state_path;

@@ -22,6 +22,8 @@
 #   scripts/phone.sh dvr REC.cs16            a recording as the app makes it (its video chip), of a take, in real time and
 #                                            without an adapter: fields dropped, the time it takes from the decoder, the
 #                                            videos in logs/dvr-NAME. DVR_START=S DVR_SECS=S (8) DVR_MBIT="5 8 16"
+#   scripts/phone.sh enhance DIR             the enhanced version of DIR/video.mp4 with DIR/notes, made by the phone, no
+#                                            adapter: DIR/enhanced.mp4, and where the time went. ENHANCE_FLAGS="--threads 2"
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PKG=com.kepyur.app
@@ -53,7 +55,19 @@ build_replay() {
   local B=$ROOT/build/android-bench
   cmake -S "$ROOT/native" -B "$B" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=29 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DKEPYUR_RADIO=OFF > /dev/null
-  ninja -C "$B" kp_replay > "$B/ninja.log" || { cat "$B/ninja.log" >&2; return 1; }
+  ninja -C "$B" kp_replay kp_enhance > "$B/ninja.log" || { cat "$B/ninja.log" >&2; return 1; }
+}
+
+# The enhanced version of a recording as the app makes it: DIR has video.mp4 and notes; gets enhanced.mp4.
+enhance() {
+  local B=$ROOT/build/android-bench D=/data/local/tmp/kepyur
+  build_replay
+  adb shell "rm -rf $D/enh; mkdir -p $D/enh"
+  adb push "$B/kp_enhance" $D/ > /dev/null
+  adb push "$1/video.mp4" "$1/notes" $D/enh/ > /dev/null
+  adb shell "nice -n 10 $D/kp_enhance $D/enh ${ENHANCE_FLAGS:-} 2>&1" | tr -d '\r'
+  adb pull $D/enh/enhanced.mp4 "$1/enhanced.mp4" > /dev/null
+  adb shell rm -rf $D/enh
 }
 
 # A recording as the app makes it, of a take: DVR_SECS seconds (8) from DVR_START (0), at each of DVR_MBIT ("5 8 16").
@@ -195,6 +209,7 @@ case "${1:-}" in
     ;;
   bench) bench "${2:-}" ;;
   dvr) dvr "$2" ;;
+  enhance) enhance "$2" ;;
   strips) stretches "${2:-30}" "--ez strips" false true false true ;;
-  *) sed -n '2,24p' "$0"; exit 2 ;;
+  *) sed -n '2,26p' "$0"; exit 2 ;;
 esac

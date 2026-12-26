@@ -24,7 +24,7 @@ add_library(kepyur_dvr STATIC dvr/mp4.cpp dvr/notes_file.cpp dvr/recorder.cpp dv
 target_include_directories(kepyur_dvr PUBLIC dvr)
 target_link_libraries(kepyur_dvr PUBLIC kepyur_dsp)
 if(ANDROID)
-  target_sources(kepyur_dvr PRIVATE dvr/encoder_ndk.cpp)
+  target_sources(kepyur_dvr PRIVATE dvr/encoder_ndk.cpp dvr/source_ndk.cpp)
   target_link_libraries(kepyur_dvr PRIVATE mediandk z)  # (the NDK's own)
 else()
   find_package(ZLIB REQUIRED)

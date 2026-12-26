@@ -20,11 +20,13 @@
 #include <vector>
 
 #include "encoder_ndk.h"
+#include "enhance.h"
 #include "front_buffer.h"
 #include "log.h"
 #include "pending_picture.h"
 #include "quest/refresh_rate.hpp"
 #include "radio.h"
+#include "source_ndk.h"
 #include "usbmode.h"
 
 using namespace kp;
@@ -208,6 +210,23 @@ int dvr_file(JNIEnv *env, jstring dir, const char *name, int flags) {
   const int fd = open((std::string(d) + "/" + name).c_str(), O_RDWR | O_CLOEXEC | flags, 0600);
   env->ReleaseStringUTFChars(dir, d);
   return fd;
+}
+
+// ---- the enhanced version of a recording (Native.enhanceOpen) ----
+struct Enhancing {
+  int fd[4] = {-1, -1, -1, -1};  // the recording (a copy of the app's), its notes, the enhanced video (a copy), its index
+  std::unique_ptr<Enhance> work;
+  ~Enhancing() {
+    work.reset();
+    for (const int f : fd)
+      if (f >= 0) close(f);
+  }
+};
+std::mutex g_enhancing_m;  // the pointer alone
+std::shared_ptr<Enhancing> g_enhancing;
+std::shared_ptr<Enhancing> enhancing() {
+  std::lock_guard<std::mutex> l(g_enhancing_m);
+  return g_enhancing;
 }
 }  // namespace
 
@@ -433,6 +452,51 @@ JNIEXPORT jdouble JNICALL Java_com_kepyur_app_Native_dvrFinish(JNIEnv *env, jcla
   if (index >= 0) close(index);
   KP_LOGI("recording: one that was cut off: %s, %.1f s", s > 0 ? "finished" : s < 0 ? "could not be finished" : "nothing of it to keep", s);
   return s;
+}
+
+JNIEXPORT jstring JNICALL Java_com_kepyur_app_Native_enhanceOpen(JNIEnv *env, jclass, jint video, jint out, jstring dir, jboolean wide, jint threads) {
+  if (enhancing()) return env->NewStringUTF("already enhancing");
+  auto e = std::make_shared<Enhancing>();
+  e->fd[0] = fcntl(video, F_DUPFD_CLOEXEC, 0), e->fd[2] = fcntl(out, F_DUPFD_CLOEXEC, 0);
+  e->fd[1] = dvr_file(env, dir, "notes", 0), e->fd[3] = dvr_file(env, dir, "enhanced.index", O_CREAT);
+  for (const int f : e->fd)
+    if (f < 0) return env->NewStringUTF(std::strerror(errno));
+  int w = 0, h = 0;
+  auto source = ndk_source(e->fd[0], w, h);
+  if (!w) return env->NewStringUTF(source->error().c_str());
+  const char *d = env->GetStringUTFChars(dir, nullptr);
+  const std::string state = std::string(d) + "/enhanced.state";
+  env->ReleaseStringUTFChars(dir, d);
+  e->work = std::make_unique<Enhance>(std::move(source), ndk_encoder, Enhance::Files{e->fd[1], e->fd[2], e->fd[3], state}, shape_of(w, h, wide != 0), h == 576 ? 50 : 60, threads);
+  std::lock_guard<std::mutex> k(g_enhancing_m);
+  g_enhancing = std::move(e);
+  return env->NewStringUTF("");
+}
+
+JNIEXPORT jstring JNICALL Java_com_kepyur_app_Native_enhancePiece(JNIEnv *env, jclass) {
+  const auto e = enhancing();
+  Enhance::Step s;
+  if (e) s = e->work->piece();
+  else s.why = "not open";
+  static constexpr const char *kWhat[] = {"more", "done", "stopped", "failed"};
+  if (!s.why.empty()) KP_LOGI("enhancing: %s after %d of %d: %s", kWhat[s.what], s.done, s.pieces, s.why.c_str());
+  if (s.what == Enhance::Step::kDone) KP_LOGI("enhancing: done, %.1f s", s.seconds);
+  std::string why;
+  for (const char c : s.why)
+    if (c != '"' && c != '\\' && c >= ' ') why += c;
+  char b[256];
+  std::snprintf(b, sizeof b, "{\"what\":\"%s\",\"done\":%d,\"pieces\":%d,\"seconds\":%.2f,\"why\":\"%.120s\"}", kWhat[s.what], s.done, s.pieces, s.seconds, why.c_str());
+  return env->NewStringUTF(b);
+}
+
+JNIEXPORT void JNICALL Java_com_kepyur_app_Native_enhanceStop(JNIEnv *, jclass) {
+  if (const auto e = enhancing()) e->work->stop();
+}
+
+JNIEXPORT void JNICALL Java_com_kepyur_app_Native_enhanceClose(JNIEnv *, jclass) {
+  std::shared_ptr<Enhancing> e;  // (outlives the lock, and goes when the piece in hand, if there is one, is done with it)
+  std::lock_guard<std::mutex> l(g_enhancing_m);
+  e.swap(g_enhancing);
 }
 
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_log(JNIEnv *env, jclass, jstring msg) {
