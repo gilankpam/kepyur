@@ -51,6 +51,7 @@ public:
   ~Enhance();
   Step piece();  // makes the next one; blocks. kDone: the file is whole
   void stop();   // from any thread: the piece in hand, or the next one, comes back within a field, with kStopped
+                 // (piece() says so too when it came to nothing because the app was frozen: open it anew)
 private:
   struct Work;
   std::unique_ptr<Work> _w;

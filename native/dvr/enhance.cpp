@@ -8,13 +8,17 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <deque>
 #include <future>
 #include <mutex>
+#include <thread>
 
+#include "log.h"
 #include "lost_fields.h"
 
 namespace kp {
@@ -49,6 +53,40 @@ uint64_t size_of(int fd) {
   struct stat s;
   return fstat(fd, &s) == 0 ? static_cast<uint64_t>(s.st_size) : 0;
 }
+
+// Did the app stand still for a while? A phone freezes one that nobody sees, or sleeps, and what the video chip said meanwhile
+// can be lost: it then waits for good (a vivo V2413, one freeze in three). Its own thread: an encoder that hangs is no standstill.
+class Standstill {
+public:
+  Standstill() : _at(now()), _watch([this] {
+    std::unique_lock<std::mutex> l(_m);
+    while (!_cv.wait_for(l, std::chrono::milliseconds(250), [this] { return _end; })) look();
+  }) {}
+  ~Standstill() {
+    { std::lock_guard<std::mutex> l(_m); _end = true; }
+    _cv.notify_one(), _watch.join();
+  }
+  bool seen() {
+    std::lock_guard<std::mutex> l(_m);
+    return look(), _seen;
+  }
+
+private:
+  static double now() {
+    timespec t;
+    clock_gettime(CLOCK_BOOTTIME, &t);  // (goes on while the phone sleeps)
+    return static_cast<double>(t.tv_sec) + 1e-9 * static_cast<double>(t.tv_nsec);
+  }
+  void look() {
+    const double t = now();
+    _seen |= t - _at > 2, _at = t;
+  }
+  std::mutex _m;
+  std::condition_variable _cv;
+  bool _end = false, _seen = false;
+  double _at;
+  std::thread _watch;
+};
 
 }  // namespace
 
@@ -290,6 +328,7 @@ struct Enhance::Work {
     // (counted before it begins: a piece that takes the app with it counts too)
     State next = was;
     next.tries++, next.begun = 1;
+    Standstill still;
     bool last = false, ok = save(next);
     if (ok && make(next, last)) {
       next.tries = 0, next.begun = 0;
@@ -307,7 +346,9 @@ struct Enhance::Work {
     }
     // What was half done takes no more room, and what was no fault of the piece's does not count.
     placed = false;
-    const bool stopped = why.empty() || (stop && !full && !changed);
+    const bool stood = !why.empty() && !full && !changed && still.seen();
+    if (stood) KP_LOGI("enhancing: %s, after the app stood still", why.c_str());
+    const bool stopped = why.empty() || stood || (stop && !full && !changed);
     next = at, next.tries = was.tries + 1, next.begun = 0;
     if (stopped || full) next.tries = was.tries;
     if (changed) {

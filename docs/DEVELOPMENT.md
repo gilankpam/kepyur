@@ -617,7 +617,9 @@ same to the last byte. Being killed does not count as an error; the app crashing
 
 **Errors** (`pauseAfter`). Another app may have the video chip for a while. So after an error everything is closed, and that
 recording is tried again a minute later, then half an hour later (`enhanced.tries`; the others go on meanwhile). At the third in
-a row it is given up: it stays raw, and what was made of it goes. A piece that comes out starts the count anew.
+a row it is given up: it stays raw, and what was made of it goes. A piece that comes out starts the count anew. An error in a
+piece during which the app stood still for over 2 s is no error: a phone that freezes the app can leave the encoder hanging (seen
+once on the vivo V2413, in three freezes), and it goes straight on with a new one. A freeze during the last check still counts.
 
 **When** (`EnhanceRules.kt`, `EnhanceLoop.kt`; `Enhancer` is the thread). Oldest first; not while the live picture is in front or a
 recording is made, under 20 % battery without a charger, from Android's thermal status "moderate" on until it is "none", or

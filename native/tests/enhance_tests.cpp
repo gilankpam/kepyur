@@ -106,6 +106,7 @@ struct Bad {  // what is wrong with the encoder
   int broken_from = -1;  // a picture, counted over all the encoders made
   int broken_times = 0;
   bool dies = false;     // ... and takes the app with it
+  bool freezes = false;  // ... after the app stood still
   uint8_t profile = 0x64;
   bool drops = false;    // leaves out its 100th
   size_t size = 40;
@@ -119,6 +120,7 @@ public:
   bool put(const uint8_t *nv12, uint64_t pts) override {
     if (_bad.broken_from >= 0 && _n == _bad.broken_from && _bad.broken_times > 0) {
       if (_bad.dies) _exit(0);
+      if (_bad.freezes) raise(SIGSTOP);
       return _bad.broken_times--, false;
     }
     if (_n == 0) _out.push_back({{0, 0, 0, 1, 0x67, _bad.profile, 1, 0x1e, 0xac, 0, 0, 0, 1, 0x68, 0xeb, 0xe3}, 0, false, true});
@@ -423,6 +425,28 @@ void being_killed_does_not_count() {
   CHECK(e->piece().done == 2);
 }
 
+// A phone freezes an app that nobody sees, and the video chip may then have lost it.
+void standing_still_does_not_count() {
+  const Tape t(1100);
+  Job whole(t), j(t);
+  CHECK(to_the_end(*whole.open()).what == Enhance::Step::kDone);
+  j.bad = {.broken_from = 30, .broken_times = 3, .freezes = true};
+  std::fflush(stdout);
+  const pid_t app = fork();
+  if (app == 0) {
+    int k = 0;
+    while (k < 3 && j.open()->piece().what == Enhance::Step::kStopped) k++;
+    _exit(k == 3 && to_the_end(*j.open()).what == Enhance::Step::kDone ? 0 : 1);
+  }
+  int status = 0, frozen = 0;
+  while (waitpid(app, &status, WUNTRACED) == app && WIFSTOPPED(status)) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2300));
+    kill(app, SIGCONT), frozen++;
+  }
+  CHECK(frozen == 3 && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+  CHECK(j.video() == whole.video());
+}
+
 void a_recording_that_cannot_be_read() {
   const Tape t(1100);
   Job j(t);
@@ -568,7 +592,7 @@ void no_room() {
 constexpr TestCase kCases[] = {
     KP_CASE(frame_for_frame), KP_CASE(a_whole_number_of_pieces), KP_CASE(killed_anywhere_it_comes_out_the_same), KP_CASE(a_kill_costs_one_piece),
     KP_CASE(half_a_state_file), KP_CASE(other_parameters_start_over), KP_CASE(three_failures_give_up),
-    KP_CASE(one_that_takes_the_app_with_it_is_given_up), KP_CASE(being_killed_does_not_count),
+    KP_CASE(one_that_takes_the_app_with_it_is_given_up), KP_CASE(being_killed_does_not_count), KP_CASE(standing_still_does_not_count),
     KP_CASE(a_recording_that_cannot_be_read), KP_CASE(a_picture_the_encoder_leaves_out),
     KP_CASE(a_stop_is_no_failure), KP_CASE(a_stop_before_it_begins_counts), KP_CASE(stop_is_quick), KP_CASE(static_is_passed_on),
     KP_CASE(a_field_without_notes_or_a_note_without_its_field), KP_CASE(no_room),
