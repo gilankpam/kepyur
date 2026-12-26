@@ -1,0 +1,288 @@
+// The enhanced version of a recording, in pieces. See enhance.h.
+#include "enhance.h"
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <zlib.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <cstddef>
+#include <cstdio>
+#include <cstring>
+#include <deque>
+
+#include "lost_fields.h"
+
+namespace kp {
+
+namespace {
+
+constexpr size_t kReach = Repair::kReach;
+// Fields repaired in one go. With the kReach either side it is what is in memory at a time: 30 pictures, 20 MB.
+constexpr size_t kBatch = 12;
+constexpr uint64_t kSame = 2;  // ticks: two times of one field may be so far apart, the codecs count in microseconds
+
+// How far it is, on the disk. (Little-endian, as every machine it is for.)
+struct State {
+  char magic[4] = {'K', 'P', 'E', 'N'};
+  uint32_t repair = Repair::kVersion;
+  uint32_t done = 0;      // pieces
+  uint32_t pictures = 0;
+  uint32_t tries = 0;     // ... at the next piece
+  uint32_t again = 0;     // 1: begun anew, for an encoder that changed
+  uint64_t mp4 = 0, index = 0;  // bytes that are good
+  uint64_t last = 0, from = 0;  // the times of the last picture made, and of the first that the next one looks at
+  uint32_t none = 0, crc = 0;
+  uint32_t sum() const { return static_cast<uint32_t>(crc32(0, reinterpret_cast<const Bytef *>(this), offsetof(State, crc))); }
+};
+static_assert(sizeof(State) == 64);
+
+bool is_full(int error) { return error == ENOSPC || error == EDQUOT || error == EFBIG; }
+
+uint64_t size_of(int fd) {
+  struct stat s;
+  return fstat(fd, &s) == 0 ? static_cast<uint64_t>(s.st_size) : 0;
+}
+
+}  // namespace
+
+struct Enhance::Work {
+  const std::unique_ptr<FieldSource> source;
+  const MakeEncoder make_encoder;
+  const Files files;
+  const VideoShape shape;
+  const int fps, threads;
+  const NotesReader notes;
+  const std::vector<bool> lost;
+  std::atomic<bool> stop = false;
+
+  State at;                // as on the disk
+  bool opened = false;
+  bool placed = false;     // the source, the files and what follows are where `at` says
+  std::unique_ptr<Mp4Writer> mp4;
+  std::unique_ptr<Repair> repair;
+  std::vector<RepairField> hand;             // the fields around the ones in work
+  std::vector<std::vector<uint8_t>> as_was;  // the pictures of those that are not repaired; empty: it is
+  size_t written = 0;      // of the hand: these are made
+  bool ended = false;      // the source has no more
+  std::vector<StoredField> chunk;  // the notes at hand, and which they are
+  size_t chunk_at = 0, note = 0;
+
+  // of the piece in work
+  std::string why;         // what went wrong
+  bool full = false;       // ... and that was for want of room
+  bool changed = false;    // the encoder has other parameters than the file
+  bool config = false;
+  std::deque<uint64_t> due;  // the times of what the encoder has
+
+  Work(std::unique_ptr<FieldSource> s, MakeEncoder m, Files f, VideoShape v, int rate, int n)
+      : source(std::move(s)), make_encoder(std::move(m)), files(std::move(f)), shape(v), fps(rate), threads(n), notes(files.notes_fd), lost(lost_fields(notes)) {}
+
+  bool fail(const std::string &what, bool room = false) {
+    if (why.empty()) why = what, full = room;
+    return false;
+  }
+  bool failed_here() { return fail(std::strerror(errno), is_full(errno)); }
+
+  void open() {
+    opened = true;
+    State s;
+    const State ours;
+    const int fd = ::open(files.state_path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return;
+    if (read(fd, &s, sizeof s) == sizeof s && !std::memcmp(s.magic, ours.magic, 4) && s.repair == ours.repair && s.crc == s.sum() &&
+        s.mp4 <= size_of(files.mp4_fd) && s.index <= size_of(files.index_fd))
+      at = s;
+    close(fd);
+  }
+
+  // The old one stays until the new one is on the disk.
+  bool save(State s) {
+    s.crc = s.sum();
+    const std::string next = files.state_path + ".new";
+    const int fd = ::open(next.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    if (fd < 0) return failed_here();
+    errno = 0;
+    const bool ok = (write(fd, &s, sizeof s) == sizeof s && fsync(fd) == 0) || failed_here();
+    close(fd);
+    if (ok && rename(next.c_str(), files.state_path.c_str()) == 0) return at = s, true;
+    if (ok) failed_here();
+    unlink(next.c_str());
+    return false;
+  }
+
+  bool place() {
+    if (shape.width != 720 || shape.height / 2 < Repair::kLeastRows) return fail("a picture of another size");
+    mp4 = std::make_unique<Mp4Writer>(files.mp4_fd, files.index_fd, shape);
+    if (!mp4->resume(at.mp4, at.index)) return fail(mp4->error(), mp4->full());
+    repair = std::make_unique<Repair>(shape.height / 2, threads);
+    hand.clear(), as_was.clear(), chunk.clear();
+    written = 0, ended = false;
+    note = 0;
+    while (note + NotesWriter::kChunk < notes.fields() && notes.pts(note + NotesWriter::kChunk) <= at.from) note += NotesWriter::kChunk;
+    if (!source->go_to(at.from)) return fail(source->error());
+    return placed = true;
+  }
+
+  // The number of the notes of the field at `pts`; -1: it has none. The fields come in order.
+  int64_t noted(uint64_t pts) {
+    for (; note < notes.fields(); note++) {
+      if (note < chunk_at || note >= chunk_at + chunk.size()) {
+        const size_t n = std::min(NotesWriter::kChunk, notes.fields() - note);
+        chunk_at = note;
+        if (!notes.read(note, n, chunk)) chunk.assign(n, {});  // (damaged: of a time that is no field's, and no rows)
+      }
+      const StoredField &f = chunk[note - chunk_at];
+      if (f.rows.empty() || f.pts + kSame < pts) continue;
+      return f.pts <= pts + kSame ? static_cast<int64_t>(note++) : -1;
+    }
+    return -1;
+  }
+
+  bool read_one() {
+    std::vector<uint8_t> nv12;
+    uint64_t pts = 0;
+    if (!source->next(nv12, pts)) {
+      ended = true;
+      return source->error().empty() || fail(source->error());
+    }
+    if (nv12.size() != static_cast<size_t>(shape.width * shape.height * 3 / 2)) return fail("a picture of another size");
+    const int64_t n = noted(pts);
+    StoredField f;
+    if (n >= 0) f = std::move(chunk[static_cast<size_t>(n) - chunk_at]);
+    const bool repaired = f.rows.size() == static_cast<size_t>(shape.height / 2) && !lost[static_cast<size_t>(n)];
+    f.pts = pts;
+    hand.push_back(field_of(nv12.data(), shape.height, std::move(f)));
+    hand.back().lost = !repaired;
+    as_was.push_back(repaired ? std::vector<uint8_t>{} : std::move(nv12));
+    if (at.done && pts <= at.last) written = hand.size();
+    return true;
+  }
+
+  bool write_ready(VideoEncoder &encoder, bool wait) {
+    for (Encoded e; encoder.take(e, wait);) {
+      if (e.config) {
+        const auto sps = unit_of(e.data, 7), pps = unit_of(e.data, 8);
+        config = true;
+        if (mp4->bytes() == 0 ? !mp4->begin(sps, pps) : !mp4->begins_with(sps, pps)) {
+          changed = mp4->error().empty();
+          return fail(changed ? "the encoder changed" : mp4->error(), mp4->full());
+        }
+        continue;
+      }
+      if (!config) return fail("the encoder gave no parameters");
+      if (due.empty() || e.pts > due.front() + kSame || e.pts + kSame < due.front()) return fail("the encoder left out a picture");
+      if (!mp4->add(e.data, due.front(), e.key)) return fail(mp4->error(), mp4->full());
+      due.pop_front();
+    }
+    return true;
+  }
+
+  // The next kPiece pictures, or what is left. false: stopped, or `why`.
+  bool make(State &next, bool &last) {
+    if (!placed && !place()) return false;
+    std::unique_ptr<VideoEncoder> encoder;
+    std::vector<uint8_t> nv12(static_cast<size_t>(shape.width * shape.height * 3 / 2));
+    config = false, due.clear();
+    size_t made = 0;
+    while (made < kPiece) {
+      if (written > kReach) {
+        const auto old = static_cast<std::ptrdiff_t>(written - kReach);
+        hand.erase(hand.begin(), hand.begin() + old), as_was.erase(as_was.begin(), as_was.begin() + old);
+        written = kReach;
+      }
+      while (!ended && hand.size() < written + std::min(kBatch, kPiece - made) + kReach)
+        if (stop || !read_one()) return false;
+      const size_t count = std::min({kBatch, kPiece - made, hand.size() - written});
+      if (!count) break;
+      if (!encoder) {
+        encoder = make_encoder();
+        if (!encoder || !encoder->start(shape.width, shape.height, fps, kBits)) return fail("the video encoder did not start");
+      }
+      const bool whole = repair->run(hand, written, count, [&](size_t i, const uint8_t *i420) {
+        if (!why.empty()) return;
+        const uint8_t *p = nv12.data();
+        if (as_was[i].empty()) picture_of(i420, shape.height, nv12.data());
+        else p = as_was[i].data();
+        due.push_back(hand[i].notes.pts);
+        if (encoder->put(p, hand[i].notes.pts)) write_ready(*encoder, false);
+        else fail("the video encoder failed");
+      }, stop);
+      if (!whole || !why.empty()) return false;
+      written += count, made += count;
+    }
+    if (encoder) {
+      encoder->end();
+      if (!write_ready(*encoder, true)) return false;
+      if (!due.empty()) return fail("the encoder left out a picture");
+      if (fdatasync(files.mp4_fd) || fdatasync(files.index_fd)) return failed_here();
+      next.done++, next.pictures += static_cast<uint32_t>(made);
+      next.mp4 = mp4->bytes(), next.index = mp4->index_bytes();
+      next.last = hand[written - 1].notes.pts, next.from = hand[written - std::min(written, kReach)].notes.pts;
+    }
+    if (!next.pictures) return fail("no pictures");
+    last = ended && written == hand.size();
+    return true;
+  }
+
+  Step piece() {
+    using enum Step::What;
+    if (!opened) open();
+    const State was = at;
+    Step s{kFailed, static_cast<int>(was.done), 0, 0, ""};
+    const auto told = [&](Step::What what) {
+      s.what = what, s.done = static_cast<int>(at.done), s.why = why;
+      s.pieces = std::max(static_cast<int>((notes.fields() + kPiece - 1) / kPiece), s.done + (what != kDone));
+      if (what == kDone) s.pieces = s.done;
+      return s;
+    };
+    why.clear(), full = changed = false;
+    if (stop.exchange(false)) return told(kStopped);
+    if (was.tries >= kTries) return why = "it was tried " + std::to_string(kTries) + " times", told(kFailed);
+    // (counted before it begins: a piece that takes the app with it counts too)
+    State next = was;
+    next.tries++;
+    bool last = false, ok = save(next);
+    if (ok && make(next, last)) {
+      next.tries = 0;
+      ok = save(next);
+      if (ok && !last) return told(kMore);
+      if (ok) {
+        placed = false;  // (the file has its end now)
+        errno = 0;
+        const Finished f = finish_mp4(files.mp4_fd, files.index_fd);
+        s.seconds = f.seconds;
+        if (f.ok && f.samples == static_cast<int>(at.pictures)) return told(kDone);
+        fail(errno ? std::strerror(errno) : "the video is not whole", is_full(errno));
+        next = at, next.tries = was.tries + 1;
+      }
+    }
+    // What was half done takes no more room, and what was no fault of the piece's does not count.
+    placed = false;
+    const bool stopped = why.empty() || (stop && !full && !changed);
+    next = at, next.tries = was.tries + 1;
+    if (stopped || full) next.tries = was.tries;
+    if (changed) {
+      next = State{};
+      if (was.again) next = was, next.tries = kTries;
+      next.again = 1;
+    }
+    if (ftruncate(files.mp4_fd, static_cast<off_t>(next.mp4)) || ftruncate(files.index_fd, static_cast<off_t>(next.index))) failed_here();
+    const std::string first = why;
+    save(next), at = next;  // (if it cannot be saved, on the disk it counts as one more try)
+    why = first;
+    if (stopped) return stop = false, why.clear(), told(kStopped);
+    if (full) return why = "full", told(kFailed);
+    return told(at.tries >= kTries ? kFailed : kMore);
+  }
+};
+
+Enhance::Enhance(std::unique_ptr<FieldSource> source, MakeEncoder encoder, Files files, VideoShape shape, int fps, int threads)
+    : _w(std::make_unique<Work>(std::move(source), std::move(encoder), std::move(files), shape, fps, threads)) {}
+Enhance::~Enhance() = default;
+Enhance::Step Enhance::piece() { return _w->piece(); }
+void Enhance::stop() { _w->stop = true; }
+
+}  // namespace kp

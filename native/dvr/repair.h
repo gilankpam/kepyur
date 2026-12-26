@@ -42,6 +42,7 @@ void picture_of(const uint8_t *i420, int height, uint8_t *nv12);
 class Repair {
 public:
   static constexpr int kVersion = 1;  // raised with every change that makes another picture: pieces of two do not match
+  static constexpr int kLeastRows = 160;  // of a field: with less there is no room for the motion's patches
   static constexpr int kReach = 9;    // a repaired field depends on so many either side
 
   Repair(int rows, int threads);

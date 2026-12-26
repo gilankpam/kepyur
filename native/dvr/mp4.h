@@ -20,6 +20,9 @@ VideoShape shape_of(int width, int height, bool wide);
 
 constexpr int kClock = 90000;  // the ticks of a second that times are in
 
+// The first unit of a type in what an encoder gave (Annex B), without its start code; empty: there is none.
+std::span<const uint8_t> unit_of(std::span<const uint8_t> annexb, int type);
+
 class Mp4Writer {
 public:
   // Both files empty, open for reading too, and the caller's to close. finish_mp4() makes the file whole.
@@ -29,7 +32,12 @@ public:
   // A picture, its units behind start codes (Annex B), at a time later than the one before. false: it could not be
   // written, and none after it will be (error()); what came before is safe.
   bool add(std::span<const uint8_t> annexb, uint64_t pts90k, bool key);
+  // Instead of begin(): goes on with files of which so much is good; the rest is cut off.
+  bool resume(uint64_t mp4_bytes, uint64_t index_bytes);
+  // Does the file have these parameters, and this shape? (All its pictures share them.)
+  bool begins_with(std::span<const uint8_t> sps, std::span<const uint8_t> pps) const;
   uint64_t bytes() const { return _bytes; }  // written to the video so far
+  uint64_t index_bytes() const { return _index_bytes; }
   const std::string &error() const { return _error; }
   bool full() const { return _full; }  // ... and that was for want of room
 
@@ -37,7 +45,7 @@ private:
   bool write_all(int fd, const void *p, size_t n);
   int _mp4, _index;
   VideoShape _shape;
-  uint64_t _bytes = 0;
+  uint64_t _bytes = 0, _index_bytes = 0;
   std::string _error;
   bool _full = false;
 };

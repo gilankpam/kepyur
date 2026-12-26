@@ -171,6 +171,46 @@ VideoShape shape_of(int width, int height, bool wide) {
   return {width, height, static_cast<int>(w / d), static_cast<int>(h / d)};
 }
 
+std::span<const uint8_t> unit_of(std::span<const uint8_t> x, int type) {
+  for (size_t i = 0; i + 3 < x.size(); i++) {
+    if (x[i] || x[i + 1] || x[i + 2] != 1 || (x[i + 3] & 31) != type) continue;
+    const size_t from = i + 3;
+    size_t to = from;
+    while (to < x.size() && !(to + 3 <= x.size() && !x[to] && !x[to + 1] && x[to + 2] <= 1)) to++;
+    return {x.data() + from, to - from};
+  }
+  return {};
+}
+
+namespace {
+std::vector<uint8_t> head_of(const VideoShape &shape, std::span<const uint8_t> sps, std::span<const uint8_t> pps) {  // the index's
+  Header h;
+  h.width = shape.width, h.height = shape.height, h.par_w = shape.par_w, h.par_h = shape.par_h;
+  h.sps = static_cast<uint32_t>(sps.size()), h.pps = static_cast<uint32_t>(pps.size());
+  std::vector<uint8_t> b(sizeof h);
+  std::memcpy(b.data(), &h, sizeof h);
+  b.insert(b.end(), sps.begin(), sps.end()), b.insert(b.end(), pps.begin(), pps.end());
+  return b;
+}
+}  // namespace
+
+bool Mp4Writer::resume(uint64_t mp4_bytes, uint64_t index_bytes) {
+  const auto cut = [&](int fd, uint64_t size) {
+    const off_t end = lseek(fd, 0, SEEK_END);
+    if (end >= 0 && static_cast<uint64_t>(end) < size) return _error = "less is there than was written", false;
+    if (end >= 0 && ftruncate(fd, static_cast<off_t>(size)) == 0 && lseek(fd, 0, SEEK_END) >= 0) return true;
+    return _error = std::strerror(errno), false;
+  };
+  _bytes = mp4_bytes, _index_bytes = index_bytes;
+  return cut(_mp4, mp4_bytes) && cut(_index, index_bytes);
+}
+
+bool Mp4Writer::begins_with(std::span<const uint8_t> sps, std::span<const uint8_t> pps) const {
+  const std::vector<uint8_t> want = head_of(_shape, sps, pps);
+  std::vector<uint8_t> is(want.size());
+  return read_at(_index, is.data(), is.size(), 0) == is.size() && is == want;
+}
+
 bool Mp4Writer::write_all(int fd, const void *p, size_t n) {
   if (!_error.empty()) return false;
   for (size_t done = 0; done < n;) {
@@ -191,13 +231,9 @@ bool Mp4Writer::begin(std::span<const uint8_t> sps, std::span<const uint8_t> pps
     _error = "the encoder gave no parameters";
     return false;
   }
-  Header h;
-  h.width = _shape.width, h.height = _shape.height, h.par_w = _shape.par_w, h.par_h = _shape.par_h;
-  h.sps = static_cast<uint32_t>(sps.size()), h.pps = static_cast<uint32_t>(pps.size());
-  const std::vector<uint8_t> front = beginning(0);
-  _bytes = front.size();
-  return write_all(_mp4, front.data(), front.size()) && write_all(_index, &h, sizeof h) && write_all(_index, sps.data(), sps.size()) &&
-         write_all(_index, pps.data(), pps.size());
+  const std::vector<uint8_t> front = beginning(0), head = head_of(_shape, sps, pps);
+  _bytes = front.size(), _index_bytes = head.size();
+  return write_all(_mp4, front.data(), front.size()) && write_all(_index, head.data(), head.size());
 }
 
 bool Mp4Writer::add(std::span<const uint8_t> x, uint64_t pts90k, bool key) {
@@ -227,7 +263,7 @@ bool Mp4Writer::add(std::span<const uint8_t> x, uint64_t pts90k, bool key) {
   if (b.empty()) return _error.empty();
   const Sample s{static_cast<uint32_t>(b.size()) | (key ? kKey : 0), pts90k};
   if (!write_all(_mp4, b.data(), b.size()) || !write_all(_index, &s, sizeof s)) return false;
-  _bytes += b.size();
+  _bytes += b.size(), _index_bytes += sizeof s;
   return true;
 }
 

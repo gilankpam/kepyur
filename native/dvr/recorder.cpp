@@ -14,16 +14,6 @@ namespace {
 double now_s() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 // A unit of `type` out of Annex B, without its start code.
-std::span<const uint8_t> unit(const std::vector<uint8_t> &x, int type) {
-  for (size_t i = 0; i + 3 < x.size(); i++) {
-    if (x[i] || x[i + 1] || x[i + 2] != 1 || (x[i + 3] & 31) != type) continue;
-    const size_t from = i + 3;
-    size_t to = from;
-    while (to < x.size() && !(to + 3 <= x.size() && !x[to] && !x[to + 1] && x[to + 2] <= 1)) to++;
-    return {x.data() + from, to - from};
-  }
-  return {};
-}
 }  // namespace
 
 uint64_t FieldClock::pts90k(double at_s, double wall_s) {
@@ -107,7 +97,7 @@ void Recorder::end_with(const std::string &why) {
 bool Recorder::write_ready(bool wait) {
   for (Encoded e; _encoder->take(e, wait);) {
     if (e.config) {
-      if (_mp4->bytes() == 0 && !_mp4->begin(unit(e.data, 7), unit(e.data, 8))) return false;
+      if (_mp4->bytes() == 0 && !_mp4->begin(unit_of(e.data, 7), unit_of(e.data, 8))) return false;
     } else if (!_mp4->add(e.data, e.pts, e.key)) {
       return false;
     }
