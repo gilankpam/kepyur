@@ -16,7 +16,8 @@ class EnhanceLoopTest {
         val log = ArrayList<String>()
         var hand: String? = null
         var onPiece: () -> String? = { null }   // what comes of a piece instead of its being made
-        var whole = true; var opens = ""
+        var check = Check.LIKE; var opens = ""
+        val tries = HashMap<String, Int>(); val due = HashMap<String, Double>()
         var clock = 0.0
         override fun seconds() = clock
         override fun world() = world
@@ -25,16 +26,28 @@ class EnhanceLoopTest {
         override fun piece(): Piece {
             clock += 5
             val id = hand!!; val n = done[id] ?: 0
-            onPiece()?.let { return if (it == "stopped") Piece("stopped", n, 3, 0.0, "") else Piece("failed", n, 3, 0.0, it) }
+            onPiece()?.let { return when {
+                it == "stopped" -> Piece("stopped", n, 3, 0.0, "")
+                it.startsWith("again: ") -> Piece("more", n, 3, 0.0, it)
+                else -> Piece("failed", n, 3, 0.0, it)
+            } }
+            if (n == 3) return Piece("done", 3, 3, 30.0, "")   // (made before, and not checked)
             done[id] = n + 1
             log += "$id ${n + 1}"
             return Piece(if (n + 1 == 3) "done" else "more", n + 1, 3, 30.0, "")
         }
         override fun close() { if (hand != null) log += "close"; hand = null }
-        override fun finish(r: Recording, seconds: Double): Boolean {
-            if (whole) set(r.copy(enhanced = Enhanced("e", "e", 1)))
-            return whole
+        override fun finish(r: Recording, seconds: Double): Check {
+            if (check == Check.LIKE) set(r.copy(enhanced = Enhanced("e", "e", 1)))
+            return check
         }
+        override fun ready(r: Recording) = clock >= (due[r.id] ?: 0.0)
+        override fun trouble(r: Recording): Boolean {
+            val n = (tries[r.id] ?: 0) + 1; tries[r.id] = n
+            due[r.id] = clock + (pauseAfter(n) ?: return false)
+            return true
+        }
+        override fun fine(r: Recording) { tries.remove(r.id); due.remove(r.id) }
         override fun leave(r: Recording, why: String) = set(r.copy(leave = why))
         override fun drop(r: Recording) { done.remove(r.id); log += "drop ${r.id}" }
         private fun set(r: Recording) { list[list.indexOfFirst { it.id == r.id }] = r }
@@ -70,17 +83,57 @@ class EnhanceLoopTest {
     }
 
     @Test fun `one that is not what it should be is left`() {
-        val p = Phone(rec("a", 1)).apply { whole = false }
+        val p = Phone(rec("a", 1)).apply { check = Check.DIFFERENT }
         assertEquals(Next.End, EnhanceLoop(p).all())
         assertEquals("failed", p.list[0].leave)
     }
 
-    @Test fun `one that does not open is tried again, then left`() {
-        val p = Phone(rec("a", 1)).apply { opens = "no decoder" }; val l = EnhanceLoop(p)
-        assertEquals(Next.Go, l.step()); assertEquals("", p.list[0].leave)
-        assertEquals(Next.Go, l.step()); assertEquals("", p.list[0].leave)
-        assertEquals(Next.Go, l.step()); assertEquals("failed", p.list[0].leave)
-        assertEquals(Next.End, l.step())
+    /** Three times, a minute and then half an hour apart, and only then it is left. */
+    private fun givesUpSlowly(p: Phone) {
+        for (pause in listOf(60, 1800)) {
+            assertEquals(Next.Waits(Wait.LATER), EnhanceLoop(p).all()); assertNull(p.hand)
+            p.clock += pause - 1; assertEquals(Next.Waits(Wait.LATER), EnhanceLoop(p).all()); assertEquals("", p.list[0].leave)
+            p.clock += 1
+        }
+        assertEquals(Next.End, EnhanceLoop(p).all()); assertEquals("failed", p.list[0].leave)
+    }
+
+    @Test fun `one that does not open is tried again later, then left`() = givesUpSlowly(Phone(rec("a", 1)).apply { opens = "no decoder" })
+    @Test fun `one that cannot be read back is tried again later, then left`() = givesUpSlowly(Phone(rec("a", 1)).apply { check = Check.UNREADABLE })
+
+    @Test fun `after an error it is opened anew, later, and goes on where it was`() {
+        val p = Phone(rec("a", 1)); val l = EnhanceLoop(p)
+        l.step(); p.onPiece = { "again: the video decoder broke" }
+        assertEquals(Next.Waits(Wait.LATER), l.all()); assertNull(p.hand)
+        p.onPiece = { null }; p.clock += 60
+        assertEquals(Next.End, l.all())
+        assertEquals(listOf("open a", "a 1", "close", "open a", "a 2", "a 3", "close"), p.log)
+        assertTrue(p.tries.isEmpty())
+    }
+
+    @Test fun `the others do not wait for one in trouble`() {
+        val p = Phone(rec("a", 1), rec("b", 2)); val l = EnhanceLoop(p)
+        p.onPiece = { if (p.hand == "a") "again: the video decoder broke" else null }
+        assertEquals(Next.Waits(Wait.LATER), l.all())
+        assertNull(p.list[0].enhanced); assertTrue(p.list[1].enhanced != null)
+    }
+
+    @Test fun `watching stops the last look at it, and that is no trouble`() {
+        val p = Phone(rec("a", 1)).apply { check = Check.STOPPED }; val l = EnhanceLoop(p)
+        l.step(); l.step(); assertEquals(Next.Go, l.step())
+        assertTrue(p.tries.isEmpty()); assertEquals("", p.list[0].leave)
+        p.check = Check.LIKE
+        assertEquals(Next.End, l.all()); assertTrue(p.list[0].enhanced != null)
+    }
+
+    @Test fun `closed under it, the next one is opened anew`() {   // (the one before it, just done, was deleted)
+        val p = Phone(rec("a", 1), rec("b", 2)); val l = EnhanceLoop(p)
+        repeat(4) { l.step() }
+        assertEquals("b", p.hand)
+        var closed = true; p.onPiece = { if (closed) "stopped" else null }
+        l.step(); assertNull(p.hand); closed = false
+        assertEquals(Next.End, l.all())
+        assertTrue(p.list.all { it.enhanced != null })
     }
 
     @Test fun `no room, before it and in the middle`() {

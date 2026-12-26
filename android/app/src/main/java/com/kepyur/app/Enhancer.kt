@@ -56,11 +56,11 @@ object Enhancer {
 
     /** On Dvr's file thread: nothing works on this recording's files any more. */
     fun letGo(id: String) {
-        if (progress?.id != id && open != id) return
+        if (open != id) return
         Native.enhanceStop()
         synchronized(lock) { Native.enhanceClose(); open = null }
     }
-    @Volatile private var open: String? = null
+    @Volatile private var open: String? = null   // the one whose files are in use, from before they are opened
 
     private fun loop(app: Context, host: Host) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)   // (its native threads are started with it too)
@@ -102,7 +102,8 @@ object Enhancer {
             val w = PhoneWork(app)
             val q = w.list()
             queued = q.size
-            waiting = q.firstOrNull()?.let { waitsFor(w.world(), needBytes(it.seconds, it.mbit), waiting == Wait.HOT) }
+            val next = q.firstOrNull(w::ready)
+            waiting = (next ?: q.firstOrNull())?.let { waitsFor(w.world(), needBytes(it.seconds, it.mbit), waiting == Wait.HOT) } ?: Wait.LATER.takeIf { next == null }
             if (waiting == Wait.OFF) { progress = null; q.forEach { w.recordings.dropEnhanced(it) } }
             if (q.isEmpty() || waiting == Wait.OFF) return@execute dropJob(app)
             planJob(app)   // (first: the app may be killed at any time)
@@ -138,11 +139,13 @@ object Enhancer {
         }
 
         override fun open(r: Recording): String {
+            open = r.id
             val files: Pair<ParcelFileDescriptor?, ParcelFileDescriptor?> = onFiles { recordings.open(r) to recordings.beginEnhanced(r) }
             val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
             val (from, to) = files
-            val why = if (from == null || to == null) "no file" else synchronized(lock) {
-                Native.enhanceOpen(from.fd, to.fd, recordings.dir(r).path, r.wide, enhancedMbit(r.mbit), threads, crashed).also { if (it.isEmpty()) open = r.id }
+            val why = synchronized(lock) {
+                (if (from == null || to == null) "no file" else if (open == null) "it was deleted"
+                else Native.enhanceOpen(from.fd, to.fd, recordings.dir(r).path, r.wide, enhancedMbit(r.mbit), threads, crashed)).also { if (it.isNotEmpty()) open = null }
             }
             from?.close(); to?.close()
             Native.log("enhancing: ${r.name}: ${why.ifEmpty { "$threads threads" }}")
@@ -161,10 +164,13 @@ object Enhancer {
         }
         override fun close() = synchronized(lock) { Native.enhanceClose(); open = null }
 
-        override fun finish(r: Recording, seconds: Double): Boolean {
-            if (!recordings.isLike(r)) return false   // (seconds of reading: not on the files' thread, a recording could not begin)
-            return onFiles { recordings.endEnhanced(r, seconds, !prefs.keepOriginal) }
+        override fun finish(r: Recording, seconds: Double): Check {
+            val c = recordings.isLike(r) { watching || recording || stopping }   // (seconds of reading: not on the files' thread, a recording could not begin)
+            return if (c == Check.LIKE && !onFiles { recordings.endEnhanced(r, seconds, !prefs.keepOriginal) }) Check.UNREADABLE else c
         }
+        override fun ready(r: Recording) = recordings.tries(r).due(System.currentTimeMillis())
+        override fun trouble(r: Recording) = onFiles { recordings.trouble(r) }
+        override fun fine(r: Recording) = onFiles { recordings.fine(r) }
         override fun leave(r: Recording, why: String) { onFiles { recordings.leave(r, why) } }
         override fun drop(r: Recording) { onFiles { recordings.dropEnhanced(r) } }
     }

@@ -612,12 +612,17 @@ more (`dvr/lost_fields.h`) is passed on as it was recorded: it shows when the pi
 
 **Pieces** (`dvr/enhance.h`). 500 fields at a time, each with an encoder of its own, appended to the video. `enhanced.state`
 says what is safely on the disk; going on cuts the video back to that. So a kill costs one piece, and the file comes out the
-same to the last byte. A piece that ends three times in an error, or with the app crashing, is given up: the recording stays raw. Being killed
-does not count (`ApplicationExitInfo`; before Android 11 it does, there is no telling).
+same to the last byte. Being killed does not count as an error; the app crashing does
+(`ApplicationExitInfo`; before Android 11 both do, there is no telling).
+
+**Errors** (`pauseAfter`). Another app may have the video chip for a while. So after an error everything is closed, and that
+recording is tried again a minute later, then half an hour later (`enhanced.tries`; the others go on meanwhile). At the third in
+a row it is given up: it stays raw, and what was made of it goes. A piece that comes out starts the count anew.
 
 **When** (`EnhanceRules.kt`, `EnhanceLoop.kt`; `Enhancer` is the thread). Oldest first; not while the live picture is in front or a
 recording is made, under 20 % battery without a charger, from Android's thermal status "moderate" on until it is "none", or
-without room. Watching stops it within a field. `EnhanceService` (foreground, `mediaProcessing`, before Android 15 `dataSync`)
+without room. Watching stops it: a piece within a field, once the app's poll has said so (every 0.25 s); not while the video chip is
+opened (0.5 s on a vivo V2413). `EnhanceService` (foreground, `mediaProcessing`, before Android 15 `dataSync`)
 starts as the app is left; when Android refuses or kills it, `EnhanceJob` (persisted) goes on. While the app is hidden or the gallery is open,
 and nothing is recorded, the radio stays on its channel but does not decode (`Radio::set_rest`).
 

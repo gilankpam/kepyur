@@ -91,7 +91,7 @@ class Recordings(private val ctx: Context) {
     /** Newest first. One whose videos were deleted (in another app) goes. */
     fun all(): List<Recording> = read().filter { it.done }.mapNotNull { r ->
         val now = seen(r, !r.original || there(r.uri), r.enhanced == null || there(r.enhanced.uri))
-        if (now == null) dir(r).deleteRecursively()
+        if (now == null) { dropEnhanced(r); dir(r).deleteRecursively() }   // (what was begun of it is known by its folder alone)
         else if (now != r) try { write(now) } catch (e: Exception) { Native.log("recording: $e") }
         now
     }.sortedByDescending { it.startedMs }
@@ -104,15 +104,16 @@ class Recordings(private val ctx: Context) {
     fun hasNotes(r: Recording) = File(dir(r), "notes").length() > 0
     fun open(r: Recording): ParcelFileDescriptor? = runCatching { ctx.contentResolver.openFileDescriptor(Uri.parse(r.uri), "r") }.getOrNull()
 
-    /** The enhanced version's file, open: the one that was begun, or a new one. null: there is no place for it. It is known
-     *  by enhanced.uri beside the notes until it is whole. */
+    /** The enhanced version's file, open: the one that was begun, or a new one. null: not now, or there is no place for it. It
+     *  is known by enhanced.uri beside the notes until it is whole. */
     fun beginEnhanced(r: Recording): ParcelFileDescriptor? {
         val note = File(dir(r), "enhanced.uri")
         // (Android removes what was pending for a week)
         runCatching { note.readText() }.getOrNull()?.let { u ->
-            try { return ctx.contentResolver.openFileDescriptor(Uri.parse(u), "rw") } catch (e: Exception) { Native.log("enhancing: begun anew: $e") }
+            try { return ctx.contentResolver.openFileDescriptor(Uri.parse(u), "rw") }
+            catch (e: Exception) { val stays = there(u); Native.log("enhancing: ${if (stays) "not now" else "begun anew"}: $e"); if (stays) return null }
         }
-        dropEnhanced(r)
+        dropMade(r)
         var uri: Uri? = null
         return try {
             uri = newVideo(enhancedName(r.name), r.startedMs)
@@ -127,14 +128,18 @@ class Recordings(private val ctx: Context) {
     }
 
     /** Is the enhanced version what it should be: as many pictures as the recording, at the same times, and there to be
-     *  seen? Reads all of both. */
-    fun isLike(r: Recording): Boolean = try {
+     *  seen? Reads all of both; [stop] is asked all the while. */
+    fun isLike(r: Recording, stop: () -> Boolean): Check = try {
         val uri = Uri.parse(File(dir(r), "enhanced.uri").readText())
-        val was = times(Uri.parse(r.uri)); val now = times(uri)
-        if (was.isEmpty() || !was.contentEquals(now)) throw java.io.IOException("${now.size} pictures for ${was.size}")
-        if (!shows(uri, 0) || !shows(uri, now.last())) throw java.io.IOException("its pictures can't be read")
-        true
-    } catch (e: Exception) { Native.log("enhancing: ${r.name}: $e"); false }
+        val was = times(Uri.parse(r.uri), stop); val now = times(uri, stop)
+        when {
+            stop() -> Check.STOPPED
+            was.isEmpty() || now.isEmpty() -> throw java.io.IOException("no pictures")
+            !was.contentEquals(now) -> Check.DIFFERENT.also { Native.log("enhancing: ${r.name}: ${now.size} pictures for ${was.size}") }
+            !shows(uri, 0) || !shows(uri, now.last()) -> throw java.io.IOException("its pictures can't be read")
+            else -> Check.LIKE
+        }
+    } catch (e: Exception) { Native.log("enhancing: ${r.name}: $e"); Check.UNREADABLE }
 
     /** It is whole, and isLike(). It is shown, then written down, and only then the original goes, if it is to. */
     fun endEnhanced(r: Recording, seconds: Double, deleteOriginal: Boolean): Boolean {
@@ -143,7 +148,7 @@ class Recordings(private val ctx: Context) {
             val bytes = publish(uri, seconds)
             val e = r.copy(enhanced = Enhanced(uri.toString(), enhancedName(r.name), bytes))
             write(e)
-            clearWork(r)
+            clearWork(r); fine(r)
             if (deleteOriginal) {
                 ctx.contentResolver.delete(Uri.parse(r.uri), null, null)
                 write(e.copy(original = false))
@@ -154,22 +159,33 @@ class Recordings(private val ctx: Context) {
         return find(r.id)?.enhanced != null   // (all but the original's end)
     }
 
-    /** What was made of it so far. */
-    fun dropEnhanced(r: Recording) {
+    /** What was made of it so far, and that it had trouble. */
+    fun dropEnhanced(r: Recording) { dropMade(r); fine(r) }
+    private fun dropMade(r: Recording) {
         runCatching { File(dir(r), "enhanced.uri").readText() }.getOrNull()?.let { u -> runCatching { ctx.contentResolver.delete(Uri.parse(u), null, null) } }
         clearWork(r)
     }
     private fun clearWork(r: Recording) { for (f in listOf("enhanced.state", "enhanced.index", "enhanced.uri")) File(dir(r), f).delete() }
 
+    fun tries(r: Recording): Tries = runCatching { triesFile(r).readText() }.getOrNull()?.let(::decodeTries) ?: Tries()
+    /** One more try that came to nothing. false: it was the last. */
+    fun trouble(r: Recording): Boolean {
+        val t = tries(r).next(System.currentTimeMillis()) ?: return false
+        try { triesFile(r).writeText(encodeTries(t)) } catch (e: Exception) { Native.log("enhancing: $e") }
+        return true
+    }
+    fun fine(r: Recording) { triesFile(r).delete() }
+    private fun triesFile(r: Recording) = File(dir(r), "enhanced.tries")
+
     fun leave(r: Recording, why: String) = try { dropEnhanced(r); write(r.copy(leave = why)) } catch (e: Exception) { Native.log("enhancing: $e") }
 
     /** When each picture is shown, in microseconds. */
-    private fun times(uri: Uri): LongArray {
+    private fun times(uri: Uri, stop: () -> Boolean): LongArray {
         val x = MediaExtractor()
         try {
             x.setDataSource(ctx, uri, null)
             x.selectTrack(0)
-            return generateSequence { x.sampleTime.takeIf { it >= 0 }?.also { x.advance() } }.toList().toLongArray()
+            return generateSequence { x.sampleTime.takeIf { it >= 0 && !stop() }?.also { x.advance() } }.toList().toLongArray()
         } finally { x.release() }
     }
 

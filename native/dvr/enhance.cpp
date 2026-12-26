@@ -59,11 +59,12 @@ struct Enhance::Work {
   const VideoShape shape;
   const int fps, bits, threads;
   const NotesReader notes;
-  const std::vector<bool> lost;
   std::atomic<bool> stop = false;
 
   State at;                // as on the disk
   bool opened = false;
+  std::vector<bool> lost;  // (known: all notes are read for it, seconds for a long recording)
+  bool lost_known = false;
   bool placed = false;     // the source, the files and what follows are where `at` says
   std::unique_ptr<Mp4Writer> mp4;
   std::unique_ptr<Repair> repair;
@@ -85,7 +86,7 @@ struct Enhance::Work {
   std::deque<uint64_t> due;  // the times of what the encoder has
 
   Work(std::unique_ptr<FieldSource> s, MakeEncoder m, Files f, VideoShape v, int rate, int b, int n)
-      : source(std::move(s)), make_encoder(std::move(m)), files(std::move(f)), shape(v), fps(rate), bits(b), threads(n), notes(files.notes_fd), lost(lost_fields(notes)) {}
+      : source(std::move(s)), make_encoder(std::move(m)), files(std::move(f)), shape(v), fps(rate), bits(b), threads(n), notes(files.notes_fd) {}
 
   bool fail(const std::string &what, bool room = false) {
     std::lock_guard<std::mutex> l(m);
@@ -274,6 +275,7 @@ struct Enhance::Work {
   Step piece() {
     using enum Step::What;
     if (!opened) open();
+    if (!lost_known) lost = lost_fields(notes, &stop), lost_known = !stop;
     const State was = at;
     Step s{kFailed, static_cast<int>(was.done), 0, 0, ""};
     const auto told = [&](Step::What what) {

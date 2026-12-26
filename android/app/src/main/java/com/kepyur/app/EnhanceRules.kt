@@ -10,7 +10,7 @@ fun enhancedName(name: String): String = name.removeSuffix(".mp4") + " enhanced.
 /** What decides whether enhancing may run now. [thermal]: PowerManager's THERMAL_STATUS_... */
 data class World(val auto: Boolean, val recording: Boolean, val watching: Boolean, val battery: Int, val charging: Boolean,
                  val thermal: Int, val freeBytes: Long)
-enum class Wait { OFF, RECORDING, WATCHING, BATTERY, HOT, SPACE }
+enum class Wait { OFF, RECORDING, WATCHING, BATTERY, HOT, SPACE, LATER }   // LATER: after an error
 
 const val HOT_FROM = 2   // THERMAL_STATUS_MODERATE: "the user can tell"; and then only on again with none
 
@@ -46,6 +46,21 @@ fun seen(r: Recording, original: Boolean, enhanced: Boolean): Recording? {
  *  Else the system or the user ended it. */
 fun ownFault(reason: Int) = reason in 4..7
 
+/** Seconds until it is tried again, after [tries] that came to nothing; null: it is given up. Long, for what goes by itself: another
+ *  app that has the video chip, a camera for one. */
+fun pauseAfter(tries: Int): Int? = when (tries) { 1 -> 60; 2 -> 1800; else -> null }
+
+/** A recording's tries in a row that came to nothing, and when (by the phone's clock) the next one may be. */
+data class Tries(val n: Int = 0, val atMs: Long = 0) {
+    fun due(nowMs: Long) = nowMs >= atMs || atMs - nowMs > (pauseAfter(n) ?: 0) * 1000L   // (or the clock was put back)
+    fun next(nowMs: Long): Tries? = pauseAfter(n + 1)?.let { Tries(n + 1, nowMs + it * 1000L) }
+}
+fun encodeTries(t: Tries) = "${t.n} ${t.atMs}"
+fun decodeTries(s: String): Tries = s.trim().split(' ').map { it.toLongOrNull() }.let { (it + null + null).let { (n, at) -> if (n == null || at == null) Tries() else Tries(n.toInt(), at) } }
+
+/** Is an enhanced version what it should be? */
+enum class Check { LIKE, DIFFERENT, UNREADABLE, STOPPED }   // UNREADABLE: for now. STOPPED: nobody knows, it was not looked at to the end
+
 /** Auto enhance was set [on] or off: ask Android's own question, whether Kepyur may run in the background? Some phones stop it with
  *  the screen off otherwise. Once: a no stays a no. */
 fun asksBackground(on: Boolean, asked: Boolean, allowed: Boolean) = on && !asked && !allowed
@@ -71,6 +86,7 @@ fun enhanceLine(waiting: Wait?, p: Progress?, queued: Int): String = when {
     waiting == Wait.BATTERY -> "Waits for the charger: battery low"
     waiting == Wait.HOT -> "Waits for the phone to cool down"
     waiting == Wait.SPACE -> "Not enough space to enhance"
+    waiting == Wait.LATER -> "Will try again later"
     p == null -> ""
     else -> "Enhancing" + (if (queued > 1) " $queued recordings" else "") + when {
         p.secondsLeft < 0 -> ""

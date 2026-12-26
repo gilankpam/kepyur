@@ -1,4 +1,5 @@
 // Which fields are static alone (dvr/lost_fields.h), on what the decoder notes of signals made here.
+#include <atomic>
 #include <cstdio>
 
 #include "cases.h"
@@ -24,6 +25,8 @@ std::vector<bool> lost(const Seen &s) {
   CHECK(w.flush());
   const std::vector<bool> l = lost_fields(NotesReader(fileno(f)));
   CHECK(l.size() == s.at.size());
+  const std::atomic<bool> stop = true;
+  CHECK(lost_fields(NotesReader(fileno(f)), &stop).empty());
   std::fclose(f);
   return l;
 }

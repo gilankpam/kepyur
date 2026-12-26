@@ -34,10 +34,11 @@ Sum sum_of(const StoredField &f) {
 
 }  // namespace
 
-std::vector<bool> lost_fields(const NotesReader &notes) {
+std::vector<bool> lost_fields(const NotesReader &notes, const std::atomic<bool> *stop) {
   std::vector<Sum> all;
   std::vector<StoredField> some;
   for (size_t at = 0; at < notes.fields(); at += NotesWriter::kChunk) {
+    if (stop && *stop) return {};
     const size_t n = std::min(NotesWriter::kChunk, notes.fields() - at);
     if (notes.read(at, n, some))
       for (const StoredField &f : some) all.push_back(sum_of(f));

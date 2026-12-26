@@ -88,6 +88,7 @@ class EnhanceRulesTest {
         assertEquals("Waits for the charger: battery low", enhanceLine(Wait.BATTERY, Progress("a", 1, 9, 230), 1))
         assertEquals("Waits for the phone to cool down", enhanceLine(Wait.HOT, null, 1))
         assertEquals("Not enough space to enhance", enhanceLine(Wait.SPACE, null, 1))
+        assertEquals("Will try again later", enhanceLine(Wait.LATER, null, 1))
     }
 
     @Test fun `what is left is said of all that wait`() {
@@ -131,6 +132,15 @@ class EnhanceRulesTest {
         assertEquals(false, asksBackground(on = false, asked = false, allowed = false))
         assertEquals(false, asksBackground(on = true, asked = true, allowed = false))   // (the answer was no)
         assertEquals(false, asksBackground(on = true, asked = false, allowed = true))
+    }
+
+    @Test fun `after trouble it waits longer each time, then it is given up`() {
+        assertEquals(listOf(60, 1800, null), (1..3).map(::pauseAfter))
+        assertEquals(Tries(1, 61_000), Tries().next(1000)); assertEquals(Tries(2, 1_801_000), Tries(1, 1000).next(1000)); assertNull(Tries(2, 0).next(1000))
+        assertEquals(false, Tries(1, 61_000).due(60_999)); assertEquals(true, Tries(1, 61_000).due(61_000)); assertEquals(true, Tries().due(0))
+        assertEquals(true, Tries(1, 10_000_000).due(1000))   // (the phone's clock was put back)
+        assertEquals(Tries(2, 1_801_000), decodeTries(encodeTries(Tries(2, 1_801_000))))
+        for (bad in listOf("", "x", "1", "1 x")) assertEquals(Tries(), decodeTries(bad))
     }
 
     @Test fun `the enhanced video's name`() = assertEquals("Kepyur 2026-12-26 16.42.07 R1 enhanced.mp4", enhancedName(r.name))
