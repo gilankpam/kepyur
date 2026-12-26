@@ -32,10 +32,11 @@ public:
 class Enhance {
 public:
   static constexpr size_t kPiece = 500;  // fields: 10 s of PAL, 8.3 s of NTSC
-  static constexpr int kTries = 3;       // a piece that ended so often in an error, or in the app's death, is given up
+  static constexpr int kTries = 3;       // a piece that ended so often in an error, or with the app crashing, is given up
   struct Files {  // the enhanced video's; empty the first time. The caller's to close; the state is a file of its own.
     int notes_fd, mp4_fd, index_fd;
     std::string state_path;
+    bool crashed = true;  // how the app ended last: by a fault of its own, not killed by the system or the user
   };
   struct Step {
     enum What { kMore, kDone, kStopped, kFailed } what = kFailed;  // kMore: call again

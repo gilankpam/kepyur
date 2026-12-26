@@ -155,6 +155,7 @@ struct Job {
   std::string state;
   Log log;
   Bad bad;
+  bool crashed = true;
   explicit Job(const Tape &t, const std::vector<uint64_t> &extra = {}) : tape(t) {
     CHECK(mkdtemp(dir));
     state = std::string(dir) + "/enhanced.state";
@@ -166,7 +167,7 @@ struct Job {
   }
   std::unique_ptr<Enhance> open() {
     return std::make_unique<Enhance>(std::make_unique<TapeSource>(tape, log), [this] { return std::make_unique<SumEncoder>(tape.height, bad); },
-                                     Enhance::Files{notes.fd, mp4.fd, index.fd, state}, shape_of(kW, tape.height, false), 50, kBits, 4);
+                                     Enhance::Files{notes.fd, mp4.fd, index.fd, state, crashed}, shape_of(kW, tape.height, false), 50, kBits, 4);
   }
   Bytes state_bytes() const {
     Bytes b(4096);
@@ -391,12 +392,10 @@ void three_failures_give_up() {
   CHECK(e->piece().what == Enhance::Step::kFailed && j.open()->piece().what == Enhance::Step::kFailed);
 }
 
-void one_that_takes_the_app_with_it_is_given_up() {
-  const Tape t(1100);
-  Job j(t);
+void dies_in_its_second_piece(Job &j, int times) {
   CHECK(j.open()->piece().done == 1);
   j.bad = {.broken_from = 30, .broken_times = 1, .dies = true};
-  for (int k = 0; k < 3; k++) {
+  for (int k = 0; k < times; k++) {
     std::fflush(stdout);
     const pid_t app = fork();
     if (app == 0) to_the_end(*j.open()), _exit(1);
@@ -404,7 +403,24 @@ void one_that_takes_the_app_with_it_is_given_up() {
     waitpid(app, &status, 0);
     CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
   }
+}
+
+void one_that_takes_the_app_with_it_is_given_up() {
+  const Tape t(1100);
+  Job j(t);
+  dies_in_its_second_piece(j, 3);
   CHECK(j.open()->piece().what == Enhance::Step::kFailed);
+}
+
+void being_killed_does_not_count() {
+  const Tape t(1100);
+  Job j(t);
+  j.crashed = false;  // (it was the system, each time)
+  dies_in_its_second_piece(j, 5);
+  j.bad = {.broken_from = 30, .broken_times = 2};
+  const auto e = j.open();
+  CHECK(e->piece().what == Enhance::Step::kMore && e->piece().what == Enhance::Step::kMore);  // (its own errors do)
+  CHECK(e->piece().done == 2);
 }
 
 void a_recording_that_cannot_be_read() {
@@ -552,7 +568,8 @@ void no_room() {
 constexpr TestCase kCases[] = {
     KP_CASE(frame_for_frame), KP_CASE(a_whole_number_of_pieces), KP_CASE(killed_anywhere_it_comes_out_the_same), KP_CASE(a_kill_costs_one_piece),
     KP_CASE(half_a_state_file), KP_CASE(other_parameters_start_over), KP_CASE(three_failures_give_up),
-    KP_CASE(one_that_takes_the_app_with_it_is_given_up), KP_CASE(a_recording_that_cannot_be_read), KP_CASE(a_picture_the_encoder_leaves_out),
+    KP_CASE(one_that_takes_the_app_with_it_is_given_up), KP_CASE(being_killed_does_not_count),
+    KP_CASE(a_recording_that_cannot_be_read), KP_CASE(a_picture_the_encoder_leaves_out),
     KP_CASE(a_stop_is_no_failure), KP_CASE(a_stop_before_it_begins_counts), KP_CASE(stop_is_quick), KP_CASE(static_is_passed_on),
     KP_CASE(a_field_without_notes_or_a_note_without_its_field), KP_CASE(no_room),
 };

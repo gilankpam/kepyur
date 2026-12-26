@@ -458,7 +458,7 @@ JNIEXPORT jdouble JNICALL Java_com_kepyur_app_Native_dvrFinish(JNIEnv *env, jcla
   return s;
 }
 
-JNIEXPORT jstring JNICALL Java_com_kepyur_app_Native_enhanceOpen(JNIEnv *env, jclass, jint video, jint out, jstring dir, jboolean wide, jint mbit, jint threads) {
+JNIEXPORT jstring JNICALL Java_com_kepyur_app_Native_enhanceOpen(JNIEnv *env, jclass, jint video, jint out, jstring dir, jboolean wide, jint mbit, jint threads, jboolean crashed) {
   if (enhancing()) return env->NewStringUTF("already enhancing");
   auto e = std::make_shared<Enhancing>();
   e->fd[0] = fcntl(video, F_DUPFD_CLOEXEC, 0), e->fd[2] = fcntl(out, F_DUPFD_CLOEXEC, 0);
@@ -471,7 +471,7 @@ JNIEXPORT jstring JNICALL Java_com_kepyur_app_Native_enhanceOpen(JNIEnv *env, jc
   const char *d = env->GetStringUTFChars(dir, nullptr);
   const std::string state = std::string(d) + "/enhanced.state";
   env->ReleaseStringUTFChars(dir, d);
-  e->work = std::make_unique<Enhance>(std::move(source), ndk_encoder, Enhance::Files{e->fd[1], e->fd[2], e->fd[3], state}, shape_of(w, h, wide != 0), h == 576 ? 50 : 60, mbit * 1'000'000, threads);
+  e->work = std::make_unique<Enhance>(std::move(source), ndk_encoder, Enhance::Files{e->fd[1], e->fd[2], e->fd[3], state, crashed != 0}, shape_of(w, h, wide != 0), h == 576 ? 50 : 60, mbit * 1'000'000, threads);
   std::lock_guard<std::mutex> k(g_enhancing_m);
   g_enhancing = std::move(e);
   return env->NewStringUTF("");

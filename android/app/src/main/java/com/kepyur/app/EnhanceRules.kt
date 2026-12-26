@@ -42,6 +42,10 @@ fun seen(r: Recording, original: Boolean, enhanced: Boolean): Recording? {
     return if (!o && e == null) null else r.copy(original = o, enhanced = e, leave = if (r.enhanced != null && e == null) "deleted" else r.leave)
 }
 
+/** Did the app end by a fault of its own, for an ApplicationExitInfo's reason (CRASH, CRASH_NATIVE, ANR, INITIALIZATION_FAILURE)?
+ *  Else the system or the user ended it. */
+fun ownFault(reason: Int) = reason in 4..7
+
 /** The one in hand. [secondsLeft]: for all that wait, -1: not known yet. */
 data class Progress(val id: String, val done: Int, val pieces: Int, val secondsLeft: Int)
 

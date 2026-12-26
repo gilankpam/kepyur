@@ -1,5 +1,6 @@
 package com.kepyur.app
 
+import android.app.ActivityManager
 import android.app.job.JobInfo
 import android.app.job.JobScheduler
 import android.content.ComponentName
@@ -7,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.Process
@@ -140,11 +142,17 @@ object Enhancer {
             val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
             val (from, to) = files
             val why = if (from == null || to == null) "no file" else synchronized(lock) {
-                Native.enhanceOpen(from.fd, to.fd, recordings.dir(r).path, r.wide, enhancedMbit(r.mbit), threads).also { if (it.isEmpty()) open = r.id }
+                Native.enhanceOpen(from.fd, to.fd, recordings.dir(r).path, r.wide, enhancedMbit(r.mbit), threads, crashed).also { if (it.isEmpty()) open = r.id }
             }
             from?.close(); to?.close()
             Native.log("enhancing: ${r.name}: ${why.ifEmpty { "$threads threads" }}")
             return why
+        }
+
+        // (before Android 11 it does not say: then it counts)
+        private val crashed by lazy {
+            Build.VERSION.SDK_INT < 30 || ctx.getSystemService(ActivityManager::class.java)
+                .getHistoricalProcessExitReasons(null, 0, 1).firstOrNull()?.let { ownFault(it.reason) } == true
         }
 
         override fun piece(): Piece = synchronized(lock) {

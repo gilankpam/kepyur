@@ -121,5 +121,10 @@ class EnhanceRulesTest {
         assertEquals("Both videos, the original and the enhanced one, are removed from the phone too.", deleteText(r.copy(enhanced = e)))
     }
 
+    @Test fun `only a crash of its own counts against a piece`() {
+        // ApplicationExitInfo: 1 exited, 2 signalled, 3 low memory, 4 crash, 5 native crash, 6 not responding, 7 did not start, 10 by the user, 13 other
+        assertEquals(listOf(4, 5, 6, 7), (0..16).filter(::ownFault))
+    }
+
     @Test fun `the enhanced video's name`() = assertEquals("Kepyur 2026-12-26 16.42.07 R1 enhanced.mp4", enhancedName(r.name))
 }

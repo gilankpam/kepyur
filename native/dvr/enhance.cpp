@@ -38,7 +38,7 @@ struct State {
   uint32_t again = 0;     // 1: begun anew, for an encoder that changed
   uint64_t mp4 = 0, index = 0;  // bytes that are good
   uint64_t last = 0, from = 0;  // the times of the last picture made, and of the first that the next one looks at
-  uint32_t none = 0, crc = 0;
+  uint32_t begun = 0, crc = 0;  // 1: a piece is being made, or the app ended over it
   uint32_t sum() const { return static_cast<uint32_t>(crc32(0, reinterpret_cast<const Bytef *>(this), offsetof(State, crc))); }
 };
 static_assert(sizeof(State) == 64);
@@ -104,6 +104,8 @@ struct Enhance::Work {
         s.mp4 <= size_of(files.mp4_fd) && s.index <= size_of(files.index_fd))
       at = s;
     close(fd);
+    if (at.begun && !files.crashed && at.tries) at.tries--;
+    at.begun = 0;
   }
 
   // The old one stays until the new one is on the disk.
@@ -285,10 +287,10 @@ struct Enhance::Work {
     if (was.tries >= kTries) return why = "it was tried " + std::to_string(kTries) + " times", told(kFailed);
     // (counted before it begins: a piece that takes the app with it counts too)
     State next = was;
-    next.tries++;
+    next.tries++, next.begun = 1;
     bool last = false, ok = save(next);
     if (ok && make(next, last)) {
-      next.tries = 0;
+      next.tries = 0, next.begun = 0;
       ok = save(next);
       if (ok && !last) return told(kMore);
       if (ok) {
@@ -304,7 +306,7 @@ struct Enhance::Work {
     // What was half done takes no more room, and what was no fault of the piece's does not count.
     placed = false;
     const bool stopped = why.empty() || (stop && !full && !changed);
-    next = at, next.tries = was.tries + 1;
+    next = at, next.tries = was.tries + 1, next.begun = 0;
     if (stopped || full) next.tries = was.tries;
     if (changed) {
       next = State{};
