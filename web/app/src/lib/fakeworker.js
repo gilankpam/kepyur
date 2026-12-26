@@ -89,15 +89,16 @@ export function fakeSite(n) {
   return { usb, makeWorker, workers };
 }
 
-/** ?fake: a scan finds F4 and R1, then a locked watch on R1 with two antennas (the Scan dialog's survey loops instead);
+/** ?fake: a scan finds F4 and R1 (the Low band's L3 alone), then a locked watch on R1 with two antennas (the Scan dialog's survey loops instead);
  *  lose: the picture goes 6 s into a watch and stays gone. */
 export function fakeScenario(w, { lose = false } = {}) {
-  let mode = 'idle', step = 0, watch = null, t0 = 0, looping = false;
+  let mode = 'idle', step = 0, watch = null, t0 = 0, looping = false, low = false;
   const pilots = [];
   const found = (p) => pilots.some((x) => x.mhz === p.mhz) || pilots.push(p);
   w.onCmd = (line) => {
     const [op, a] = line.split(' ');
     if (op === 'scan' || op === 'survey') { mode = 'scan'; step = 0; looping = op === 'survey'; }
+    if (op === 'survey' && low !== (a === '1')) { low = !low; pilots.length = 0; }
     if (op === 'stop' && mode === 'scan') mode = !looping && watch ? 'watch' : 'idle';
     if (op === 'watch') { mode = 'watch'; watch = { mhz: Number(a) / 1e6 }; t0 = Date.now(); looping = false; }
     if (op === 'idle') mode = 'idle';
@@ -105,8 +106,9 @@ export function fakeScenario(w, { lose = false } = {}) {
   const timer = setInterval(() => {
     if (mode === 'scan') {
       step++;
-      if (step === 8) found({ mhz: 5800, name: 'F4', std: 'PAL', bars: 4, age_s: 0 });
-      if (step === 20) found({ mhz: 5658, name: 'R1', std: 'NTSC', bars: 3, age_s: 0 });
+      if (low) step === 9 && found({ mhz: 5436, name: 'L3', std: 'PAL', bars: 3, age_s: 0 });
+      else if (step === 8) found({ mhz: 5800, name: 'F4', std: 'PAL', bars: 4, age_s: 0 });
+      else if (step === 20) found({ mhz: 5658, name: 'R1', std: 'NTSC', bars: 3, age_s: 0 });
       if (step >= 28 && looping) step = 0;
       else if (step >= 28) { mode = 'watch'; watch = { mhz: 5658 }; t0 = Date.now(); }
     }
@@ -123,13 +125,13 @@ export function fakeScenario(w, { lose = false } = {}) {
       latency: { usb_q: 1.2, demod: 6.1, decode_q: 0.4, decode: 9.8, field: 7.9, display: 4.1 },
     } });
   }, 250);
-  // the band picture: a floor with humps at 5658 and 5800 MHz; the sweep runs the main band up with the scan's step
+  // the band picture: a floor with humps at 5436, 5658 and 5800 MHz; the sweep runs the band up with the scan's step
   w.spectrum = (line) => {
     const [lo, hi] = line.split(' ').slice(1).map((v) => Number(v) / 1e6);
     const hump = (f, c, h) => h * Math.exp(-(((f - c) / 5) ** 2));
     const db = [];
-    for (let f = lo; f <= hi; f += 0.5) db.push(+(5 + 1.6 * Math.sin(f * 0.37) + 1.1 * Math.sin(f * 0.83 + 1) + 0.5 * Math.sin(f * 1.9) + hump(f, 5658, 34) + hump(f, 5800, 26)).toFixed(1));
-    const at = mode === 'scan' ? 5640 + (315 * step) / 28 : 0; // from 5640: under it isLive reads a low-band pass
+    for (let f = lo; f <= hi; f += 0.5) db.push(+(5 + 1.6 * Math.sin(f * 0.37) + 1.1 * Math.sin(f * 0.83 + 1) + 0.5 * Math.sin(f * 1.9) + hump(f, 5436, 30) + hump(f, 5658, 34) + hump(f, 5800, 26)).toFixed(1));
+    const at = mode === 'scan' ? (low ? 5340 + (300 * step) / 28 : 5640 + (315 * step) / 28) : 0;
     return JSON.stringify({ first_mhz: lo, bin_mhz: 0.5, at_mhz: at, db });
   };
   w.terminate = () => clearInterval(timer);

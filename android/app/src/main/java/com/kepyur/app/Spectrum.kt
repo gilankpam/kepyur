@@ -17,15 +17,13 @@ fun parseSpectrum(json: String): Spectrum? = try {
         FloatArray(a.length()) { if (a.isNull(it)) Float.NaN else a.optDouble(it).toFloat() })
 } catch (e: org.json.JSONException) { null }
 
+/** The band the scan goes over, which is the chart's: the low one or the main one. */
 fun spectrumAxis(lowBand: Boolean): ClosedFloatingPointRange<Double> =
-    if (lowBand) 5340.0..5955.0 else 5630.0..5955.0
+    if (lowBand) 5340.0..5640.0 else 5630.0..5955.0
 
-/** Whether the bin at mhz holds this pass's data (drawn bright) with the sweep at at: a pass runs the main band up from
- *  its axis edge, then the low band up to 5630; at <= 0 means no sweep. */
-fun isLive(mhz: Double, at: Double): Boolean {
-    val main = spectrumAxis(false).start
-    return at <= 0.0 || if (at < 5640.0) mhz <= at || mhz >= main else mhz in main..at
-}
+/** Whether the bin at mhz holds this pass's data (drawn bright) with the sweep at at: a pass runs its band up;
+ *  at <= 0 means no sweep. */
+fun isLive(mhz: Double, at: Double) = at <= 0.0 || mhz <= at
 
 data class PeakLabel(val pilot: Pilot, val mhz: Double, val db: Float, val text: String)
 
@@ -39,7 +37,7 @@ fun peakLabels(pilots: List<Pilot>, s: Spectrum, axis: ClosedFloatingPointRange<
     }
 
 fun axisChannels(lowBand: Boolean, channels: List<Channel>): List<Channel> =
-    (if (lowBand) channels.filter { it.name.startsWith("L") } else emptyList()) + channels.filter { it.name.startsWith("R") }
+    channels.filter { it.name.startsWith(if (lowBand) "L" else "R") }
 
 /** The chart's top, dB over the floor: the highest bin on the axis rounded up to the next 15 dB, never under 45 (a weak
  *  band keeps the fixed scale, its noise not blown up). */

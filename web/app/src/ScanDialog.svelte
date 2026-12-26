@@ -49,7 +49,7 @@
     return () => clearInterval(t);
   });
 
-  // the low band from the next pass of a running scan; a stopped one takes it when Scan starts it again
+  // a running scan goes over to the other band at once; a stopped one when Scan starts it again
   function toggleLow() {
     lowBand = shell.prefs.lowBand = !lowBand;
     if (scanning) app.survey(lowBand);

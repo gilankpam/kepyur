@@ -30,15 +30,12 @@ class SpectrumTest {
     @Test fun live_part_of_the_pass() {
         assertTrue(isLive(5500.0, 0.0))                         // no sweep: all live
         assertTrue(isLive(5635.0, 5700.0)); assertFalse(isLive(5750.0, 5700.0))
-        assertFalse(isLive(5500.0, 5700.0))                     // low band, sweep in the main band: last pass's
         assertTrue(isLive(5400.0, 5450.0)); assertFalse(isLive(5500.0, 5450.0))
-        assertTrue(isLive(5800.0, 5450.0))                      // sweep in the low band: the main band is done
-        assertTrue(isLive(5620.0, 5630.0)); assertTrue(isLive(5900.0, 5630.0))
     }
 
     @Test fun axis_ranges() {
         assertEquals(5630.0..5955.0, spectrumAxis(false))
-        assertEquals(5340.0..5955.0, spectrumAxis(true))
+        assertEquals(5340.0..5640.0, spectrumAxis(true))
     }
 
 
@@ -68,9 +65,8 @@ class SpectrumTest {
 
     @Test fun axis_channels_low_band() {
         val all = raceband + low
-        assertEquals(16, axisChannels(true, all).size)
-        assertEquals("L1", axisChannels(true, all).first().name)
-        assertEquals(8, axisChannels(false, all).size)
+        assertEquals((1..8).map { "L$it" }, axisChannels(true, all).map { it.name })
+        assertEquals((1..8).map { "R$it" }, axisChannels(false, all).map { it.name })
     }
 
     @Test fun top_follows_the_peak_in_15_db_steps_never_under_45() {

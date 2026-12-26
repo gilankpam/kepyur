@@ -738,7 +738,7 @@ open class MainActivity : Activity() {
     internal fun newPanel(ctx: Context) = ChannelPanel(ctx, { p -> pick(Tuned(p.mhz * 1e6)) }, { openScan() }, { Native.stopScan() },
         { openTune() }, { leaveScan() }, { pick(it) }, { openSettings() })
 
-    // the low band from the next pass of a running scan; a paused one takes it when Scan starts it again
+    // a running scan goes over to the other band at once; a paused one when Scan starts it again
     internal fun newSpectrum(ctx: Context) = SpectrumPane(ctx, { p -> pick(Tuned(p.mhz * 1e6)) }, { on ->
         prefs.lowBand = on
         if (lastRs?.mode == "scan") Native.survey(on)
