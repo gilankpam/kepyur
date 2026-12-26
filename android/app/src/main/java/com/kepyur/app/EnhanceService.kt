@@ -28,9 +28,10 @@ class EnhanceService : Service(), Enhancer.Host {
         try {
             startForeground(1, note(), if (Build.VERSION.SDK_INT >= 35) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
                 else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            Enhancer.serviceFails = false
             awake.acquire(600_000)
             Enhancer.run(this, this)
-        } catch (e: Exception) { Native.log("enhancing: no service: $e") }   // (its time for today is used up: the job does it)
+        } catch (e: Exception) { Native.log("enhancing: no service: $e"); Enhancer.serviceFails = true }   // (its time for today is used up: the job does it)
         if (!Enhancer.running) stopSelf()
         return START_NOT_STICKY
     }

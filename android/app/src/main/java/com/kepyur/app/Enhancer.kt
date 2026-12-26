@@ -75,10 +75,10 @@ object Enhancer {
                 waiting = (n as? Next.Waits)?.on
                 host.changed()
                 if (n == Next.End) break
-                if (n is Next.Waits) {
+                if (n is Next.Waits) {   // (hot: up to half an hour. A vivo V2413 took 12 minutes after a flight of 17)
                     val now = SystemClock.elapsedRealtime()
                     if (hotSince == 0L) hotSince = now
-                    if (n.on != Wait.HOT || now - hotSince > 600_000) { left = true; break }
+                    if (n.on != Wait.HOT || now - hotSince > 1_800_000) { left = true; break }
                     try { Thread.sleep(10_000) } catch (e: InterruptedException) { }
                 } else hotSince = 0
             }
@@ -99,18 +99,38 @@ object Enhancer {
         val app = ctx.applicationContext
         filesThread.execute {
             if (running) return@execute
-            val w = PhoneWork(app)
-            val q = w.list()
-            queued = q.size
-            val next = q.firstOrNull(w::ready)
-            waiting = (next ?: q.firstOrNull())?.let { waitsFor(w.world(), needBytes(it.seconds, it.mbit), waiting == Wait.HOT) } ?: Wait.LATER.takeIf { next == null }
-            if (waiting == Wait.OFF) { progress = null; q.forEach { w.recordings.dropEnhanced(it) } }
-            if (q.isEmpty() || waiting == Wait.OFF) return@execute dropJob(app)
+            if (!look(PhoneWork(app))) return@execute dropJob(app)
             planJob(app)   // (first: the app may be killed at any time)
-            if (waiting == null) try { app.startForegroundService(Intent(app, EnhanceService::class.java)) }
-            catch (e: Exception) { Native.log("enhancing: no service now: $e") }   // (ForegroundServiceStartNotAllowedException)
+            if (waiting == null) startService(app)
         }
     }
+
+    /** Android runs the job. [done]: it is over, true: and to be run again. */
+    fun wake(ctx: Context, job: Host, done: (Boolean) -> Unit) = filesThread.execute {
+        val app = ctx.applicationContext
+        val left = running || look(PhoneWork(app))
+        when (wake(left, running, waiting) { !serviceFails && startService(app) }) {
+            Wake.DONE -> done(false)
+            Wake.AGAIN -> done(true)
+            Wake.WORK -> if (!run(app, job)) done(true)
+        }
+    }
+
+    /** Is there something to do? And [waiting]: what is against it now. */
+    private fun look(w: PhoneWork): Boolean {
+        val q = w.list()
+        queued = q.size
+        val next = q.firstOrNull(w::ready)
+        waiting = (next ?: q.firstOrNull())?.let { waitsFor(w.world(), needBytes(it.seconds, it.mbit), waiting == Wait.HOT) } ?: Wait.LATER.takeIf { next == null }
+        if (waiting == Wait.OFF) { progress = null; q.forEach { w.recordings.dropEnhanced(it) } }
+        return q.isNotEmpty() && waiting != Wait.OFF
+    }
+
+    /** It could be started, but not be what it is: its time for today is used up. */
+    @Volatile var serviceFails = false
+
+    private fun startService(app: Context) = try { app.startForegroundService(Intent(app, EnhanceService::class.java)); true }
+        catch (e: Exception) { Native.log("enhancing: no service now: $e"); false }   // (ForegroundServiceStartNotAllowedException)
 
     private const val JOB = 1
     private fun planJob(ctx: Context) {

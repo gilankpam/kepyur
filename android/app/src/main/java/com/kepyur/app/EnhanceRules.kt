@@ -61,6 +61,15 @@ fun decodeTries(s: String): Tries = s.trim().split(' ').map { it.toLongOrNull() 
 /** Is an enhanced version what it should be? */
 enum class Check { LIKE, DIFFERENT, UNREADABLE, STOPPED }   // UNREADABLE: for now. STOPPED: nobody knows, it was not looked at to the end
 
+/** What the job does when Android runs it: it starts the [service] (true: that is allowed), which nobody stops for having its
+ *  app hidden or the phone warm. A vivo V2413 stops a job a second after its app is hidden. */
+enum class Wake { DONE, AGAIN, WORK }   // AGAIN: later, in case the service was killed. WORK: in the job
+fun wake(left: Boolean, running: Boolean, waiting: Wait?, service: () -> Boolean): Wake = when {
+    !left -> Wake.DONE
+    running || waiting != null || service() -> Wake.AGAIN
+    else -> Wake.WORK
+}
+
 /** Auto enhance was set [on] or off: ask Android's own question, whether Kepyur may run in the background? Some phones stop it with
  *  the screen off otherwise. Once: a no stays a no. */
 fun asksBackground(on: Boolean, asked: Boolean, allowed: Boolean) = on && !asked && !allowed

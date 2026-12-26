@@ -143,5 +143,16 @@ class EnhanceRulesTest {
         for (bad in listOf("", "x", "1", "1 x")) assertEquals(Tries(), decodeTries(bad))
     }
 
+    @Test fun `the job wakes the service, and works itself only when that is refused`() {
+        var asked = 0
+        val yes = { asked++; true }; val no = { asked++; false }
+        assertEquals(Wake.AGAIN, wake(left = true, running = false, waiting = null, service = yes))   // (again: for when the service is killed)
+        assertEquals(Wake.WORK, wake(true, false, null, no)); assertEquals(2, asked)
+        assertEquals(Wake.DONE, wake(false, false, null, yes))
+        assertEquals(Wake.AGAIN, wake(true, true, null, yes))
+        for (w in listOf(Wait.HOT, Wait.BATTERY, Wait.SPACE, Wait.LATER, Wait.WATCHING, Wait.RECORDING)) assertEquals(Wake.AGAIN, wake(true, false, w, yes))
+        assertEquals(2, asked)   // (no notification for a moment, to say that it waits)
+    }
+
     @Test fun `the enhanced video's name`() = assertEquals("Kepyur 2026-12-26 16.42.07 R1 enhanced.mp4", enhancedName(r.name))
 }

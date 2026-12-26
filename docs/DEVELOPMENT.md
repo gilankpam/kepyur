@@ -625,7 +625,9 @@ once on the vivo V2413, in three freezes), and it goes straight on with a new on
 recording is made, under 20 % battery without a charger, from Android's thermal status "moderate" on until it is "none", or
 without room. Watching stops it: a piece within a field, once the app's poll has said so (every 0.25 s); not while the video chip is
 opened (0.5 s on a vivo V2413). `EnhanceService` (foreground, `mediaProcessing`, before Android 15 `dataSync`)
-starts as the app is left; when Android refuses or kills it, `EnhanceJob` (persisted) goes on. While the app is hidden or the gallery is open,
+starts as the app is left, or in its gallery. `EnhanceJob` (persisted) starts it again after a kill, a restart of the phone or a
+wait; it does the work itself only where Android refuses the service, which needs the app off the battery-optimisation list while
+it is hidden: the vivo V2413 stops a job a second after the app is hidden once the phone is warm, and starts none then. While the app is hidden or the gallery is open,
 and nothing is recorded, the radio stays on its channel but does not decode (`Radio::set_rest`).
 
 **The end.** The new video stays hidden from other apps until it has been read back: every picture's time must match the
