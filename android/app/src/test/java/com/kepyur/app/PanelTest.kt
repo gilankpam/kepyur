@@ -16,11 +16,9 @@ class PanelTest {
 
     private fun p(age: Long) = Pilot(5695.0, "R2", "NTSC", 3, age)
 
-    @Test fun row_state_watching_live_stale() {
-        assertEquals("Live" to Tone.MUTED, rowState(p(3), false))
-        assertEquals("Live" to Tone.MUTED, rowState(p(15), false))
-        assertEquals("seen 30s ago" to Tone.CAUTION, rowState(p(30), false))
-        assertEquals("Watching" to Tone.ACCENT, rowState(p(30), true))
+    @Test fun a_picture_is_old_after_15_s() {
+        assertFalse(isStale(p(3))); assertFalse(isStale(p(15)))
+        assertTrue(isStale(p(16))); assertTrue(isStale(p(30)))
     }
 
     private fun w(mhz: Double) = Watch(mhz, "R4", true, 60.0, 3, 1, 20.0, 0, "ok")

@@ -25,6 +25,11 @@ class StatusTest {
         assertFalse(old.rateAuto); assertEquals(0.0, old.watchMsps, 0.0)
     }
 
+    @Test fun a_pilots_picture_number() {   // none yet, or a radio that takes none: 0
+        val s = parseStatus("""{"mode":"scan","pilots":[{"mhz":5658,"pic":7},{"mhz":5800}]}""")
+        assertEquals(listOf(7L, 0L), s.pilots.map { it.pic })
+    }
+
     @Test fun picture_poor_parsed() {
         assertTrue(parseStatus("""{"mode":"watch","watch":{"locked":true,"picture":"poor"},"pilots":[]}""").watch!!.poor)
     }

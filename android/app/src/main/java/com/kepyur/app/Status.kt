@@ -2,7 +2,8 @@ package com.kepyur.app
 
 import org.json.JSONObject
 
-data class Pilot(val mhz: Double, val name: String, val std: String, val bars: Int, val ageS: Long)
+data class Pilot(val mhz: Double, val name: String, val std: String, val bars: Int, val ageS: Long,
+                 val pic: Long = 0)  // its picture's number, for Native.snapshot; 0: none
 data class Watch(val mhz: Double, val name: String, val locked: Boolean, val fps: Double, val bars: Int,
                  val antennas: Int, val latencyMs: Double, val dropped: Long, val usb: String,
                  val poor: Boolean = false,  // the decoder calls the picture hard to fly on (an older radio: never)
@@ -28,7 +29,7 @@ fun parseStatus(json: String): RadioStatus {
         List(a.length()) {
             val p = a.getJSONObject(it)
             Pilot(p.optDouble("mhz", 0.0), p.optString("name"), p.optString("std"),
-                  p.optInt("bars"), p.optLong("age_s"))
+                  p.optInt("bars"), p.optLong("age_s"), p.optLong("pic"))
         }
     } ?: emptyList()
     return RadioStatus(o.optString("mode", "idle"), o.optDouble("freq_hz", 0.0), o.optInt("scan_step"), o.optInt("scan_steps"),

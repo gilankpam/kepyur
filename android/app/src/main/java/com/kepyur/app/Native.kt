@@ -56,6 +56,9 @@ object Native {
     /** The band picture lo..hi MHz as JSON: {"first_mhz","bin_mhz","at_mhz","db":[F|null,...]} (dB over the floor, null:
      *  not seen); "{}" when the radio is not open. */
     @JvmStatic external fun spectrum(loMhz: Double, hiMhz: Double): String
+
+    /** The scan's picture of a pilot by its number (status "pilots", "pic"), 240 x 180 RGBA; null once it is gone. */
+    @JvmStatic external fun snapshot(id: Long): ByteArray?
     /** front: draw straight into the display's buffer where the phone can (no compositor queue, some tearing). */
     @JvmStatic external fun setSurface(surface: Surface?, front: Boolean)
     /** Settings' Low latency: the picture in strips where the front buffer is drawn into (the default), or whole. */

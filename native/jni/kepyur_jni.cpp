@@ -321,6 +321,16 @@ JNIEXPORT jstring JNICALL Java_com_kepyur_app_Native_spectrum(JNIEnv *env, jclas
   return env->NewStringUTF(s.c_str());
 }
 
+// A listed pilot's picture by its number (radio.h snapshot); null when it is gone or the radio is not open.
+JNIEXPORT jbyteArray JNICALL Java_com_kepyur_app_Native_snapshot(JNIEnv *env, jclass, jlong id) {
+  if (!g_radio || !g_radio->is_open()) return nullptr;
+  const std::vector<uint8_t> px = g_radio->snapshot(static_cast<uint64_t>(id));
+  if (px.empty()) return nullptr;
+  jbyteArray out = env->NewByteArray(jsize(px.size()));
+  if (out) env->SetByteArrayRegion(out, 0, jsize(px.size()), reinterpret_cast<const jbyte *>(px.data()));
+  return out;
+}
+
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setSurface(JNIEnv *env, jclass, jobject surface, jboolean front) {
   if (!g_render) return;
   g_render->set_window(surface ? ANativeWindow_fromSurface(env, surface) : nullptr, front);
