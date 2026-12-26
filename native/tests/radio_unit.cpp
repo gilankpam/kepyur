@@ -61,6 +61,22 @@ static void test_merge_keeps_the_hump_width() {
   assert(list.size() == 1 && list[0].width_hz == 6e6);
 }
 
+static Pilot with_pic(Pilot p, uint64_t id) {
+  p.pic_id = id, p.pic = std::make_shared<const std::vector<uint8_t>>(4, uint8_t(id));
+  return p;
+}
+
+static void test_the_newest_picture_stays_with_its_pilot() {
+  std::vector<Pilot> l;
+  merge_pilots(l, {with_pic(A(5800e6, 30, 1000), 1), with_pic(A(5658e6, 20, 1000), 2)});
+  merge_pilots(l, {with_pic(A(5801e6, 20, 2000), 3)});  // much weaker: the measurements stay, the picture is the new one
+  assert(l[0].hz == 5800e6 && l[0].snr_db == 30 && l[0].pic_id == 3 && (*l[0].pic)[0] == 3);
+  merge_pilots(l, {A(5800e6, 31, 3000)});               // seen again without a picture: the old one is kept
+  assert(l[0].snr_db == 31 && l[0].pic_id == 3 && l[0].pic);
+  merge_pilots(l, {with_pic(A(5658e6, 45, 4000), 4)});  // now the best: first in the list, with its own picture
+  assert(l[0].hz == 5658e6 && l[0].pic_id == 4 && l[1].hz == 5800e6 && l[1].pic_id == 3);
+}
+
 static void test_scan_prefers_watched_over_best() {
   std::vector<Pilot> list;
   merge_pilots(list, {A(5658e6, 40, kNow), A(5769e6, 20, kNow)});
@@ -445,6 +461,7 @@ int main() {
   test_scan_best_first();
   test_scan_merge_rule();
   test_merge_keeps_the_hump_width();
+  test_the_newest_picture_stays_with_its_pilot();
   test_scan_prefers_watched_over_best();
   test_scan_old_pilots_not_auto_watched();
   test_scan_back_to_blind_watch();

@@ -392,6 +392,16 @@ void Radio::record(double seconds, const std::string &prefix) {
   _rec_req_prefix = prefix;
 }
 
+std::vector<uint8_t> Radio::snapshot(uint64_t id) {
+  std::shared_ptr<const std::vector<uint8_t>> pic;
+  {
+    std::lock_guard<std::mutex> l(_m);
+    for (const Pilot &p : _pilots)
+      if (p.pic_id == id) pic = p.pic;
+  }
+  return pic ? *pic : std::vector<uint8_t>();
+}
+
 std::vector<Pilot> Radio::pilots() {
   std::lock_guard<std::mutex> l(_m);
   return _pilots;
@@ -766,7 +776,7 @@ std::string Radio::status_json() {
     const auto &p = _pilots[i];
     o << (i ? "," : "") << "{\"mhz\":" << p.hz / 1e6
       << ",\"name\":" << jstr(p.name) << ",\"std\":" << jstr(p.std_name) << ",\"bars\":" << p.bars();
-    o << ",\"snr\":" << p.snr_db;
+    o << ",\"snr\":" << p.snr_db << ",\"pic\":" << p.pic_id;
     o << ",\"age_s\":" << (t - p.seen_ms) / 1000 << "}";
   }
   o << "]}";

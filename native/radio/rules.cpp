@@ -11,9 +11,14 @@ int Pilot::bars() const { return snr_bars(snr_db); }
 void merge_pilots(std::vector<Pilot> &list, const std::vector<Pilot> &found) {
   for (const auto &f : found) {
     auto it = std::find_if(list.begin(), list.end(), [&](const Pilot &p) { return std::fabs(p.hz - f.hz) < 4e6; });
-    if (it == list.end()) list.push_back(f);
-    else if (f.snr_db < it->snr_db - 3) it->seen_ms = f.seen_ms;
+    if (it == list.end()) {
+      list.push_back(f);
+      continue;
+    }
+    const auto [id, pic] = f.pic ? std::pair{f.pic_id, f.pic} : std::pair{it->pic_id, it->pic};
+    if (f.snr_db < it->snr_db - 3) it->seen_ms = f.seen_ms;
     else *it = f;
+    it->pic_id = id, it->pic = pic;
   }
   std::stable_sort(list.begin(), list.end(), [](const Pilot &a, const Pilot &b) {
     if (a.bars() != b.bars()) return a.bars() > b.bars();

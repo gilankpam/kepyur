@@ -2,7 +2,7 @@
 """The radio's scan and watch through kp_sim (a recording played back as a tunable adapter, real time), on rec/
 (KEPYUR_REC). Skipped where the recording is not there.
 usage: check_sim.py KP_SIM [scan|watch|weak]   (that part alone)"""
-import json, os, select, subprocess, sys, time
+import glob, json, os, select, subprocess, sys, tempfile, time
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 AREC = os.environ.get('KEPYUR_REC') or os.path.join(ROOT, 'rec')
@@ -46,7 +46,9 @@ def analog_env():
 def analog_scan(sim):
     name, env = analog_env()
     # the looping scan (survey): pass after pass over the main band, nothing watched
-    st, _ = run(sim, ['--survey'], 10, **env)
+    with tempfile.TemporaryDirectory() as shots:
+        st, _ = run(sim, ['--survey', '--snapshots', os.path.join(shots, 'shot')], 10, **env)
+        pics = [open(p, 'rb').read() for p in sorted(glob.glob(os.path.join(shots, 'shot-R4-*.ppm')), key=os.path.getmtime)]
     check(st['mode'] == 'scan' and st.get('passes', 0) >= 2 and [q['name'] for q in st['pilots']] == ['R4'],
           '%s survey: still scanning after %d passes, R4 listed' % (name, st.get('passes', 0)), st)
     passes = [s.get('passes', 0) for s in LINES]
@@ -59,6 +61,10 @@ def analog_scan(sim):
         near = [d for i, d in enumerate(sp.get('db', [])) if d is not None and abs(sp['first_mhz'] + i * sp['bin_mhz'] - 5769) <= 4]
         check(near and max(near) >= 10, '%s: the band picture peaks at %.1f dB by R4' % (what, max(near or [0])), sp)
     band_peak('survey')
+    ids = sorted({q.get('pic', 0) for s in LINES for q in s['pilots']})
+    check(len(ids) >= 2 and ids[0] > 0, 'survey: R4 has a picture, a new one from pass to pass (%s)' % ids, st)
+    px = pics[-1][len(b'P6\n240 180\n255\n'):] if pics else b''
+    check(len(px) == 240 * 180 * 3 and max(px) - min(px) > 100, 'and it is a picture (%d of them)' % len(pics), st)
     # Low band 4 s in, in mid-pass: at once 14 steps, and the main band's channel gone for good
     st, _ = run(sim, ['--survey', '--low-band-at', '4'], 10, **env)
     low = [s for s in LINES if s.get('scan_steps') == 14]

@@ -153,6 +153,9 @@ public:
   // seen), at_mhz the hardware centre of the scan step being taken (0: not scanning).
   std::string spectrum_json(double lo_hz, double hi_hz);
   std::vector<Pilot> pilots();
+  // The picture with this number (status "pilots", "pic"), kSnapWidth x kSnapHeight RGBA (dsp/snapshot.h); empty when
+  // no listed pilot has it any more.
+  std::vector<uint8_t> snapshot(uint64_t id);
 
 private:
   enum class Mode { Idle, Scan, Watch, Test };
@@ -382,6 +385,7 @@ private:
   // scan
   std::vector<std::complex<int16_t>> _cap;
   size_t _cap_need = 0;
+  uint64_t _pic_id = 0;  // the last picture's number
   std::vector<Hump> _humps;  // this step's candidates (from the first kPsdSpan of the capture)
   // video stats for status
   DecoderStats _vstats;
