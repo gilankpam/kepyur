@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.util.TypedValue
 
 object K {
+    const val WHITE = 0xFFFFFFFF.toInt()
     const val VOID = 0xFF000000.toInt()
     const val SURFACE = 0xFF0F1316.toInt()
     const val RAISED = 0xFF171D22.toInt()

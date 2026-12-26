@@ -85,6 +85,9 @@ open class MainActivity : Activity() {
     private lateinit var controls: Controls
     private lateinit var sliders: PictureSliders   // the phone's; the Quest's are in its strip
     internal var statsOn = false   // not saved
+    internal open val records get() = true   // it has the record button and the recordings
+    private var dvr: Dvr? = null
+    private var pill: RecordPill? = null   // null too: the Quest
     private lateinit var staticView: StaticView
     private val tracker = SignalTracker()
     private var lastWatchKey = ""
@@ -148,6 +151,7 @@ open class MainActivity : Activity() {
      *  --ez front false|true              the picture through the compositor's queue, or the front buffer (default)
      *  --ez strips false|true             on the front buffer or a Quest layer: each field or frame whole, or in strips (until the
      *                                     setting, Video > Low latency, is next changed or the app restarted)
+     *  --es dvr start|stop                 the record button
      *  --ez undc false|true               analog: the adapter's DC filter undone (Blind spot repair), on by default
      *  (gain 999: each system's own way again, the default; < 0: the chip's AGC) */
     private fun debugExtras(i: Intent) {
@@ -160,6 +164,7 @@ open class MainActivity : Activity() {
             Native.setStrips(i.getBooleanExtra("strips", true))
             Native.log("debug: strips ${i.getBooleanExtra("strips", true)}")
         }
+        i.getStringExtra("dvr")?.let { want -> dvr?.let { if (it.on != (want == "start")) it.tap() } }
         if (i.hasExtra("undc")) {
             Native.setBlindSpotRepair(i.getBooleanExtra("undc", true))
             Native.log("debug: blind spot repair ${i.getBooleanExtra("undc", true)}")
@@ -253,6 +258,7 @@ open class MainActivity : Activity() {
 
     override fun onStop() {
         dropDrag()
+        dvr?.stop(EndedBy.HIDDEN)
         super.onStop()
     }
 
@@ -380,6 +386,7 @@ open class MainActivity : Activity() {
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     Native.log("adapter detached${if (expectReenumerate) " (USB 3 switch)" else ""}")
                     if (!expectReenumerate) endTest()
+                    dvr?.stop(EndedBy.ADAPTER)
                     if (state == AppState.RUNNING || state == AppState.OPENING || state == AppState.USB2) closeRadio()
                     if (!expectReenumerate) setState(AppState.NO_ADAPTER)
                 }
@@ -407,6 +414,7 @@ open class MainActivity : Activity() {
 
     // every tune restarts the tracker's "tuning" and "back" timers
     private fun watch(hz: Double, resumed: Boolean = false) {
+        dvr?.tuning(hz)
         endTest(); tracker.tuned(SystemClock.elapsedRealtime(), resumed); Native.watch(hz)
     }
 
@@ -435,6 +443,7 @@ open class MainActivity : Activity() {
             resumeHz = if (watched != null) watchingHz else null
             scanSession = true
         }
+        dvr?.stop(EndedBy.SCAN)
         Native.survey(prefs.lowBand)
         showPanel(true)
     }
@@ -474,6 +483,7 @@ open class MainActivity : Activity() {
         override fun run() {
             if (state == AppState.RUNNING) render(Native.status())
             else if (frozen) renderFrozen()
+            dvr?.poll(if (state == AppState.RUNNING) lastRs?.watch else null)
             ui.postDelayed(this, 250)
         }
     }
@@ -569,6 +579,7 @@ open class MainActivity : Activity() {
     /** The status card comes or goes: nothing around it, and no 2 s hold of the glow. */
     internal open fun cardUp(up: Boolean) {
         carded = up
+        showPill()
         if (up) { hud.show(null); glow.clear() }
     }
 
@@ -648,6 +659,12 @@ open class MainActivity : Activity() {
             { openSettings() }, { openSliders() }, { drawHud() })
         controls.setHud(prefs.readout)
         root.addView(controls, FrameLayout.LayoutParams(-2, -2))
+        if (records) {
+            pill = RecordPill(this) { dvr?.tap() }.also {
+                root.addView(it, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
+                dvr = Dvr(this, worker, prefs, it)
+            }
+        }
         sliders = PictureSliders(this, { i, v -> prefs.setLook(i, v); look() }, { prefs.wide = it; placePicture() }, { sliders.hide() })
         root.addView(sliders, FrameLayout.LayoutParams(-1, -1))
 
@@ -789,6 +806,7 @@ open class MainActivity : Activity() {
 
     internal fun startUsbTest() {
         if (state != AppState.RUNNING) return   // the test needs the radio (the Quest's Settings opens without it)
+        dvr?.stop(EndedBy.SCAN)
         if (!testRunning) {   // a second tap before the next status would restart the plan
             mode = "usbtest"; startWork()
             settings?.refresh(true, "Starting\u2026")
@@ -822,7 +840,17 @@ open class MainActivity : Activity() {
         hud.place(fit, phone = true)
         glow.place(fit, fit.visible, GLOW_PHONE)
         sliders.place(fit)
+        showPill()
         drawHud()
+    }
+
+    /** The record button is there with the live picture (Settings and the like lie over it). */
+    private fun showPill() = pill?.run {
+        dotOnly = isInPictureInPictureMode
+        visibility = if (carded || panelShown) View.GONE else View.VISIBLE
+        val end = dpi(if (dotOnly) 4f else 72f)   // clear of the battery
+        val lp = layoutParams as FrameLayout.LayoutParams
+        if (lp.marginEnd != end) { lp.marginEnd = end; layoutParams = lp }
     }
 
     private var controlsMargin = 0
@@ -854,6 +882,7 @@ open class MainActivity : Activity() {
 
     internal open fun showPanel(show: Boolean) {
         panelShown = show
+        showPill()
         if (show) { controls.hide(); sliders.hide(); dropDrag() } else drawHud()
         val ms = dur(if (show) 240 else 200)
         val ip = if (show) decel else accel

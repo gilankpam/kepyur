@@ -38,6 +38,7 @@ class QuestActivity : MainActivity() {
     private lateinit var backing: View   // black over the picture while the status card is up: no last frame around it
     private lateinit var bar: QuestBar
     private var zone = 0   // what a hand points at or holds (strip_hands.hpp's Zone)
+    override val records get() = false   // shortcut: the phone's only for now, needs its place in the strip
     override val hudPos get() = sideHeld(zone) ?: super.hudPos   // (all around the picture is placed for it)
     override val hudFrom get() = if (sideHeld(zone) != null) super.hudPos else null
     override val hudHot get() = zone == ZONE_HUD
