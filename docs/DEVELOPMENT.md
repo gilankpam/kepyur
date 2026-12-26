@@ -598,11 +598,11 @@ minute, and after PAL became NTSC. A signal that is lost does not end it.
 - After a reinstall the gallery is empty; the videos are still in `Movies/Kepyur`, without their notes.
 - Stabilize is not in the recording, the sliders (brightness, contrast, saturation) are. There is no sound.
 - At 10 MS/s the notes read the brightest parts about 4 dB too low: they lie at the edge of the channel filter.
-- The room in Settings counts 10 MB of notes a minute and the enhanced video.
+- The room in Settings counts 10 MB of notes a minute and, with Auto enhance on, the enhanced video.
 
 ### Enhancing
 
-2026-12-26, the phone's only. While nobody watches, each recording gets a second, repaired video: as many pictures, at the
+2026-12-26, the phone's only, with Settings → DVR → Auto enhance on (off by default). While nobody watches, each recording gets a second, repaired video: as many pictures, at the
 same times.
 
 **The repair** (`dvr/repair.h`). Each field is made better from itself and the three either side. How noisy each spot is comes
@@ -645,8 +645,7 @@ says so.
 - **A phone maker's battery saver can stop it.** The vivo V2413 freezes the app 5 s after the screen goes off, although it
   has a foreground service and a wake lock, and within minutes of lying still it is in deep sleep, where Android holds jobs back
   too. It then goes on when the phone is used. With the app off the battery-optimisation list it works on with the screen
-  off: Android's dialog for that is shown once, when Auto enhance is turned on. It is on from the start, so who never touches
-  the switch is not asked. Other makers' phones: not tried.
+  off: Android's dialog for that is shown once, when Auto enhance is turned on. Other makers' phones: not tried.
 - Takes with boost on that gain little: `r4-g15-20` 0.8 to 1.2 dB. A field that the decoder drew some lines off its place stays there.
   Fast hand-held pictures gain least where they were clean.
 - Thin wires can vanish, and streaks in a blown-out sky stay.

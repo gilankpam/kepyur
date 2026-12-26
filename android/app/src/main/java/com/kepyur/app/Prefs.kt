@@ -77,7 +77,7 @@ class Prefs(ctx: Context) {
 
     /** Recordings are enhanced by themselves, while nobody watches */
     var autoEnhance: Boolean
-        get() = p.getBoolean("auto_enhance", true)
+        get() = p.getBoolean("auto_enhance", false)
         set(v) = p.edit().putBoolean("auto_enhance", v).apply()
     /** Android's question whether Kepyur may run in the background was shown */
     var askedBackground: Boolean

@@ -25,9 +25,9 @@ fun recTime(seconds: Long): String {
 
 const val KEEP_FREE = 500_000_000L   // bytes; the recorder ends by itself there (RecordOpts::least_free)
 
-/** Minutes of recording there is room for: a minute's video, its notes (10 MB) and its enhanced version. */
-fun minutesLeft(freeBytes: Long, mbit: Int): Int =
-    ((freeBytes - KEEP_FREE).coerceAtLeast(0) / ((mbit + enhancedMbit(mbit)) * 7_500_000L + 10_000_000L)).toInt()
+/** Minutes of recording there is room for: a minute's video, its notes (10 MB) and, if one is made, its enhanced version. */
+fun minutesLeft(freeBytes: Long, mbit: Int, enhance: Boolean): Int =
+    ((freeBytes - KEEP_FREE).coerceAtLeast(0) / ((mbit + if (enhance) enhancedMbit(mbit) else 0) * 7_500_000L + 10_000_000L)).toInt()
 
 /** What stands for the channel: its name, else its frequency. */
 fun recChannel(name: String, mhz: Double): String = name.ifEmpty { "%.0f".format(Locale.US, mhz) }
@@ -110,8 +110,8 @@ fun galleryHead(all: List<Recording>): String =
     if (all.isEmpty()) "" else "${all.size} recording${if (all.size == 1) "" else "s"}, ${sizeText(all.sumOf { it.allBytes })}"
 
 /** Under Recording quality. The minutes count what will be made of the video too (minutesLeft). */
-fun qualityText(mbit: Int, freeBytes: Long): String {
-    val left = minutesLeft(freeBytes, mbit)
+fun qualityText(mbit: Int, freeBytes: Long, enhance: Boolean): String {
+    val left = minutesLeft(freeBytes, mbit, enhance)
     val room = when { left == 0 -> "no room to record"; left < 120 -> "room for about $left minute${if (left == 1) "" else "s"}"; else -> "room for about ${(left + 30) / 60} hours" }
     return "Mbit/s, from the next recording. At $mbit, about ${(mbit * 75 + 50) / 100 * 10} MB a minute. ${sizeText(freeBytes)} free: $room."
 }

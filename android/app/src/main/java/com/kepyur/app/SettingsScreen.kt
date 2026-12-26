@@ -166,14 +166,14 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
 
     private fun dvr(free: () -> Long) = page("DVR", "Records the picture you see. REC is at the top of the live picture.").apply {
         val room = TextView(context).apply {
-            text = qualityText(prefs.dvrMbit, free()); typeface = Fonts.sans(context, 400); textSize = 13f; setTextColor(K.TEXT2); setLineSpacing(0f, 1.2f)
+            text = qualityText(prefs.dvrMbit, free(), prefs.autoEnhance); typeface = Fonts.sans(context, 400); textSize = 13f; setTextColor(K.TEXT2); setLineSpacing(0f, 1.2f)
         }
         val seg = Segmented(context, DVR_MBIT.map { "$it" }, DVR_MBIT.indexOf(prefs.dvrMbit), 42f) {
-            prefs.dvrMbit = DVR_MBIT[it]; room.text = qualityText(prefs.dvrMbit, free()); onChanged("dvr_mbit")
+            prefs.dvrMbit = DVR_MBIT[it]; room.text = qualityText(prefs.dvrMbit, free(), prefs.autoEnhance); onChanged("dvr_mbit")
         }
         rowLine(row("Recording quality", null, "", null, room).apply { addView(seg, LayoutParams(d(200f), -2).apply { marginStart = d(16f) }) })
         rowLine(row("Auto enhance", null, "Makes a second, cleaner video of each recording: repairs new and older ones by itself while you are not watching.",
-            toggle("Auto enhance", prefs.autoEnhance, "auto_enhance") { prefs.autoEnhance = it }))
+            toggle("Auto enhance", prefs.autoEnhance, "auto_enhance") { prefs.autoEnhance = it; room.text = qualityText(prefs.dvrMbit, free(), it) }))
         val original = Segmented(context, listOf("Delete when enhanced", "Always keep"), if (prefs.keepOriginal) 1 else 0, 42f) {
             prefs.keepOriginal = it == 1; onChanged("keep_original")
         }

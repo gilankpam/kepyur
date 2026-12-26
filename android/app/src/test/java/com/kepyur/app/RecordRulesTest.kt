@@ -18,9 +18,10 @@ class RecordRulesTest {
     }
 
     @Test fun `room is counted with the enhanced video and 500 MB kept free`() {
-        assertEquals(0, minutesLeft(500_000_000, 8))
-        assertEquals(0, minutesLeft(100, 8))
-        assertEquals(311, minutesLeft(41_000_000_000, 8))
+        assertEquals(0, minutesLeft(500_000_000, 8, true))
+        assertEquals(0, minutesLeft(100, 8, true))
+        assertEquals(311, minutesLeft(41_000_000_000, 8, true))
+        assertEquals(578, minutesLeft(41_000_000_000, 8, false))   // (none is made: the video and its notes alone)
     }
 
     @Test fun `a file is named after its time and channel`() {
@@ -104,9 +105,9 @@ class RecordRulesTest {
     }
 
     @Test fun `what a quality means for the storage`() {
-        assertEquals("Mbit/s, from the next recording. At 8, about 60 MB a minute. 41.0 GB free: room for about 5 hours.", qualityText(8, 41_000_000_000))
-        assertEquals("Mbit/s, from the next recording. At 16, about 120 MB a minute. 10.0 GB free: room for about 38 minutes.", qualityText(16, 10_000_000_000))
-        assertEquals("Mbit/s, from the next recording. At 5, about 40 MB a minute. 450 MB free: no room to record.", qualityText(5, 450_000_000))
+        assertEquals("Mbit/s, from the next recording. At 8, about 60 MB a minute. 41.0 GB free: room for about 5 hours.", qualityText(8, 41_000_000_000, true))
+        assertEquals("Mbit/s, from the next recording. At 16, about 120 MB a minute. 10.0 GB free: room for about 38 minutes.", qualityText(16, 10_000_000_000, true))
+        assertEquals("Mbit/s, from the next recording. At 5, about 40 MB a minute. 450 MB free: no room to record.", qualityText(5, 450_000_000, true))
     }
 
     // a flow with a recording that ended by [by] at 1000 ms
