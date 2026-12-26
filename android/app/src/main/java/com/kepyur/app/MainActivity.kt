@@ -87,6 +87,8 @@ open class MainActivity : Activity() {
     internal var statsOn = false   // not saved
     internal open val records get() = true   // it has the record button and the recordings
     private var dvr: Dvr? = null
+    private var gallery: GalleryScreen? = null
+    private var player: PlayerScreen? = null   // over the gallery
     private var pill: RecordPill? = null   // null too: the Quest
     private lateinit var staticView: StaticView
     private val tracker = SignalTracker()
@@ -237,7 +239,7 @@ open class MainActivity : Activity() {
     override fun onPictureInPictureModeChanged(on: Boolean, c: Configuration) {
         super.onPictureInPictureModeChanged(on, c)
         Native.log("picture in picture ${if (on) "on" else "off"}")
-        if (on) { closeTune(); closeSettings(); controls.hide(); sliders.hide(); dropDrag(); if (panelShown) showPanel(false) }
+        if (on) { closeTune(); closeSettings(); closeGallery(); controls.hide(); sliders.hide(); dropDrag(); if (panelShown) showPanel(false) }
         videoView?.holder?.let { giveSurface(it) }
         placePicture()
         updatePip()   // expanded: the radio may have gone meanwhile
@@ -593,7 +595,7 @@ open class MainActivity : Activity() {
         controls.setRadio(s == AppState.RUNNING)
         if (s != AppState.RUNNING) { closeTune(); if (panelShown) showPanel(false) }   // no stale panel after a replug
         if (s == AppState.RUNNING || frozen) { card.visibility = View.GONE; cardUp(false) } else {
-            closeSettings(); controls.hide(); sliders.hide()
+            closeSettings(); closeGallery(); controls.hide(); sliders.hide()
             card.visibility = View.VISIBLE
             staticView.running = false; cardUp(true)
         }
@@ -656,7 +658,7 @@ open class MainActivity : Activity() {
         for (v in listOf(glow, hud)) pictureLayer.addView(v, FrameLayout.LayoutParams(-1, -1))
         root.addView(pictureLayer, FrameLayout.LayoutParams(-1, -1))
         controls = Controls(this, { openScan() }, { prefs.readout = !prefs.readout; settingChanged("readout") },
-            { openSettings() }, { openSliders() }, { drawHud() })
+            if (records) ({ openGallery() }) else null, { openSettings() }, { openSliders() }, { drawHud() })
         controls.setHud(prefs.readout)
         root.addView(controls, FrameLayout.LayoutParams(-2, -2))
         if (records) {
@@ -771,6 +773,8 @@ open class MainActivity : Activity() {
     override fun onBackPressed() {
         when {
             sliders.open -> sliders.hide()
+            player != null -> closePlayer()
+            gallery != null -> closeGallery()
             settings != null -> closeSettings()
             tune != null -> { closeTune(); showPanel(true) }
             panelShown && !panelHeld -> leaveScan()
@@ -819,6 +823,30 @@ open class MainActivity : Activity() {
         controls.hide()
         sliders.show(posOf(prefs.readoutPos), prefs.look, prefs.wide)
     }
+
+    private fun openGallery() {
+        val d = dvr ?: return
+        if (gallery != null) return
+        dropDrag(); controls.hide(); sliders.hide()
+        val g = GalleryScreen(this, d.recordings, worker, { openPlayer(it) }, { closeGallery() })
+        gallery = g
+        root.addView(g, root.indexOfChild(card), FrameLayout.LayoutParams(-1, -1))
+        g.load()
+    }
+
+    private fun openPlayer(r: Recording) {
+        val d = dvr ?: return
+        if (player != null) return
+        val p = PlayerScreen(this, r, { closePlayer() }) {
+            closePlayer()
+            worker.execute { d.recordings.delete(r); ui.post { gallery?.load() } }
+        }
+        player = p
+        root.addView(p, root.indexOfChild(card), FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private fun closePlayer() { player?.let { it.close(); root.removeView(it) }; player = null }
+    private fun closeGallery() { closePlayer(); gallery?.let { root.removeView(it) }; gallery = null }
 
     internal open fun openSettings() {
         if (settings != null) return

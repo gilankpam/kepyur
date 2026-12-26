@@ -44,6 +44,15 @@ fun primaryButton(ctx: Context, text: String, icon: Int? = null, onClick: () -> 
 fun secondaryButton(ctx: Context, text: String, icon: Int? = null, onClick: () -> Unit): Button =
     button(ctx, text, icon, K.RAISED, K.TEXT, K.BUTTON_LINE, onClick)
 
+/** The way out of a sheet, at the left of its bar. */
+fun backButton(ctx: Context, text: String, onBack: () -> Unit) = TextView(ctx).apply {
+    this.text = text; typeface = Fonts.sans(ctx, 500); textSize = 14f; setTextColor(K.TEXT2)
+    gravity = Gravity.CENTER_VERTICAL; isClickable = true; isFocusable = true
+    setCompoundDrawablesWithIntrinsicBounds(ctx.getDrawable(R.drawable.ic_back)!!.mutate().apply { setTint(K.TEXT2) }, null, null, null)
+    setPadding(ctx.dpi(6f), 0, ctx.dpi(12f), 0)
+    setOnClickListener { onBack() }
+}
+
 /** Radio-group semantics: the group says so, each segment is a radio button that is checked or not. */
 class Segmented(ctx: Context, options: List<String>, selected: Int, private val height: Float,
                 private val onSelect: (Int) -> Unit) : LinearLayout(ctx) {
