@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **Record your flights** (phone): tap REC at the top of the live picture; it shows for how long it has been going. Menu →
-  Recordings plays, shares and deletes them, and they are in Movies/Kepyur for every other app. If the phone kills Kepyur in
+  Recordings plays, shares and deletes them, and they are in DCIM/Kepyur for every other app. If the phone kills Kepyur in
   mid-flight the video is finished at the next start. Quality is in Settings → DVR. Tried on one phone, live for up
   to about a minute.
 - **Recordings repair themselves** (phone): while you are not watching, Kepyur makes a second, cleaner video of each

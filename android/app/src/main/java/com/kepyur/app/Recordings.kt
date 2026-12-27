@@ -15,7 +15,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Kepyur's own recordings. The videos are in Movies/Kepyur, where the phone's gallery shows them; what only Kepyur needs
+/** Kepyur's own recordings. The videos are in DCIM/Kepyur, where the phone's gallery shows them; what only Kepyur needs
  *  (meta.json, the decoder's notes, a still) is in filesDir/dvr/ID/. All of it blocks: call it on Dvr.files. */
 class Recordings(private val ctx: Context) {
     private val root = File(ctx.filesDir, "dvr")
@@ -50,7 +50,7 @@ class Recordings(private val ctx: Context) {
     private fun newVideo(name: String, takenMs: Long): Uri = ctx.contentResolver.insert(videos, ContentValues().apply {
         put(MediaStore.Video.Media.DISPLAY_NAME, name)
         put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-        put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Kepyur")
+        put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_DCIM + "/Kepyur")
         put(MediaStore.Video.Media.DATE_TAKEN, takenMs)
         put(MediaStore.Video.Media.IS_PENDING, 1)
     }) ?: throw java.io.IOException("no place for a video")

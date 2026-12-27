@@ -61,7 +61,7 @@ P
     adb shell "am $* --display $N; for i in \$(seq $((S / 4 + 1))); do sleep 4; input -d $N keyevent SHIFT_LEFT; done" > /dev/null &
     wait $P || { tail -3 "$L" >&2; }
     adb shell 'dumpsys window | grep -q isKeyguardShowing=true && input keyevent SLEEP' ;;   # (as it was found)
-  clean)   # (what it enhanced is in the phone's own Movies/Kepyur, beside the user's: only what is the test app's goes)
+  clean)   # (what it enhanced is in the phone's own DCIM/Kepyur, beside the user's: only what is the test app's goes)
     adb shell "content delete --uri content://media/external/video/media --where \"owner_package_name='$PKG'\""
     adb uninstall $PKG || true; adb shell rm -rf $D ;;
   *) sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 1 ;;

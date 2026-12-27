@@ -24,7 +24,7 @@ eye on your own quad, with no goggles and no receiver module.
 - **Your picture.** Brightness, contrast, saturation and 4:3 or 16:9, set over the live video (phone and Quest).
 - **Low latency.** Measured and shown on screen.
 - **Record your flights** (phone). REC at the top of the live picture starts and ends it; Recordings, in the menu, plays, shares
-  and deletes them. They are plain MP4 files in Movies/Kepyur, 5, 8 or 16 Mbit/s (Settings → DVR). No sound. New.
+  and deletes them. They are plain MP4 files in DCIM/Kepyur, 5, 8 or 16 Mbit/s (Settings → DVR). No sound. New.
 - **Recordings that repair themselves** (phone, Settings → DVR → Auto enhance). While you are not watching, each recording gets a second video with less noise and
   fewer torn spots, frame for frame like the first. New, and not tried on a flight yet.
 - **Stabilize.** For a camera fixed to a wing or a ground vehicle: bumps and wobble are taken out of the picture

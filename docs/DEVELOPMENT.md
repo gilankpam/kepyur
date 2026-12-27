@@ -556,7 +556,7 @@ Stabilize. That copies it and returns; two threads of the recorder do the rest: 
 out of it into the files, the other a look every 2 s (`fdatasync`, and the room left). With 40 fields waiting the recording drops one,
 never the live picture. With the notes on or off the picture is the same bit for bit (40 takes of 3 s compared).
 
-**Files.** The video is in `Movies/Kepyur`, pending (hidden from other apps) until it is whole. The rest is in the app's
+**Files.** The video is in `DCIM/Kepyur` (in `Movies/Kepyur` until 2026-12-27; those stay there and are still found, by their id), pending (hidden from other apps) until it is whole. The rest is in the app's
 `files/dvr/ID/`:
 
 | file | what |
@@ -597,7 +597,7 @@ minute, and after PAL became NTSC. A signal that is lost does not end it.
   surface was at 45 °C at the end. Not tried: longer, the Quest's encoder.
 - Android removes a pending file after about 7 days (its documentation; not tried): after a kill the app has to be started within a week,
   or that video is gone.
-- After a reinstall the gallery is empty; the videos are still in `Movies/Kepyur`, without their notes.
+- After a reinstall the gallery is empty; the videos are still in `DCIM/Kepyur`, without their notes.
 - Stabilize is not in the recording, the sliders (brightness, contrast, saturation) are. There is no sound.
 - At 10 MS/s the notes read the brightest parts about 4 dB too low: they lie at the edge of the channel filter.
 - The room in Settings counts 10 MB of notes a minute and, with Auto enhance on, the enhanced video.
