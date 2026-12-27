@@ -29,8 +29,8 @@ public:
   Mp4Writer(int mp4_fd, int index_fd, VideoShape shape) : _mp4(mp4_fd), _index(index_fd), _shape(shape) {}
   // sps, pps: without start codes.
   bool begin(std::span<const uint8_t> sps, std::span<const uint8_t> pps);
-  // A picture, its units behind start codes (Annex B), at a time later than the one before. false: it could not be
-  // written, and none after it will be (error()); what came before is safe.
+  // A picture, its units behind start codes (Annex B). false: it could not be written, or is not later than the one
+  // before, or there was no begin(); and none after it will be (error()). What came before is safe.
   bool add(std::span<const uint8_t> annexb, uint64_t pts90k, bool key);
   // Instead of begin(): goes on with files of which so much is good; the rest is cut off.
   bool resume(uint64_t mp4_bytes, uint64_t index_bytes);
@@ -42,10 +42,11 @@ public:
   bool full() const { return _full; }  // ... and that was for want of room
 
 private:
-  bool write_all(int fd, const void *p, size_t n);
+  bool put(int fd, const void *p, size_t n);
   int _mp4, _index;
   VideoShape _shape;
   uint64_t _bytes = 0, _index_bytes = 0;
+  int64_t _last = -1;  // the last picture's time (after resume(): of those since)
   std::string _error;
   bool _full = false;
 };

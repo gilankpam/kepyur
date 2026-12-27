@@ -26,7 +26,11 @@ std::vector<bool> lost(const Seen &s) {
   const std::vector<bool> l = lost_fields(NotesReader(fileno(f)));
   CHECK(l.size() == s.at.size());
   const std::atomic<bool> stop = true;
-  CHECK(lost_fields(NotesReader(fileno(f)), &stop).empty());
+  CHECK(lost_fields(NotesReader(fileno(f)), 0, SIZE_MAX, &stop).empty());
+  std::vector<bool> parts;  // asked for in pieces: the same
+  for (size_t at = 0; at < l.size(); at += 37)
+    for (const bool x : lost_fields(NotesReader(fileno(f)), at, 37)) parts.push_back(x);
+  CHECK(parts == l);
   std::fclose(f);
   return l;
 }

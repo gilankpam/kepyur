@@ -735,7 +735,7 @@ private:
     }
     if (rd)
       for (const uint32_t c : rd->clicks)
-        if (c >= at) clicks_mended.push_back(n + (c - at));
+        if (c >= at && c - at < cnt) clicks_mended.push_back(n + (c - at));  // (the others are of another part of d: a hole is between)
     while (!clicks_mended.empty() && clicks_mended.front() + kOverMask < n + cnt) clicks_mended.pop_front();
   }
   static constexpr size_t kOverMask = 32767;  // samples: 25 lines, where a row is drawn two behind its line at most

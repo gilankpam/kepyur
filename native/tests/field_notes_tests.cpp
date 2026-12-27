@@ -2,6 +2,7 @@
 // here, and that saying it changes no picture. ctest: field_notes.CASE.
 #include <cstring>
 #include <map>
+#include <numeric>
 #include <string>
 
 #include "cases.h"
@@ -123,6 +124,31 @@ void dots_are_counted() {
   if (shown(ok)) std::fprintf(stderr, "  %d cells with dots where they are, %d elsewhere, in %zu fields\n", rows, off, fields);
 }
 
+// Where samples were lost the block goes to the decoder in two parts, and a click of the second is counted once still.
+// (A few are taken for two clicks, holes or not: those that lie between two places where one is looked for.)
+void dots_beside_a_hole_are_counted_once() {
+  const Mode m = kModes[3];
+  const Signal s = video(1, on_the_grid, [&](Signal &g, int64_t line, double start) {
+    if (line % 3 == 0) g.put(start + 36 * kUs, start + 36 * kUs + 2, kGrey - 9.f);
+  }, kPalTv);
+  const std::vector<cf> x = on_air(s, m.fs, [](double) { return 99.0; });
+  const auto rows = [&](size_t holes) {  // with a click's dots, and with more
+    const Seen seen = watch(x, m, opts(m), picture(m, true), holes);
+    int once = 0, more = 0;
+    for (size_t f = seen.notes.size() / 2; f < seen.notes.size(); f++)
+      for (const RowNote &r : seen.notes[f]) {
+        const int dots = std::accumulate(r.dots, r.dots + RowNote::kCells, 0);
+        once += dots > 0 && dots <= BlockReadings::kClick, more += dots > BlockReadings::kClick;
+      }
+    return std::pair{once, more};
+  };
+  const auto [once, more] = rows(500);
+  const auto [once_whole, more_whole] = rows(0);
+  const bool ok = once > 500 && more * once_whole < 1.3 * more_whole * once;
+  CHECK(ok);
+  if (shown(ok)) std::fprintf(stderr, "  rows with a click's dots %d, with more %d; without holes %d and %d\n", once, more, once_whole, more_whole);
+}
+
 // One line in 300 is noise for half its length: with Hold torn lines its row is left as it was, and its note says so.
 void a_kept_row_says_so() {
   const Mode m = kModes[3];
@@ -175,7 +201,7 @@ void a_good_field_says_so() {
 constexpr TestCase kCases[] = {
     KP_CASE(notes_change_no_pixel), KP_CASE(unknown_is_not_clean), KP_CASE(a_weak_signal_is_read_at_10),
     KP_CASE(a_weak_signal_is_read_at_20), KP_CASE(a_weak_signal_is_read_at_40), KP_CASE(a_dip_is_where_it_is_at_10),
-    KP_CASE(a_dip_is_where_it_is_at_20), KP_CASE(a_dip_is_where_it_is_at_40), KP_CASE(dots_are_counted),
+    KP_CASE(a_dip_is_where_it_is_at_20), KP_CASE(a_dip_is_where_it_is_at_40), KP_CASE(dots_are_counted), KP_CASE(dots_beside_a_hole_are_counted_once),
     KP_CASE(a_kept_row_says_so),
     KP_CASE(strips_have_the_same_notes), KP_CASE(a_good_field_says_so),
 };

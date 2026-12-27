@@ -18,6 +18,7 @@
 #include <mutex>
 #include <thread>
 
+#include "file_io.h"
 #include "log.h"
 #include "lost_fields.h"
 
@@ -46,8 +47,6 @@ struct State {
   uint32_t sum() const { return static_cast<uint32_t>(crc32(0, reinterpret_cast<const Bytef *>(this), offsetof(State, crc))); }
 };
 static_assert(sizeof(State) == 64);
-
-bool is_full(int error) { return error == ENOSPC || error == EDQUOT || error == EFBIG; }
 
 uint64_t size_of(int fd) {
   struct stat s;
@@ -101,8 +100,8 @@ struct Enhance::Work {
 
   State at;                // as on the disk
   bool opened = false;
-  std::vector<bool> lost;  // (known: all notes are read for it, seconds for a long recording)
-  bool lost_known = false;
+  std::vector<bool> lost;  // which of the fields from the lost_at-th on are static
+  size_t lost_at = 0;
   bool placed = false;     // the source, the files and what follows are where `at` says
   std::unique_ptr<Mp4Writer> mp4;
   std::unique_ptr<Repair> repair;
@@ -175,6 +174,11 @@ struct Enhance::Work {
     return placed = true;
   }
 
+  bool is_lost(size_t n) {  // the field with the n-th notes
+    if (n < lost_at || n >= lost_at + lost.size()) lost_at = n, lost = lost_fields(notes, n, kPiece, &stop);
+    return n - lost_at < lost.size() && lost[n - lost_at];
+  }
+
   // The number of the notes of the field at `pts`; -1: it has none. The fields come in order.
   int64_t noted(uint64_t pts) {
     for (; note < notes.fields(); note++) {
@@ -201,7 +205,8 @@ struct Enhance::Work {
     const int64_t n = noted(pts);
     StoredField f;
     if (n >= 0) f = std::move(chunk[static_cast<size_t>(n) - chunk_at]);
-    const bool repaired = f.rows.size() == static_cast<size_t>(shape.height / 2) && !lost[static_cast<size_t>(n)];
+    const bool repaired = f.rows.size() == static_cast<size_t>(shape.height / 2) && !is_lost(static_cast<size_t>(n));
+    if (stop) return false;  // (then it is not known)
     f.pts = pts;
     ahead.push_back(field_of(nv12.data(), shape.height, std::move(f)));
     ahead.back().lost = !repaired;
@@ -313,7 +318,6 @@ struct Enhance::Work {
   Step piece() {
     using enum Step::What;
     if (!opened) open();
-    if (!lost_known) lost = lost_fields(notes, &stop), lost_known = !stop;
     const State was = at;
     Step s{kFailed, static_cast<int>(was.done), 0, 0, ""};
     const auto told = [&](Step::What what) {

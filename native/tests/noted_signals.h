@@ -62,7 +62,8 @@ struct Seen {
   bool mends = false;
 };
 
-Seen watch(const std::vector<cf> &x, const Mode &m, DecoderOpts o, PictureOpts p) {
+// holes: after every 10th block so many samples are left out, and the decoder is told.
+Seen watch(const std::vector<cf> &x, const Mode &m, DecoderOpts o, PictureOpts p, size_t holes = 0) {
   Seen seen;
   FrontEnd fe(m.fs, kAbove * 1e6, [&](const Frame &f) {
     if (!f.finished()) return;
@@ -76,7 +77,10 @@ Seen watch(const std::vector<cf> &x, const Mode &m, DecoderOpts o, PictureOpts p
   }, o, p);
   std::vector<float> d;
   std::vector<uint8_t> noisy;
+  int blocks = 0;
   for (size_t at = 0; at + 4096 <= x.size(); at += 4096) {
+    if (holes && ++blocks % 10 == 0 && (at += holes) + 4096 <= x.size()) fe.missing(static_cast<double>(holes) / m.fs);
+    if (at + 4096 > x.size()) break;
     fe.demod(x.data() + at, 4096, d, &noisy);
     fe.cut_at(fe.cuts());
     fe.read(fe.readings());

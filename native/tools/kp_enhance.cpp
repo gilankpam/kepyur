@@ -3,7 +3,6 @@
 // On a phone also the whole of it, as the app does it (scripts/phone.sh enhance):
 //   kp_enhance DIR [--threads N] [--mbit N] [--kill-after S]         DIR/video.mp4 and DIR/notes to DIR/enhanced.mp4; goes on where
 //                                                         an earlier run was killed
-//   kp_enhance --pictures VIDEO [OUT.nv12]                each picture's time and checksum, and the pictures
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -17,7 +16,6 @@
 #ifdef __ANDROID__
 #include <dlfcn.h>
 #include <unistd.h>
-#include <zlib.h>
 
 #include <csignal>
 #include <cstring>
@@ -59,20 +57,6 @@ struct TimedEncoder : VideoEncoder {
   void end() override { e->end(); }
 };
 
-int pictures(const char *video, const char *out) {
-  std::FILE *o = out ? std::fopen(out, "wb") : nullptr;
-  int w, h;
-  const auto s = ndk_source(open(video, O_RDONLY), w, h);
-  std::vector<uint8_t> p;
-  for (uint64_t pts; s->next(p, pts);) {
-    std::printf("%llu %08lx\n", static_cast<unsigned long long>(pts), crc32(0, p.data(), static_cast<uInt>(p.size())));
-    if (o) std::fwrite(p.data(), 1, p.size(), o);
-  }
-  if (o) std::fclose(o);
-  if (!s->error().empty()) return std::fprintf(stderr, "kp_enhance: %s\n", s->error().c_str()), 1;
-  return 0;
-}
-
 int enhance(const std::string &dir, int threads, int mbit, double kill_after) {
   if (kill_after > 0) std::thread([=] { std::this_thread::sleep_for(std::chrono::duration<double>(kill_after)), raise(SIGKILL); }).detach();
   const auto file = [&](const char *name, int flags) { return open((dir + "/" + name).c_str(), flags, 0600); };
@@ -98,7 +82,6 @@ int main(int argc, char **argv) {
   // (a codec answers on the process's binder threads, which an app has and a program does not)
   if (void *lib = dlopen("libbinder_ndk.so", RTLD_NOW))
     if (auto *begin = reinterpret_cast<void (*)()>(dlsym(lib, "ABinderProcess_startThreadPool"))) begin();
-  if (argc >= 3 && !std::strcmp(argv[1], "--pictures")) return pictures(argv[2], argc > 3 ? argv[3] : nullptr);
   if (argc == 2 || (argc > 2 && argv[2][0] == '-')) {
     int threads = 4, mbit = 8;
     double kill_after = 0;

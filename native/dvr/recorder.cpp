@@ -12,8 +12,6 @@ namespace kp {
 
 namespace {
 double now_s() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
-
-// A unit of `type` out of Annex B, without its start code.
 }  // namespace
 
 uint64_t FieldClock::pts90k(double at_s, double wall_s) {

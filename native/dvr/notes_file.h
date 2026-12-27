@@ -30,13 +30,11 @@ public:
   // false: it could not be written, and none after it will be; or it has not as many rows as the first.
   bool add(const FieldNotes &, uint64_t pts90k);
   bool flush();  // the fields that wait for their chunk to fill: at the end
-  uint64_t bytes() const { return _bytes; }
 
 private:
   int _fd;
   size_t _rows = 0;
   bool _failed = false;
-  uint64_t _bytes = 0;
   std::vector<StoredField> _wait;
 };
 

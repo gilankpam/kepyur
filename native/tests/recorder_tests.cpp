@@ -38,12 +38,13 @@ public:
   bool put(const uint8_t *nv12, uint64_t pts) override {
     if (_ms > 0) sleep_ms(_ms);
     std::lock_guard<std::mutex> l(_log.m);
-    if (_log.pts.empty()) _out.push_back({{0, 0, 0, 1, 0x67, 0x64, 0, 0x1e, 0xac, 0, 0, 0, 1, 0x68, 0xeb, 0xe3}, 0, false, true});
+    if (_log.pts.empty() && !_no_parameters) _out.push_back({{0, 0, 0, 1, 0x67, 0x64, 0, 0x1e, 0xac, 0, 0, 0, 1, 0x68, 0xeb, 0xe3}, 0, false, true});
     _log.pts.push_back(pts);
     _log.pictures.emplace_back(nv12, nv12 + _log.width * _log.height * 3 / 2);
     Encoded e;
     e.data = {0, 0, 0, 1, 0x65}, e.data.resize(_size, 7), e.pts = pts, e.key = true;
     _out.push_back(e);
+    if (_swaps && _log.pts.size() == 20) std::swap(_out[_out.size() - 1], _out[_out.size() - 2]);
     return true;
   }
   bool take(Encoded &out, bool wait) override {
@@ -61,6 +62,7 @@ private:
 
 public:
   double _starts_ms = 0;
+  bool _no_parameters = false, _swaps = false;  // (the 19th and the 20th picture come the other way round)
 
 private:
   bool _starts;
@@ -323,6 +325,21 @@ void an_encoder_that_does_not_start() {
   push(*r, s, log, 10);
   CHECK(!r->status().on && r->status().end.find("encoder") != std::string::npos && r->stop().seconds == 0);
 }
+// An encoder whose pictures make no video ends the recording while the pilot can see it, not after the flight.
+void an_encoder_that_is_no_good_is_said_at_once() {
+  for (const bool swaps : {false, true}) {
+    Files f;
+    Log log;
+    Source s(kPal);
+    auto e = std::make_unique<FakeEncoder>(log);
+    e->_no_parameters = !swaps, e->_swaps = swaps;
+    auto r = f.recorder(std::move(e));
+    for (int i = 0; i < 40 && r->status().on; i++) r->push(s.next()), sleep_ms(20);
+    const RecordStatus x = r->status();
+    CHECK(!x.on && x.end.find(swaps ? "order" : "parameters") != std::string::npos && x.fields < 40);
+    CHECK((r->stop().seconds > 0) == swaps && finish_mp4(f.mp4.fd, f.index.fd).samples == (swaps ? 19 : 0));
+  }
+}
 void stopped_at_once() {
   Files f;
   Log log;
@@ -363,7 +380,7 @@ constexpr TestCase kCases[] = {
     KP_CASE(every_field_once), KP_CASE(a_slow_start_is_no_gap), KP_CASE(strips_make_one_field), KP_CASE(a_copy_is_taken), KP_CASE(ten_seconds_without_a_picture),
     KP_CASE(a_little_lost_again_and_again), KP_CASE(a_stall_changes_nothing), KP_CASE(a_new_decoder_starts_at_zero),
     KP_CASE(a_slow_encoder_drops), KP_CASE(pal_then_ntsc), KP_CASE(the_disk_fills), KP_CASE(still_full_at_the_end), KP_CASE(little_room_ends_it),
-    KP_CASE(an_encoder_that_does_not_start), KP_CASE(stopped_at_once), KP_CASE(frames_without_notes_are_not_recorded), KP_CASE(colours),
+    KP_CASE(an_encoder_that_does_not_start), KP_CASE(an_encoder_that_is_no_good_is_said_at_once), KP_CASE(stopped_at_once), KP_CASE(frames_without_notes_are_not_recorded), KP_CASE(colours),
 };
 }  // namespace
 

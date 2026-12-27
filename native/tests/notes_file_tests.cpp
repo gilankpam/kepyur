@@ -48,7 +48,7 @@ Bytes written(int n) {
   TempFile f;
   NotesWriter w(f.fd);
   for (int k = 0; k < n; k++) CHECK(add(w, field(k)));
-  CHECK(w.flush() && w.bytes() == f.size());
+  CHECK(w.flush());
   return f.read(0, f.size());
 }
 bool reads(const NotesReader &r, size_t first, size_t count) {
@@ -80,7 +80,7 @@ void a_weak_one_is_small() {
     }
     CHECK(add(w, s));
   }
-  const double mb_a_minute = static_cast<double>(w.bytes()) / 1e6 / 2 * 60;
+  const double mb_a_minute = static_cast<double>(f.size()) / 1e6 / 2 * 60;
   const bool ok = mb_a_minute < 15;
   CHECK(ok);
   if (shown(ok)) std::fprintf(stderr, "  %.1f MB a minute\n", mb_a_minute);

@@ -130,6 +130,24 @@ void the_shapes() {
   CHECK(c.par_w == 121 && c.par_h == 135 && d.par_w == 484 && d.par_h == 405);
 }
 
+// What finish_mp4() would end the video at is refused at once, and what came before is kept.
+void a_picture_that_is_not_later_is_refused() {
+  for (const uint64_t t : {uint64_t{3600}, uint64_t{1800}}) {
+    TempFile mp4, index;
+    Mp4Writer w(mp4.fd, index.fd, shape_of(720, 576, false));
+    CHECK(w.begin(kSps, kPps));
+    for (const uint64_t at : {0, 1800, 3600}) CHECK(w.add(unit(1, 60), at, at == 0));
+    CHECK(!w.add(unit(1, 60), t, false) && w.error().find("order") != std::string::npos && !w.full());
+    CHECK(!w.add(unit(1, 60), 9000, false));
+    CHECK(finish_mp4(mp4.fd, index.fd).samples == 3);
+  }
+}
+void a_picture_before_the_parameters_is_refused() {
+  TempFile mp4, index;
+  Mp4Writer w(mp4.fd, index.fd, shape_of(720, 576, false));
+  CHECK(!w.add(unit(1, 60), 0, true) && w.error().find("parameters") != std::string::npos && mp4.size() == 0 && index.size() == 0);
+}
+
 void a_gap_is_kept() {
   TempFile mp4, index;
   Mp4Writer w(mp4.fd, index.fd, shape_of(720, 576, false));
@@ -271,7 +289,7 @@ void its_parameters_are_compared() {
 }
 
 constexpr TestCase kCases[] = {
-    KP_CASE(a_finished_file_has_every_sample), KP_CASE(the_shapes), KP_CASE(a_gap_is_kept), KP_CASE(killed_at_any_byte),
+    KP_CASE(a_finished_file_has_every_sample), KP_CASE(the_shapes), KP_CASE(a_gap_is_kept), KP_CASE(a_picture_that_is_not_later_is_refused), KP_CASE(a_picture_before_the_parameters_is_refused), KP_CASE(killed_at_any_byte),
     KP_CASE(samples_that_never_got_to_the_disk), KP_CASE(only_the_end_is_looked_at), KP_CASE(a_video_without_its_index_is_not_nothing), KP_CASE(finished_twice_is_the_same), KP_CASE(past_4_GB), KP_CASE(a_full_disk_says_so),
     KP_CASE(it_goes_on_where_it_was), KP_CASE(its_parameters_are_compared),
 };

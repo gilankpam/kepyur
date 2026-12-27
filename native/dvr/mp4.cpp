@@ -1,13 +1,12 @@
 // A recording's video file. See mp4.h.
 #include "mp4.h"
 
-#include <unistd.h>
-
 #include <algorithm>
-#include <cerrno>
 #include <cstring>
 #include <numeric>
 #include <vector>
+
+#include "file_io.h"
 
 namespace kp {
 
@@ -66,17 +65,6 @@ bool write_at(int fd, const std::vector<uint8_t> &b, uint64_t at) {
     done += static_cast<size_t>(n);
   }
   return true;
-}
-
-size_t read_at(int fd, void *p, size_t n, uint64_t at) {
-  size_t done = 0;
-  while (done < n) {
-    const ssize_t k = pread(fd, static_cast<char *>(p) + done, n - done, static_cast<off_t>(at + done));
-    if (k < 0 && errno == EINTR) continue;
-    if (k <= 0) break;
-    done += static_cast<size_t>(k);
-  }
-  return done;
 }
 
 // Are the bytes of a picture there? Its units' lengths lead from one to the next and end where it ends. (After a dead
@@ -211,19 +199,11 @@ bool Mp4Writer::begins_with(std::span<const uint8_t> sps, std::span<const uint8_
   return read_at(_index, is.data(), is.size(), 0) == is.size() && is == want;
 }
 
-bool Mp4Writer::write_all(int fd, const void *p, size_t n) {
+bool Mp4Writer::put(int fd, const void *p, size_t n) {
   if (!_error.empty()) return false;
-  for (size_t done = 0; done < n;) {
-    const ssize_t k = write(fd, static_cast<const char *>(p) + done, n - done);
-    if (k < 0 && errno == EINTR) continue;
-    if (k <= 0) {
-      _full = k < 0 && (errno == ENOSPC || errno == EDQUOT || errno == EFBIG);
-      _error = k < 0 ? std::strerror(errno) : "nothing written";
-      return false;
-    }
-    done += static_cast<size_t>(k);
-  }
-  return true;
+  if (write_all(fd, p, n)) return true;
+  _full = is_full(errno), _error = std::strerror(errno);
+  return false;
 }
 
 bool Mp4Writer::begin(std::span<const uint8_t> sps, std::span<const uint8_t> pps) {
@@ -233,7 +213,7 @@ bool Mp4Writer::begin(std::span<const uint8_t> sps, std::span<const uint8_t> pps
   }
   const std::vector<uint8_t> front = beginning(0), head = head_of(_shape, sps, pps);
   _bytes = front.size(), _index_bytes = head.size();
-  return write_all(_mp4, front.data(), front.size()) && write_all(_index, head.data(), head.size());
+  return put(_mp4, front.data(), front.size()) && put(_index, head.data(), head.size());
 }
 
 bool Mp4Writer::add(std::span<const uint8_t> x, uint64_t pts90k, bool key) {
@@ -260,10 +240,14 @@ bool Mp4Writer::add(std::span<const uint8_t> x, uint64_t pts90k, bool key) {
     for (int s = 24; s >= 0; s -= 8) b.push_back(static_cast<uint8_t>(len >> s));
     b.insert(b.end(), x.begin() + static_cast<long>(from), x.begin() + static_cast<long>(end));
   }
-  if (b.empty()) return _error.empty();
+  if (b.empty() || !_error.empty()) return _error.empty();
+  // (finish_mp4() ends the video at the first picture that is not later, and has none without the parameters: said now,
+  // while the pilot can do something about it, and not after the flight)
+  if (!_bytes) return _error = "the encoder gave no parameters", false;
+  if (static_cast<int64_t>(pts90k) <= _last) return _error = "the encoder gave the pictures out of order", false;
   const Sample s{static_cast<uint32_t>(b.size()) | (key ? kKey : 0), pts90k};
-  if (!write_all(_mp4, b.data(), b.size()) || !write_all(_index, &s, sizeof s)) return false;
-  _bytes += b.size(), _index_bytes += sizeof s;
+  if (!put(_mp4, b.data(), b.size()) || !put(_index, &s, sizeof s)) return false;
+  _bytes += b.size(), _index_bytes += sizeof s, _last = static_cast<int64_t>(pts90k);
   return true;
 }
 

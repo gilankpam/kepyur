@@ -3,6 +3,8 @@
 
 #include <algorithm>
 
+#include "mp4.h"
+
 namespace kp {
 
 namespace {
@@ -17,6 +19,10 @@ constexpr double kNoise = 4, kSyncs = 0.03;
 constexpr int kAround = 2;           // looked at over so many fields either side, no further away than kNear: single ones waver
 constexpr uint64_t kNear = 9000;     // 0.1 s
 constexpr uint64_t kLeast = 45000;   // half a second: less is a dropout, which the repair fills
+// Fields read either side of the ones asked for: kLeast of them and kAround more, however close they are (at least 10 ms, see
+// FieldClock). A run of noise that goes on beyond is long enough by what is seen of it.
+constexpr size_t kBeside = 2 * NotesWriter::kChunk;
+static_assert((kBeside - kAround) * kClock / 100 > kLeast);
 
 struct Sum {
   uint64_t pts;
@@ -34,15 +40,19 @@ Sum sum_of(const StoredField &f) {
 
 }  // namespace
 
-std::vector<bool> lost_fields(const NotesReader &notes, const std::atomic<bool> *stop) {
+std::vector<bool> lost_fields(const NotesReader &notes, size_t first, size_t count, const std::atomic<bool> *stop) {
+  first = std::min(first, notes.fields()), count = std::min(count, notes.fields() - first);
+  // (by whole chunks: a damaged one is unknown as a whole)
+  const size_t from = (first - std::min(first, kBeside)) / NotesWriter::kChunk * NotesWriter::kChunk;
+  const size_t to = first + count + std::min(kBeside, notes.fields() - first - count);
   std::vector<Sum> all;
   std::vector<StoredField> some;
-  for (size_t at = 0; at < notes.fields(); at += NotesWriter::kChunk) {
+  for (size_t at = from; at < to; at += NotesWriter::kChunk) {
     if (stop && *stop) return {};
     const size_t n = std::min(NotesWriter::kChunk, notes.fields() - at);
     if (notes.read(at, n, some))
       for (const StoredField &f : some) all.push_back(sum_of(f));
-    else all.resize(at + n, Sum{0});
+    else all.resize(at - from + n, Sum{0});
   }
   const size_t n = all.size();
   std::vector<bool> noise(n), lost(n);
@@ -57,11 +67,12 @@ std::vector<bool> lost_fields(const NotesReader &notes, const std::atomic<bool> 
     size_t end = i + 1;
     while (noise[i] && end < n && noise[end]) end++;
     // from the last field that shows something to the next one: where the decoder drew nothing there was no more to see
-    const uint64_t from = all[i ? i - 1 : 0].pts, to = all[std::min(end, n - 1)].pts;
-    if (noise[i] && to - from >= kLeast) std::fill(lost.begin() + static_cast<long>(i), lost.begin() + static_cast<long>(end), true);
+    const uint64_t since = all[i ? i - 1 : 0].pts, until = all[std::min(end, n - 1)].pts;
+    if (noise[i] && until - since >= kLeast) std::fill(lost.begin() + static_cast<long>(i), lost.begin() + static_cast<long>(end), true);
     i = end;
   }
-  return lost;
+  const auto asked = lost.begin() + static_cast<long>(first - from);
+  return {asked, asked + static_cast<long>(count)};
 }
 
 }  // namespace kp

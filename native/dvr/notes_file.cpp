@@ -5,15 +5,15 @@
 // same speed (and a tenth of the work of its better levels). Little-endian, as every machine it is for.
 #include "notes_file.h"
 
-#include <unistd.h>
 #include <zlib.h>
 
 #include <algorithm>
 #include <bit>
-#include <cerrno>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+
+#include "file_io.h"
 
 namespace kp {
 
@@ -54,24 +54,7 @@ float noise(uint16_t w) { return std::bit_cast<float>(static_cast<uint32_t>(w) <
 uint32_t crc(const void *p, size_t n) { return static_cast<uint32_t>(crc32(0, static_cast<const Bytef *>(p), static_cast<uInt>(n))); }
 uint32_t own_crc(const ChunkHead &h) { return crc(&h, offsetof(ChunkHead, own_crc)); }
 
-bool write_all(int fd, const void *p, size_t n) {
-  for (size_t done = 0; done < n;) {
-    const ssize_t k = write(fd, static_cast<const char *>(p) + done, n - done);
-    if (k < 0 && errno == EINTR) continue;
-    if (k <= 0) return false;
-    done += static_cast<size_t>(k);
-  }
-  return true;
-}
-bool read_all(int fd, void *p, size_t n, uint64_t at) {
-  for (size_t done = 0; done < n;) {
-    const ssize_t k = pread(fd, static_cast<char *>(p) + done, n - done, static_cast<off_t>(at + done));
-    if (k < 0 && errno == EINTR) continue;
-    if (k <= 0) return false;
-    done += static_cast<size_t>(k);
-  }
-  return true;
-}
+bool read_all(int fd, void *p, size_t n, uint64_t at) { return read_at(fd, p, n, at) == n; }
 
 }  // namespace
 
@@ -82,7 +65,7 @@ bool NotesWriter::add(const FieldNotes &n, uint64_t pts90k) {
     Head h;
     h.rows = static_cast<uint32_t>(rows);
     if (!write_all(_fd, &h, sizeof h)) return _failed = true, false;
-    _rows = rows, _bytes = sizeof h;
+    _rows = rows;
   }
   _wait.push_back({pts90k, n.parity, n.mends, n.at_s, *n.look, std::vector<RowNote>(n.rows, n.rows + rows)});
   return _wait.size() < kChunk || flush();
@@ -123,9 +106,7 @@ bool NotesWriter::flush() {
   std::memcpy(out.data(), &h, sizeof h);
   out.resize(sizeof h + n);
   _wait.clear();
-  if (!write_all(_fd, out.data(), out.size())) return _failed = true, false;
-  _bytes += out.size();
-  return true;
+  return write_all(_fd, out.data(), out.size()) || (_failed = true, false);
 }
 
 NotesReader::NotesReader(int fd) : _fd(fd) {

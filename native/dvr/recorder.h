@@ -25,7 +25,7 @@ struct Encoded {
   bool key = false, config = false;  // config: no picture, the SPS and the PPS
 };
 
-// The phone's (ndk_encoder.h) or a test's. One thread.
+// The phone's (encoder_ndk.h) or a test's. One thread.
 class VideoEncoder {
 public:
   virtual ~VideoEncoder() = default;
