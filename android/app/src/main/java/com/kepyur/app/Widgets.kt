@@ -71,7 +71,7 @@ fun TextView.cut() = apply { ellipsize = TextUtils.TruncateAt.END }
 /** Greyed, or not. */
 fun View.usable(yes: Boolean) { isEnabled = yes; alpha = if (yes) 1f else 0.4f }
 
-fun chip(ctx: Context, text: String = "", fg: Int = K.TEXT) = label(ctx, text, 11f, 600, fg, mono = true).apply {
+fun chip(ctx: Context) = label(ctx, "", 11f, 600, K.TEXT, mono = true).apply {
     gravity = Gravity.CENTER_VERTICAL; background = box(K.OVER_PICTURE, 6f, ctx); setPadding(ctx.dpi(8f), 0, ctx.dpi(8f), 0); minHeight = ctx.dpi(22f)
 }
 fun TextView.show(m: Mark, p: Progress?) {
@@ -116,21 +116,12 @@ fun confirmDelete(ctx: Context, all: List<Recording>, onDelete: () -> Unit) {
 
 /** The enhanced video of each, else the original. */
 fun shareVideos(ctx: Context, all: List<Recording>) {
-    val uris = ArrayList(all.map { Uri.parse(versions(it).last().uri) })
+    val uris = ArrayList(all.map { Uri.parse(versions(it).last()) })
     if (uris.isEmpty()) return
     val i = (if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0]) else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris))
         .setType("video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     i.clipData = ClipData.newRawUri("Kepyur", uris[0]).apply { for (u in uris.drop(1)) addItem(ClipData.Item(u)) }   // (the grant goes by this)
     try { ctx.startActivity(Intent.createChooser(i, null)) } catch (e: ActivityNotFoundException) { Native.log("recording: nothing to share to") }
-}
-
-/** The way out of a sheet, at the left of its bar. */
-fun backButton(ctx: Context, text: String, onBack: () -> Unit) = TextView(ctx).apply {
-    this.text = text; typeface = Fonts.sans(ctx, 500); textSize = 14f; setTextColor(K.TEXT2)
-    gravity = Gravity.CENTER_VERTICAL; isClickable = true; isFocusable = true
-    setCompoundDrawablesWithIntrinsicBounds(ctx.getDrawable(R.drawable.ic_back)!!.mutate().apply { setTint(K.TEXT2) }, null, null, null)
-    setPadding(ctx.dpi(6f), 0, ctx.dpi(12f), 0)
-    setOnClickListener { onBack() }
 }
 
 /** Radio-group semantics: the group says so, each segment is a radio button that is checked or not. */

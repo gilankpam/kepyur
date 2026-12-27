@@ -33,7 +33,7 @@ class GalleryScreen(ctx: Context, private val recordings: Recordings, private va
     private var all: List<Entry> = emptyList()
     private var rows: List<Row> = emptyList()
     private var selected: Set<String>? = null         // null: a tap plays
-    private val stills = HashMap<String, Bitmap?>()   // (240 KB each, a screenful is 8: kept while the sheet is open)
+    private val stills = HashMap<String, Bitmap?>()   // (350 to 460 KB each, a screenful is 8: kept while the sheet is open)
 
     private val head = label(ctx, "", 12f, 400, K.TEXT3, mono = true)
     private val work = label(ctx, "", 12f, 500, K.WORK_TEXT).apply {   // what is enhanced, or why it waits
@@ -84,7 +84,8 @@ class GalleryScreen(ctx: Context, private val recordings: Recordings, private va
     private val list = ListView(ctx)
 
     /** What changes while one looks, in place. */
-    private fun renew() { for (i in 0 until list.childCount) (list.getChildAt(i) as? LinearLayout)?.let { for (n in 0 until it.childCount) (it.getChildAt(n) as Tile).mark() } }
+    private fun renew() = tiles { mark() }
+    private fun tiles(f: Tile.() -> Unit) { for (i in 0 until list.childCount) (list.getChildAt(i) as? LinearLayout)?.let { for (n in 0 until it.childCount) (it.getChildAt(n) as Tile).f() } }
 
     private var seen: Pair<String?, Int>? = null
     private val tick = object : Runnable {
@@ -99,7 +100,7 @@ class GalleryScreen(ctx: Context, private val recordings: Recordings, private va
         }
     }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); post(tick) }
-    override fun onDetachedFromWindow() { removeCallbacks(tick); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { removeCallbacks(tick); menu?.dismiss(); super.onDetachedFromWindow() }
 
     private fun bar(ground: Int) = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(d(6f), 0, d(16f), 0); setBackgroundColor(ground) }
     private fun gap() = LayoutParams(-2, d(44f)).apply { marginStart = d(8f) }
@@ -140,13 +141,14 @@ class GalleryScreen(ctx: Context, private val recordings: Recordings, private va
         for ((r) in found) files.execute {   // (each by itself: a recording that is to end does not wait for them all)
             if (!isAttachedToWindow || stills.containsKey(r.id)) return@execute
             val b = recordings.still(r)?.let { BitmapFactory.decodeFile(it.path, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }) }
-            post { stills[r.id] = b; adapter.notifyDataSetChanged() }
+            post { stills[r.id] = b; tiles { picture(r.id) } }   // (not the list anew: that takes a tap from under the finger)
         }
     }
 
+    private var menu: PopupWindow? = null
     private fun menu(e: Entry, at: View) {
         val body = LinearLayout(context).apply { orientation = VERTICAL; background = box(K.MENU, 12f, context, K.BUTTON_LINE); setPadding(d(6f), d(6f), d(6f), d(6f)) }
-        val w = PopupWindow(body, d(196f), 0, true).apply { elevation = context.dp(12f) }
+        val w = PopupWindow(body, d(196f), 0, true).apply { elevation = context.dp(12f) }.also { menu = it }
         for ((act, yes) in menuOf(e, markOf(e, auto(), Enhancer.progress, Enhancer.waiting), recording())) {
             val (text, icon, colour) = when (act) {
                 Act.ENHANCE -> Triple("Enhance", R.drawable.ic_enhance, K.ACCENT)
@@ -214,6 +216,8 @@ class GalleryScreen(ctx: Context, private val recordings: Recordings, private va
             more.contentDescription = "More for ${title.text}"
             mark()
         }
+
+        fun picture(of: String) { if (e?.r?.id == of) still.setImageBitmap(stills[of]) }
 
         fun mark() {
             val e = e ?: return; val p = Enhancer.progress; val m = markOf(e, auto(), p, Enhancer.waiting); val chosen = selected?.let { e.r.id in it }

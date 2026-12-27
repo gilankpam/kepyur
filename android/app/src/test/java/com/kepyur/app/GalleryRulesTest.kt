@@ -12,7 +12,7 @@ class GalleryRulesTest {
     private val now = LocalDateTime.of(2026, 12, 26, 18, 0)
     private val r = Recording("20261226-132007", "content://media/external/video/media/12", "Kepyur 2026-12-26 13.20.07 R1.mp4",
         at(12, 26, 13, 20), "R1", 5658.0, true, 8, 245.0, 216_000_000, true)
-    private val e = Enhanced("content://media/external/video/media/13", "Kepyur 2026-12-26 13.20.07 R1 enhanced.mp4", 100_000_000)
+    private val e = Enhanced("content://media/external/video/media/13", 100_000_000)
     private val both = r.copy(enhanced = e)
     private val raw = Entry(r, true)
 

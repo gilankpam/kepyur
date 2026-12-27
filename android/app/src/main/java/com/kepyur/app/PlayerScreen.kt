@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import android.view.accessibility.AccessibilityManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -18,7 +19,7 @@ import android.widget.Toast
 import java.time.LocalDateTime
 import java.util.concurrent.Executor
 
-private const val AWAY_MS = 4000L
+private const val AWAY_MS = 4000
 
 interface PlayerActions {
     fun back()
@@ -174,7 +175,7 @@ class PlayerScreen(ctx: Context, first: Entry, private val recordings: Recording
         problem.visibility = GONE
         frame.aspect = if (comparing) 2 * shape else shape
         val events = VideoEvents(ready = { state(); bars(true) }, ended = { place(total); state(); bars(true) }, failed = ::failed)
-        val (first, last) = versions(e.r).run { Uri.parse(first().uri) to Uri.parse(last().uri) }
+        val (first, last) = versions(e.r).run { Uri.parse(first()) to Uri.parse(last()) }
         video = (if (comparing) PairVideo(context, first, last, ms, plays, events) else PlainVideo(context, last, ms, plays, events)).also { it.speed(SPEEDS[speed].first); surface?.let(it::show) }
         renew()
     }
@@ -213,7 +214,8 @@ class PlayerScreen(ctx: Context, first: Entry, private val recordings: Recording
         top.visibility = if (on && !comparing) VISIBLE else GONE
         for (v in listOf(labels, done)) v.visibility = if (!comparing) GONE else if (on) VISIBLE else INVISIBLE
         bottom.visibility = if (on && problem.visibility != VISIBLE) VISIBLE else GONE
-        if (on) postDelayed(away, AWAY_MS)
+        val help = context.getSystemService(AccessibilityManager::class.java)
+        if (on && !help.isTouchExplorationEnabled) postDelayed(away, help.getRecommendedTimeoutMillis(AWAY_MS, AccessibilityManager.FLAG_CONTENT_CONTROLS).toLong())   // (with TalkBack they stay)
     }
 
     fun close() {

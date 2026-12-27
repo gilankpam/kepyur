@@ -4,7 +4,7 @@ import kotlin.math.abs
 
 /** What is being recorded, and whether it goes on by itself after an end. Plain, for the tests; Dvr does the work. */
 class RecordFlow {
-    class Now(val hz: Double) { var made: Recording? = null; var seconds = 0.0 }   // (made: the files' thread's)
+    class Now(val hz: Double) { @Volatile var made: Recording? = null; var seconds = 0.0 }   // (made: the files' thread's)
     private class Ended(val by: EndedBy, val atMs: Long, val hz: Double)
 
     var now: Now? = null; private set   // the one being made, from the tap on

@@ -221,7 +221,8 @@ open class MainActivity : Activity() {
 
     // ---------------------------------------------------------------------------------------- picture in picture
     private val hasPip by lazy { videoView != null && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
-    private val pipReady get() = hasPip && state == AppState.RUNNING && watched != null
+    // (not from the gallery: Home there leaves the phone to the recordings, unless one is being made)
+    private val pipReady get() = hasPip && state == AppState.RUNNING && watched != null && !rests(false, gallery != null, dvr?.busy == true)
     private var pipSet: PictureInPictureParams? = null
 
     private fun pipParams() = PictureInPictureParams.Builder()
@@ -266,10 +267,12 @@ open class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         hidden = false; updateRest()
+        gallery?.load()   // (another app may have deleted some)
     }
 
     private var hidden = true
     private var resting = false
+    private var recorded = false
     /** Where nobody sees the live picture the phone has better things to do (the recordings) than to decode it. */
     private fun updateRest() {
         val d = dvr ?: return
@@ -280,6 +283,8 @@ open class MainActivity : Activity() {
         Enhancer.watching = watches(hidden, gallery != null, player?.comparing == true, state == AppState.OPENING || state == AppState.RUNNING)
         player?.recording(d.busy)
         Enhancer.recording = d.busy
+        if (recorded && !d.on) gallery?.load()   // (it ended by itself; the list is read after its files are done)
+        recorded = d.on
     }
 
     override fun onStop() {
@@ -292,6 +297,7 @@ open class MainActivity : Activity() {
 
     override fun onDestroy() {
         ui.removeCallbacksAndMessages(null)
+        player?.close()
         unregisterReceiver(usbReceiver)
         unregisterReceiver(permReceiver)
         worker.execute { Native.close() }
@@ -514,7 +520,8 @@ open class MainActivity : Activity() {
             else if (frozen) renderFrozen()
             dvr?.poll(if (state == AppState.RUNNING) lastRs?.watch else null)
             updateRest()
-            if (dvr != null && !hidden && ++polls % 20 == 0) Enhancer.poke(this@MainActivity)   // (without an adapter; or what it waited for is over)
+            // (without an adapter; or what it waited for is over. Not in flight: it asks Android about every recording)
+            if (dvr != null && !hidden && !Enhancer.watching && !Enhancer.recording && ++polls % 20 == 0) Enhancer.poke(this@MainActivity)
             ui.postDelayed(this, 250)
         }
     }

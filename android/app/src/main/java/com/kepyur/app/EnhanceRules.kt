@@ -3,7 +3,7 @@ package com.kepyur.app
 import kotlin.math.roundToInt
 
 /** What is made of a recording: a video like it, frame for frame. */
-data class Enhanced(val uri: String, val name: String, val bytes: Long)
+data class Enhanced(val uri: String, val bytes: Long)
 
 fun enhancedName(name: String): String = name.removeSuffix(".mp4") + " enhanced.mp4"
 
@@ -107,6 +107,4 @@ fun enhanceLine(waiting: Wait?, p: Progress?, queued: Int): String = when {
 }
 
 /** A video of a recording's, as the player offers it; the last one first. */
-data class Version(val name: String, val uri: String)
-fun versions(r: Recording): List<Version> =
-    listOfNotNull(if (r.original) Version("Original", r.uri) else null, r.enhanced?.let { Version("Enhanced", it.uri) })
+fun versions(r: Recording): List<String> = listOfNotNull(if (r.original) r.uri else null, r.enhanced?.uri)

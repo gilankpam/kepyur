@@ -82,7 +82,7 @@ class Dvr(ctx: Context, private val prefs: Prefs, private val pill: RecordPill) 
         hz = watch?.let { it.mhz * 1e6 }; picture = watch?.locked == true
         if (watch != null) channel = recChannel(watch.name, watch.mhz)
         flow.now?.let { n ->
-            val s = JSONObject(Native.dvrStatus())
+            val s = if (n.made != null) JSONObject(Native.dvrStatus()) else JSONObject()   // (till then it is of the one before)
             n.seconds = s.optDouble("seconds", 0.0)
             val end = s.optString("end")
             if (end.isNotEmpty()) stop(endedBy(end))

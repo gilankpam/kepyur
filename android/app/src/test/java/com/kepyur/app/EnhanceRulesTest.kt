@@ -9,7 +9,7 @@ import org.junit.Test
 class EnhanceRulesTest {
     private val r = Recording("20261226-164207", "content://media/external/video/media/12", "Kepyur 2026-12-26 16.42.07 R1.mp4",
         1_798_278_127_000, "R1", 5658.0, true, 8, 134.5, 216_000_000, true)
-    private val e = Enhanced("content://media/external/video/media/13", "Kepyur 2026-12-26 16.42.07 R1 enhanced.mp4", 100_000_000)
+    private val e = Enhanced("content://media/external/video/media/13", 100_000_000)
 
     @Test fun `a recording of an older version is raw and has its original`() {
         val old = """{"id":"a","uri":"u","name":"n","startedMs":1,"channel":"R1","mhz":5658,"wide":false,"mbit":8,"seconds":9,"bytes":5,"done":true}"""
@@ -100,9 +100,9 @@ class EnhanceRulesTest {
     }
 
     @Test fun `what the player offers`() {
-        assertEquals(listOf(Version("Original", r.uri)), versions(r))
-        assertEquals(listOf(Version("Original", r.uri), Version("Enhanced", e.uri)), versions(r.copy(enhanced = e)))
-        assertEquals(listOf(Version("Enhanced", e.uri)), versions(r.copy(enhanced = e, original = false)))
+        assertEquals(listOf(r.uri), versions(r))
+        assertEquals(listOf(r.uri, e.uri), versions(r.copy(enhanced = e)))
+        assertEquals(listOf(e.uri), versions(r.copy(enhanced = e, original = false)))
     }
 
     @Test fun `asked for, it is made with Auto enhance off, and before the others`() {

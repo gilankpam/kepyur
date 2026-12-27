@@ -41,7 +41,7 @@ class EnhanceLoopTest {
         override fun close() { if (hand != null) log += "close"; hand = null }
         override fun finish(r: Recording, seconds: Double): Check {
             onFinish()
-            if (check == Check.LIKE) set(r.copy(enhanced = Enhanced("e", "e", 1)))
+            if (check == Check.LIKE) set(r.copy(enhanced = Enhanced("e", 1)))
             return check
         }
         override fun ready(r: Recording) = clock >= (due[r.id] ?: 0.0)

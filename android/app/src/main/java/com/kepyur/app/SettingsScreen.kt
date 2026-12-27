@@ -34,7 +34,13 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
         background = box(K.SURFACE, 0f, ctx)
         isClickable = true   // taps must not reach the video underneath
         val bar = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(d(8f), 0, d(16f), 0) }
-        bar.addView(backButton(ctx, "Back", onBack), LayoutParams(-2, d(48f)))
+        bar.addView(TextView(ctx).apply {
+            text = "Back"; typeface = Fonts.sans(ctx, 500); textSize = 14f; setTextColor(K.TEXT2)
+            gravity = Gravity.CENTER_VERTICAL; isClickable = true; isFocusable = true
+            setCompoundDrawablesWithIntrinsicBounds(ctx.getDrawable(R.drawable.ic_back)!!.mutate().apply { setTint(K.TEXT2) }, null, null, null)
+            setPadding(d(6f), 0, d(12f), 0)
+            setOnClickListener { onBack() }
+        }, LayoutParams(-2, d(48f)))
         bar.addView(label(ctx, "Settings", 18f, 600, K.TEXT), LayoutParams(-2, -2).apply { marginStart = d(12f) })
         addView(bar, LayoutParams(-1, d(60f)))
         addView(View(ctx).apply { setBackgroundColor(K.LINE) }, LayoutParams(-1, 1))

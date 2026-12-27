@@ -16,9 +16,13 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Kepyur's own recordings. The videos are in DCIM/Kepyur, where the phone's gallery shows them; what only Kepyur needs
- *  (meta.json, the decoder's notes, a still) is in filesDir/dvr/ID/. All of it blocks: call it on Dvr.files. */
+ *  (meta.json, the decoder's notes, a still) is in no_backup/dvr/ID/: Android backs up
+ *  25 MB of an app or nothing, and the notes of a few flights are more. All of it blocks: call it on Dvr.files. */
 class Recordings(private val ctx: Context) {
-    private val root = File(ctx.filesDir, "dvr")
+    private val root = File(ctx.noBackupFilesDir, "dvr").also {
+        // shortcut: builds before the first release had them in filesDir; goes once those are updated
+        if (!it.exists()) File(ctx.filesDir, "dvr").renameTo(it)
+    }
     private val videos get() = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 
     fun dir(r: Recording) = File(root, r.id)
@@ -147,7 +151,7 @@ class Recordings(private val ctx: Context) {
             val uri = Uri.parse(File(dir(r), "enhanced.uri").readText())
             val now = find(r.id) ?: return false   // (what the user asked for meanwhile is in it)
             val bytes = publish(uri, seconds)
-            val e = now.copy(enhanced = Enhanced(uri.toString(), enhancedName(r.name), bytes), leave = "", asked = 0)
+            val e = now.copy(enhanced = Enhanced(uri.toString(), bytes), leave = "", asked = 0)
             write(e)
             clearWork(r); fine(r)
             if (deleteOriginal) {
@@ -225,7 +229,7 @@ class Recordings(private val ctx: Context) {
 
     private fun write(r: Recording) {   // (whole or not at all)
         val to = File(dir(r), "meta.json"); val tmp = File(dir(r), "meta.tmp")
-        tmp.writeText(encodeRecording(r))
+        tmp.outputStream().use { it.write(encodeRecording(r).toByteArray()); it.fd.sync() }   // (else a power cut can leave an empty one)
         if (!tmp.renameTo(to)) throw java.io.IOException("could not write ${to.path}")
     }
 

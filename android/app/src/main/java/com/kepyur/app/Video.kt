@@ -63,7 +63,7 @@ class PlainVideo(private val ctx: Context, private val uri: Uri, private val sta
         val p = player ?: return
         if (on == null) { pause(); p.setDisplay(null); return }
         p.setDisplay(on)
-        if (!opened) open(p) else if (ready && !ended) seek(atMs, true)   // (the picture is drawn anew)
+        if (!opened) open(p) else if (ready) seek(if (ended) atMs - 100 else atMs, true)   // (the picture is drawn anew; right at the end there may be none)
     }
     override fun close() { player?.release(); player = null; ready = false }
 }

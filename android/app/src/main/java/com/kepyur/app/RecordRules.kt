@@ -38,7 +38,7 @@ fun encodeRecording(r: Recording): String = JSONObject()
     .put("id", r.id).put("uri", r.uri).put("name", r.name).put("startedMs", r.startedMs).put("channel", r.channel)
     .put("mhz", r.mhz).put("wide", r.wide).put("mbit", r.mbit).put("seconds", r.seconds).put("bytes", r.bytes).put("done", r.done)
     .put("original", r.original).put("leave", r.leave).put("asked", r.asked)
-    .put("enhanced", r.enhanced?.let { JSONObject().put("uri", it.uri).put("name", it.name).put("bytes", it.bytes) })   // (null: left out)
+    .put("enhanced", r.enhanced?.let { JSONObject().put("uri", it.uri).put("bytes", it.bytes) })   // (null: left out)
     .toString()
 
 /** null: not readable */
@@ -46,7 +46,7 @@ fun decodeRecording(json: String): Recording? = try {
     JSONObject(json).run {
         Recording(getString("id"), getString("uri"), getString("name"), getLong("startedMs"), getString("channel"),
             getDouble("mhz"), getBoolean("wide"), getInt("mbit"), getDouble("seconds"), getLong("bytes"), getBoolean("done"),
-            optJSONObject("enhanced")?.run { Enhanced(getString("uri"), getString("name"), getLong("bytes")) },
+            optJSONObject("enhanced")?.run { Enhanced(getString("uri"), getLong("bytes")) },
             optBoolean("original", true), optString("leave", ""), optLong("asked", 0))
     }
 } catch (e: org.json.JSONException) { null }

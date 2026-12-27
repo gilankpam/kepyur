@@ -29,23 +29,23 @@ case "${1:-}" in
     adb install -r "$ROOT/android/app/build/outputs/apk/phone/debug/app-phone-debug.apk" | tail -1 ;;
   put)
     F=/data/user/0/$PKG/files
-    in_app mkdir -p files/vids "files/dvr/$2"
+    in_app mkdir -p files/vids "no_backup/dvr/$2"
     for w in original enhanced; do in_app sh -c "'[ -f files/vids/$3-$w.mp4 ] || [ ! -f $D/$3-$w.mp4 ] || cp $D/$3-$w.mp4 files/vids/'"; done
-    [ -z "${STILL:-}" ] || in_app sh -c "'cat > files/dvr/$2/still.jpg'" < "$STILL"
-    [ -z "${NOTES:-}" ] || in_app sh -c "'echo x > files/dvr/$2/notes'"
-    python3 - "$2" "$3" "$F" "${4:-{\}}" <<'P' | in_app sh -c "'cat > files/dvr/$2/meta.json'"
+    [ -z "${STILL:-}" ] || in_app sh -c "'cat > no_backup/dvr/$2/still.jpg'" < "$STILL"
+    [ -z "${NOTES:-}" ] || in_app sh -c "'echo x > no_backup/dvr/$2/notes'"
+    python3 - "$2" "$3" "$F" "${4:-{\}}" <<'P' | in_app sh -c "'cat > no_backup/dvr/$2/meta.json'"
 import json, sys, time
 i, kind, files, over = sys.argv[1:]
 m = dict(id=i, uri=f"file://{files}/vids/{kind}-original.mp4", name=f"{i}.mp4", startedMs=int(time.time() * 1000), channel="R1", mhz=5658.0, wide=False, mbit=8,
-         seconds=61.5, bytes=61_000_000, done=True, original=True, leave="", enhanced=dict(uri=f"file://{files}/vids/{kind}-enhanced.mp4", name=f"{i} enhanced.mp4", bytes=61_500_000))
+         seconds=61.5, bytes=61_000_000, done=True, original=True, leave="", enhanced=dict(uri=f"file://{files}/vids/{kind}-enhanced.mp4", bytes=61_500_000))
 m.update(json.loads(over))
 print(json.dumps({k: v for k, v in m.items() if v is not None}))
 P
     ;;
   real)
     adb shell mkdir -p $D; adb push "$3.mp4" "$3.notes" $D/ | tail -1; N=$(basename "$3"); adb shell chmod -R a+rX $D
-    in_app mkdir -p files/vids "files/dvr/$2"
-    in_app sh -c "'cp $D/$N.mp4 files/vids/$2-original.mp4; cp $D/$N.notes files/dvr/$2/notes'"
+    in_app mkdir -p files/vids "no_backup/dvr/$2"
+    in_app sh -c "'cp $D/$N.mp4 files/vids/$2-original.mp4; cp $D/$N.notes no_backup/dvr/$2/notes'"
     S=$(env -u LD_LIBRARY_PATH ffprobe -v error -show_entries format=duration -of csv=p=0 "$3.mp4")
     "$0" put "$2" "$2" "$(python3 -c 'import json,sys; print(json.dumps({"enhanced": None, "seconds": float(sys.argv[1])} | json.loads(sys.argv[2])))' "$S" "${4:-{\}}")" ;;
   record)
