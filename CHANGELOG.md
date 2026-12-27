@@ -13,6 +13,9 @@
   Turn it on in Settings → DVR → Auto enhance, older recordings are done too; originals can be deleted once they are
   enhanced. Some phones stop it while the screen is off: Android asks once whether Kepyur may go on. A
   notification shows how far it is. Tried on one phone.
+- **Recording on the Quest too**: raise a hand and pinch the red dot in the strip by the picture; the time shows above the picture while it
+  records. Recordings is in the menu window, next to the settings, with the player, Enhance and Compare. Enhancing there is by hand
+  only. Tried on a Quest 3S at a desk, live for up to 5 minutes, not on a flight.
 
 ## v0.2.0 — 2026-12-26
 

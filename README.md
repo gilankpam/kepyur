@@ -23,10 +23,11 @@ eye on your own quad, with no goggles and no receiver module.
   signal loss, so you can see where the drone went down.
 - **Your picture.** Brightness, contrast, saturation and 4:3 or 16:9, set over the live video (phone and Quest).
 - **Low latency.** Measured and shown on screen.
-- **Record your flights** (phone). REC at the top of the live picture starts and ends it; Recordings, in the menu, plays, shares
-  and deletes them. They are plain MP4 files in DCIM/Kepyur, 5, 8 or 16 Mbit/s (Settings → DVR). No sound. New.
-- **Recordings that repair themselves** (phone, Settings → DVR → Auto enhance). While you are not watching, each recording gets a second video with less noise and
-  fewer torn spots, frame for frame like the first. New, and not tried on a flight yet.
+- **Record your flights** (phone and Quest). REC at the top of the live picture starts and ends it, on the Quest the red dot in the strip by the
+  picture; Recordings, in the menu, plays, shares and deletes them. They are plain MP4 files in DCIM/Kepyur, 5, 8 or 16 Mbit/s (Settings → DVR). No sound. New.
+- **Repaired recordings** (phone and Quest). Tap Enhance on a recording for a second video with less noise and fewer torn spots, frame for
+  frame like the first; Compare plays both side by side. On the phone it can happen by itself while you are not watching (Settings → DVR → Auto
+  enhance). New, and not tried on a flight yet.
 - **Stabilize.** For a camera fixed to a wing or a ground vehicle: bumps and wobble are taken out of the picture
   on the receiving side, turns are followed (Settings → Video → Stabilize, off by default). The picture is zoomed
   in 15 %, so an OSD at its very edge is cut off; Low latency is off while it is on.
@@ -69,7 +70,7 @@ Newer releases install over older ones. See what changed in the [changelog](CHAN
 On the Quest, open the channel list and settings by pinching with your left hand, palm toward you, or by
 pressing the left controller's ≡ button. To move the picture, raise a hand and point at it: a strip shows by
 the picture. Pinch its handle and drag to move it; stretch your arm out or pull it in for the distance. To resize it, pinch a corner of the
-picture and drag. The strip's buttons set how strongly your room shows, keep the picture in place or have it
+picture and drag. The strip's buttons record, set how strongly your room shows, keep the picture in place or have it
 follow your head, and bring it back in front. Pinch the HUD itself to drag it to another side of the
 picture. Pinch the video, or the strip's sliders button, to set brightness, contrast, saturation and 4:3 or
 16:9 over the picture; pinch again to close them. All of this needs hand tracking. While your room shows, at

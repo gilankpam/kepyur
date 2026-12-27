@@ -546,7 +546,7 @@ layer (its quad's pose) instead of redrawing the pixels. The lines marked `short
 
 ## DVR
 
-The phone's only for now (`MainActivity.records`; the Quest needs a place for the button). A recording is the picture as
+On the phone, and on the Quest since 2026-12-27 (see "On the Quest" below). A recording is the picture as
 the pilot sees it, one frame a field, and beside it the decoder's notes: what it knew of each part of each field. The notes
 are for the repair after the flight (see "Enhancing"); the video is a plain MP4 without them. The raw radio signal
 is never saved.
@@ -598,7 +598,7 @@ minute, and after PAL became NTSC. A signal that is lost does not end it.
 - Going on by itself after a replug is tested as a sequence of calls (`RecordFlow`), not with an adapter.
 - Live, a vivo V2413 at 40 MS/s: four recordings of 16 to 66 s and one of 17 minutes, no field dropped by the recorder. In the long
   one the adapter's stream stalled twice after 15 minutes and was opened anew, 1.5 s each; the cause is not known. The phone's
-  surface was at 45 °C at the end. Not tried: longer, the Quest's encoder.
+  surface was at 45 °C at the end. Not tried: longer.
 - Android removes a pending file after about 7 days (its documentation; not tried): after a kill the app has to be started within a week,
   or that video is gone.
 - After a reinstall the gallery is empty; the videos are still in `DCIM/Kepyur`, without their notes.
@@ -608,8 +608,8 @@ minute, and after PAL became NTSC. A signal that is lost does not end it.
 
 ### Enhancing
 
-2026-12-26, the phone's only. A recording gets a second, repaired video while nobody watches: as many pictures, at the same
-times. Each one with Settings → DVR → Auto enhance on (off by default), and those the user asks for with Enhance, in the gallery or the player, with it on or off.
+2026-12-26. A recording gets a second, repaired video while nobody watches: as many pictures, at the same
+times. Each one with Settings → DVR → Auto enhance on (the phone's only, off by default), and those the user asks for with Enhance, in the gallery or the player, with it on or off.
 
 **The repair** (`dvr/repair.h`). Each field is made better from itself and the three either side. How noisy each spot is comes
 from the notes and from the picture itself; motion is found on small, noise-weighted copies; then each 8 pixels of a row are
@@ -678,7 +678,7 @@ says so.
   Fast hand-held pictures gain least where they were clean.
 - Thin wires can vanish, and streaks in a blown-out sky stay.
 - One phone, one video chip. The decoder must give NV12, else the recording stays raw.
-- Not tried: a real flight, Android's 6 hours a day, a hot phone, a recording of an hour, the Quest.
+- Not tried: a real flight, Android's 6 hours a day, a hot phone, a recording of an hour.
 
 ### Gallery, player and Compare
 
@@ -726,6 +726,37 @@ turned off; Stop leaves no files; killed in a piece, the job goes on with both t
 - Not tried: Android 10 to 16, a recording of an hour, a phone hot from a flight, TalkBack, a recording that begins while Compare is
   open (tested as a rule, it needs the adapter).
 - No picture may be out of order in the file (no B pictures; our encoders make none).
+
+### On the Quest
+
+The same engine and the same screens, in other places:
+
+- **The button** is in the strip by the picture, a red dot left of the sliders button (`kRecord` in `strip_hands.cpp`, `ZONE_RECORD` in
+  `QuestStrip.kt`: the same numbers in both). It is there only with live video.
+- **The pill** with the time shows above the picture's right end while something is recorded or there is something to say (`recPillShown`), without a
+  hand raised. Else nothing of the DVR is over the picture.
+- **Recordings** is a page of the menu window (`QuestMenuActivity.Page.RECORDINGS`), opened from the channel list and from Settings → DVR,
+  so also with no adapter. The live picture is not decoded behind it, a recording that runs goes on. Back leads to where it was opened from.
+- **Enhance by hand only.** There is no Auto enhance setting, and neither of Android's two questions (notification, battery) is asked.
+  The texts that differ are in `Device.kt`, one for each build.
+
+**Measured**, on a Quest 3S (Android 14, `c2.qti.avc.encoder`), 2026-12-27:
+
+- `scripts/phone.sh dvr`, `home-20` and `pal-20` at 5, 8 and 16 Mbit/s: no field dropped, `push` 0.17 to 0.20 ms, 99 % under 0.53; the recorder's
+  threads take 13 to 15 % of a core.
+- Live, PAL, 40 MS/s, two antennas, Weak signal boost, passthrough at 40 %: 5 minutes without and 5 with a recording at 8 Mbit/s. Neither
+  dropped a block, 50 fps in both; decode took 40 and 42 % of a core. 15,660 fields recorded, none dropped. Another of 54 s at 16 Mbit/s, begun and ended with the
+  button and with the menu opened in it: none dropped.
+- Around the start of the first recording the decoder dropped 3 blocks, once; four later starts dropped none. Why is not known.
+- Enhancing: 0.6 s for each second of video with the headset asleep on its charger (`scripts/phone.sh enhance`, 8 s clips), 1.2 s with it worn and the app open.
+- Compare, PAL, 1×: 593 pairs, 1 left out, longest stall 42 ms.
+
+**Limits, and what was not tried**
+
+- One headset, one camera (PAL), one place, on a desk. Not tried: a flight, NTSC live, passthrough off, a recording over 5 minutes, the Quest 3.
+- Tested as rules only, not on the headset: the headset taken off or the adapter pulled while it records, another channel or a scan, a kill.
+- Whether Horizon offers anything to share a video with was not noted.
+- The menu window's size is Horizon's; if it is large enough to judge a picture by is for a pilot to say.
 - The gallery reads each still once and keeps it while it is open, 350 to 460 KB each: hundreds of recordings were not tried.
 
 **The testbed**, `scripts/dvr-testbed.sh`: a second app, `com.kepyur.app.test`, with made-up recordings, on a display of its own
