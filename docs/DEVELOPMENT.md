@@ -1277,8 +1277,16 @@ Measured on a PC, 1.5 to 2.6 s a run, with Weak signal boost (`module` in this t
   ours has it over (2 to 8 dB). Auto comes down to 10 MS/s only where the USB link cannot carry more. fpvDROID's carrier
   follower is on there: at every start where that made a difference more lines were locked with it than without.
 - **More colour noise** on weak signals with two antennas: the colour changes 1.5 to 1.7 times as much from frame to frame
-  (home-20, home-40, indoor-night, gone-for-good-20, snow20, snow40, one start each). Taking #64 (colour noise by place)
-  out of ours makes up 5 to 35 % of that. The rest is not explained.
-- Not there yet: brightness, contrast and saturation, the DVR's notes (a patch inside), holes inside a bank. A stuck lock
-  makes a new decoder, which forgets the levels it had learnt.
+  (home-20, home-40, indoor-night, gone-for-good-20, snow20, snow40, one start each). Most of it is three numbers of
+  `colour_cells.h` that are a third of ours (`kOwnNoise`, `kUsualNoise`, `kPaler`; #60): with ours 61 to 100 % of it is gone,
+  the lock and the sharpness as before. The rest is likely #64.
+- **Of ours, not in it yet** (their v1.3.1 read against every change of ours, 2026-12-27), each a patch inside:
+  the three numbers above; colour noise by place (#64); torn rows counted with Hold torn lines off too, and rows drawn, for
+  the yellow warning (#63); a wrong field rhythm unlearnt (67 fps on PAL, #60); the noise filter's own number for PAL
+  (`kDetailNoisePal`, #60); the subcarrier moved on over lost samples (`BurstLock::shifted`, #60; what theirs does instead was
+  not looked into); brightness, contrast and saturation (#50); the DVR's notes (#68).
+- **PAL looks different**: colour 1.17 to 1.31 times as strong as ours, brightness 1.07 to 1.12 times (pal-20, pal-40, pal-10:
+  one camera). They read the burst elsewhere and have PAL's own white, 700 mV over a sync of 300. NTSC is the same to 3 %.
+- Outside the decoder, so not affected: Stabilize, the scan's pictures and spectrum, the live signal reading, our combiner.
+- Holes inside a bank are not taken. A stuck lock makes a new decoder, which forgets the levels it had learnt.
 - Not tried: a phone, the Quest, the browser, 16-bit floats, live reception.
