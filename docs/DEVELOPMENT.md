@@ -1251,31 +1251,34 @@ The candidates around it:
 
 ## Trial: fpvDROID's decoder with ours on top (branch `spike/fpvdroid-module`)
 
-Can fpvDROID's analog decoder replace ours, with only what it lacks kept by us? It is a submodule at v1.3.1
-(`third_party/fpvDROID`); `native/layered/` puts 10 MS/s, the ridge demodulator, the click repair and the stuck-lock check
-around it. **The app does not use it.** The desktop build has it where the submodule is checked out:
+fpvDROID's analog decoder in place of ours, its Weak signal boost too, with what it lacks added by us. It is a submodule at
+v1.3.1 (`third_party/fpvDROID`); `native/layered/` puts 10 MS/s, the click repair and the stuck-lock check around it, and
+`layered/fpvdroid.patch` gives it our learnt sync depth and channel filter rule (CMake puts it on a copy, the submodule stays
+as it is). **The app does not use it yet.** The desktop build has it where the submodule is checked out:
 
     git submodule update --init third_party/fpvDROID
     kp_layered ours|module|layered REC.cs16 --fs F --centre F --offset F [--b REC-b.cs16] [--boost] [--cnr DB] ...
 
-**It is not level with ours, so it does not replace it.** Measured on a PC, 1.5 to 2.6 s a run, with Weak signal boost:
+Measured on a PC, 1.5 to 2.6 s a run, with Weak signal boost (`module` in this table: fpvDROID as it comes, no patch):
 
-| Lines locked, mean | Ours | fpvDROID alone | With ours on top |
+| Lines locked, mean (worst) | Ours | fpvDROID as it comes | With the patch and ours on top |
 |---|---|---|---|
-| PAL 20 MS/s, noise added (15 runs) | 97.6 % | 81.8 % | 97.6 % |
-| PAL 40 MS/s, noise added (9) | 92.3 % | 90.5 % | 92.8 % |
-| NTSC, noise added (12) | 95.1 % | 94.7 % | 95.1 % |
-| Weak, two antennas (7) | 93.5 % | 92.7 % | 93.4 % |
-| Very weak, two antennas (10) | 54.6 % | 20.4 % | 58.4 % |
-| 10 MS/s (5) | 95.5 % | does not take it | 95.2 % |
+| PAL 20 MS/s, noise added (15 runs) | 97.6 % (96.7) | 81.8 % (15.9) | 97.7 % (96.5) |
+| PAL 40 MS/s, noise added (9) | 92.3 % (81.4) | 90.5 % (78.8) | 93.2 % (85.8) |
+| NTSC, noise added (12) | 95.1 % (91.2) | 94.7 % (88.5) | 95.0 % (90.0) |
+| Weak, two antennas (7) | 93.5 % (87.9) | 92.7 % (87.7) | 93.5 % (88.9) |
+| Very weak, two antennas (10) | 54.6 % (22.4) | 20.4 % (0.3) | 19.0 % (0.0) |
+| 10 MS/s (5) | 95.5 % (89.3) | does not take it | 89.3 % (58.7) |
 
-- **It needs a patch inside.** On top alone, PAL at 20 MS/s came to 94.1 %, 58.3 % at worst. `layered/fpvdroid.patch` gives
-  it our learnt sync depth and channel filter rule; CMake puts it on a copy, the submodule stays as it is.
-- **More colour noise.** On weak signals with two antennas the colour changes 1.5 to 1.7 times as much from frame to frame
+- After a fade the picture is back in 0.11 s on average, 0.47 at worst (ours 0.09 and 0.31; as it comes 0.82 and 1.60).
+- CPU with the boost on: 3 to 21 % less than ours, at 10 MS/s 3 % more. With it off: 1 to 19 % less.
+- **Very weak signals have no picture** where our ridge demodulator has one (far-5765, far-5770). Given up on purpose.
+- **At 10 MS/s a weak signal is lost earlier**: home-10 from 9 to 13 s has the picture under the noise (-1 to -19 dB) where
+  ours has it over (2 to 8 dB). Auto comes down to 10 MS/s only where the USB link cannot carry more. fpvDROID's carrier
+  follower is on there: at every start where that made a difference more lines were locked with it than without.
+- **More colour noise** on weak signals with two antennas: the colour changes 1.5 to 1.7 times as much from frame to frame
   (home-20, home-40, indoor-night, gone-for-good-20, snow20, snow40, one start each). Taking #64 (colour noise by place)
   out of ours makes up 5 to 35 % of that. The rest is not explained.
-- **No clear CPU gain with the boost on**: from 8 % less than ours to 18 % more (10 MS/s). With it off, 1 to 15 % less.
-- Very weak signals go both ways: far-5765 has a picture at starts where ours has a poor one, far-5770 the other way round.
-- Left out: brightness, contrast and saturation, the DVR's notes, holes inside a bank. A stuck lock makes a new decoder,
-  which forgets the levels it had learnt.
+- Not there yet: brightness, contrast and saturation, the DVR's notes (a patch inside), holes inside a bank. A stuck lock
+  makes a new decoder, which forgets the levels it had learnt.
 - Not tried: a phone, the Quest, the browser, 16-bit floats, live reception.

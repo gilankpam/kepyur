@@ -26,7 +26,7 @@ std::vector<cf> on_air(const Signal &s, double fs, double hz, float noise = 0) {
 struct Seen {
   std::vector<std::vector<uint8_t>> pics;
   DecoderStats st;
-  int ridge = 0, blocks = 0, restarts = 0;
+  int restarts = 0;
 };
 // x through it a bank at a time. lose: so many samples from `at` on do not come; told: and it is said so.
 Seen watch(const std::vector<cf> &x, double fs, double hz, bool boost, size_t at = 0, size_t lose = 0, bool told = true) {
@@ -39,7 +39,6 @@ Seen watch(const std::vector<cf> &x, double fs, double hz, bool boost, size_t at
     const size_t n = std::min<size_t>(8192, x.size() - i);
     dec.demod(x.data() + i, n, b, std::exchange(cut, {}));
     dec.decode(b);
-    seen.ridge += dec.ridge(), seen.blocks++;
     i += n;
   }
   seen.st = dec.stats(), seen.restarts = dec.restarts();
@@ -80,16 +79,14 @@ void lost_samples_with_the_boost() {
   }
 }
 
-// The ridge is in for a signal under where the module's follower has a picture, and only then: 0 dB out of 10 MHz of
-// noise is under the hand-over (-1.5) at 40 MS/s and at 20 alike with -4.
-void the_ridge_is_in_when_weak() {
-  for (const double fs : {20e6, 40e6}) {
-    const Signal s = video(1.2, on_the_grid, nullptr);
+// Weak signal boost is at work at every rate, at 10 MS/s too: under noise more lines stay locked with it.
+void the_boost_helps_a_weak_signal() {
+  for (const double fs : {10e6, 20e6, 40e6}) {
     const auto noise = [&](double db) { return static_cast<float>(1000 / std::sqrt(2.) * std::pow(10, -db / 20) * std::sqrt(fs / 10e6)); };
-    const Seen weak = watch(on_air(s, fs, -1e6, noise(-4)), fs, -1e6, true), fair = watch(on_air(s, fs, -1e6, noise(9)), fs, -1e6, true);
-    CHECK(weak.ridge > weak.blocks / 4);
-    CHECK(fair.ridge == 0);
-    CHECK(fair.st.lock_recent > 0.9f);
+    const std::vector<cf> x = on_air(video(1.2, on_the_grid, nullptr), fs, -1e6, noise(4));
+    const Seen with = watch(x, fs, -1e6, true), without = watch(x, fs, -1e6, false);
+    std::printf("%.0f MS/s: %.2f with, %.2f without\n", fs / 1e6, with.st.lock_recent, without.st.lock_recent);
+    CHECK(with.st.lock_recent > 0.8f && with.st.lock_recent > without.st.lock_recent + 0.1f);
   }
 }
 
@@ -97,7 +94,7 @@ constexpr TestCase kCases[] = {
     KP_CASE(without_the_boost_it_is_the_module),
     KP_CASE(ten_ms_has_a_picture),
     KP_CASE(lost_samples_with_the_boost),
-    KP_CASE(the_ridge_is_in_when_weak),
+    KP_CASE(the_boost_helps_a_weak_signal),
 };
 }  // namespace
 
