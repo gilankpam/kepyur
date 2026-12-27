@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "analog_decoder.h"
 #include "snapshot.h"
 
 namespace kp {
@@ -364,9 +365,9 @@ constexpr double kJudgeS = 0.09;
 
 VideoCheck check_video(const cf *x, size_t n, double fs, double offset_hz) {
   VideoCheck r;
-  FrontEnd fe(fs, offset_hz, [&](const Frame &f) {
+  AnalogDecoder fe(fs, offset_hz, [&](const Frame &f) {
     if (f.finished()) r.picture = shrink_rgba(f.data, f.width, f.height, kSnapWidth, kSnapHeight);
-  });
+  }, {});
   const auto judge = [&] {
     const DecoderStats s = fe.stats();
     const bool video = s.acquisitions > 0 && s.lines > 200 && s.lock_recent > 0.6f;
