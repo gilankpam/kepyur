@@ -5,24 +5,18 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
-import android.os.Bundle
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
-import android.view.ViewConfiguration
-import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageButton
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Toast
 import java.time.LocalDateTime
 import java.util.concurrent.Executor
-import kotlin.math.abs
 
 private const val AWAY_MS = 4000L
 
@@ -34,7 +28,7 @@ interface PlayerActions {
     fun comparing()            // it began or ended
 }
 
-/** One recording, full screen: the enhanced video, else the original; or both, cut at a line to drag (Compare). Its buttons go after
+/** One recording, full screen: the enhanced video, else the original; or both, side by side (Compare). Its buttons go after
  *  4 s of playing, a tap brings them back. [auto]: the setting Auto enhance; [recording]: one is being made. close() it before it is removed. */
 class PlayerScreen(ctx: Context, first: Entry, private val recordings: Recordings, private val files: Executor, private val auto: () -> Boolean,
                    private val recording: () -> Boolean, compare: Boolean, private val on: PlayerActions) : FrameLayout(ctx) {
@@ -47,7 +41,6 @@ class PlayerScreen(ctx: Context, first: Entry, private val recordings: Recording
     private var speed = 0      // of SPEEDS
     private var dragging = false
     var comparing = compare && canCompare(e.r, recording()); private set
-    private var cut = 0.5f     // where the line is, 0..1 of the picture
 
     private fun glass(text: String, icon: Int?, desc: String? = null, click: () -> Unit) = barButton(context, text, icon, desc, line = K.GLASS_LINE, fill = K.GLASS, onClick = click)
     private val badge = chip(ctx)
@@ -76,52 +69,15 @@ class PlayerScreen(ctx: Context, first: Entry, private val recordings: Recording
     private val dark = View(ctx).apply { background = shade(GradientDrawable.Orientation.TOP_BOTTOM, 0xB8000000.toInt()) }
     private val top = LinearLayout(ctx).apply { setPadding(d(6f), d(8f), d(12f), 0) }
     private val done = barButton(ctx, "Done", null, fg = K.ON_ACCENT, line = K.ACCENT, fill = K.ACCENT) { compare(false) }
-    private fun side(text: String, desc: String, fg: Int, line: Int, fill: Int, to: Float) = (barButton(context, text, null, desc, fg, line, fill) { cut(to); bars(true) } as Button)
-        .apply { typeface = Fonts.mono(context, 600); textSize = 12f; letterSpacing = 0.04f }
+    private fun side(text: String, fg: Int, line: Int, fill: Int) = LinearLayout(context).apply {
+        addView(label(context, text, 12f, 600, fg, mono = true).apply { letterSpacing = 0.04f; setPadding(d(8f), d(4f), d(8f), d(4f)); background = box(fill, 6f, context, line) })
+    }
+    /** Over the two pictures, each at its own one's corner (so clear of Done). */
     private val labels = LinearLayout(ctx).apply {
-        gravity = Gravity.CENTER_VERTICAL
-        addView(side("ORIGINAL", "Show only the original", K.TEXT, K.GLASS_LINE, K.GLASS, 1f), LinearLayout.LayoutParams(-2, d(44f)))
-        addView(label(ctx, "Drag the line to compare. Tap a label to see it whole.", 12f, 400, K.TEXT).apply { gravity = Gravity.CENTER; maxLines = 2; setPadding(d(8f), 0, d(8f), 0) }, LinearLayout.LayoutParams(0, -2, 1f))
-        addView(side("ENHANCED", "Show only the enhanced video", K.ACCENT, K.ACCENT_LINE, 0xD90E2A3A.toInt(), 0f), LinearLayout.LayoutParams(-2, d(44f)))
+        for (v in listOf(side("ORIGINAL", K.TEXT, K.GLASS_LINE, K.GLASS), side("ENHANCED", K.ACCENT, K.ACCENT_LINE, 0xD90E2A3A.toInt()))) addView(v, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = d(8f) })
     }
-    private val handle = ImageView(ctx).apply {
-        setImageResource(R.drawable.ic_drag); imageTintList = ColorStateList.valueOf(K.SURFACE); setPadding(d(12f), d(12f), d(12f), d(12f))
-        background = box(Color.WHITE, 22f, ctx); elevation = ctx.dp(6f); isFocusable = true; contentDescription = "Comparison line"
-        accessibilityDelegate = object : AccessibilityDelegate() {   // (for TalkBack a slider)
-            override fun onInitializeAccessibilityNodeInfo(v: View, i: AccessibilityNodeInfo) {
-                super.onInitializeAccessibilityNodeInfo(v, i)
-                i.className = SeekBar::class.java.name
-                i.rangeInfo = AccessibilityNodeInfo.RangeInfo.obtain(AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_PERCENT, 0f, 100f, cut * 100)
-                i.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD); i.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
-            }
-            override fun performAccessibilityAction(v: View, action: Int, args: Bundle?): Boolean {
-                val step = when (action) { AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> 0.05f; AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> -0.05f; else -> return super.performAccessibilityAction(v, action, args) }
-                cut(cut + step)
-                return true
-            }
-        }
-    }
-    /** Over the picture and as large: a finger that moves takes the line with it, one that taps is the player's. */
-    private val over = AspectFrame(ctx, if (e.r.wide) 16f / 9f else 4f / 3f).apply {
-        clipChildren = false   // (the handle at an edge)
-        addView(labels, LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = d(8f) })
-        addView(handle, LayoutParams(d(44f), d(44f), Gravity.CENTER_VERTICAL or Gravity.START))
-        val slop = ViewConfiguration.get(ctx).scaledTouchSlop
-        var from = 0f; var moves = false
-        setOnTouchListener { _, t ->
-            when (t.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { from = t.x; moves = false }
-                MotionEvent.ACTION_MOVE -> { if (abs(t.x - from) > slop) moves = true; if (moves) cut(t.x / width) }
-                MotionEvent.ACTION_UP -> if (!moves) this@PlayerScreen.performClick()
-            }
-            true
-        }
-        addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> post {   // (Done has its width by then)
-            val m = labelMargin(width, this@PlayerScreen.width, done.width, d(12f))
-            (labels.layoutParams as LayoutParams).let { if (it.leftMargin != m) { it.leftMargin = m; it.rightMargin = m; labels.requestLayout() } }
-            cut(cut)
-        } }
-    }
+    private val shape = if (e.r.wide) 16f / 9f else 4f / 3f
+    private val frame = AspectFrame(ctx, shape)
     private val bottom = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.BOTTOM; setPadding(d(16f), 0, d(16f), d(10f)); background = shade(GradientDrawable.Orientation.BOTTOM_TOP, 0xC7000000.toInt()) }
 
     private val away = Runnable { if (video?.playing == true && !dragging) bars(false) }
@@ -144,20 +100,20 @@ class PlayerScreen(ctx: Context, first: Entry, private val recordings: Recording
     }
 
     init {
-        setBackgroundColor(Color.BLACK); clipChildren = false
+        setBackgroundColor(Color.BLACK)
         val view = SurfaceView(ctx).apply {
             setZOrderMediaOverlay(true)   // over the live picture's, which goes on under it
             holder.addCallback(object : SurfaceHolder.Callback {
                 override fun surfaceCreated(h: SurfaceHolder) { surface = h; video?.show(h) ?: begin(0, true) }
-                override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, ht: Int) {}
+                override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, ht: Int) { (video as? PairVideo)?.resized() }
                 override fun surfaceDestroyed(h: SurfaceHolder) { surface = null; video?.show(null); state(); bars(true) }   // (the app is hidden)
             })
         }
-        addView(AspectFrame(ctx, if (e.r.wide) 16f / 9f else 4f / 3f).apply { addView(view, LayoutParams(-1, -1)) }, LayoutParams(-1, -1, Gravity.CENTER))
+        frame.addView(view, LayoutParams(-1, -1)); frame.addView(labels, LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = d(8f) })
+         addView(frame, LayoutParams(-1, -1, Gravity.CENTER))
         addView(problem, LayoutParams(-1, -1))
         setOnClickListener { bars(!(dark.visibility == VISIBLE && video?.playing == true)) }
         addView(dark, LayoutParams(-1, d(96f), Gravity.TOP))
-        addView(over, LayoutParams(-1, -1, Gravity.CENTER))
 
         val row = { start: Float -> LinearLayout.LayoutParams(-2, d(44f)).apply { marginStart = d(start) } }
         val square = { start: Float -> LinearLayout.LayoutParams(d(44f), d(44f)).apply { marginStart = d(start) } }
@@ -202,7 +158,7 @@ class PlayerScreen(ctx: Context, first: Entry, private val recordings: Recording
     private fun compare(both: Boolean) {
         if (both == comparing || both && !canCompare(e.r, recording())) return
         val ms = video?.atMs ?: 0; val plays = video?.playing ?: true
-        comparing = both; cut = 0.5f
+        comparing = both
         on.comparing()   // (first: enhancing lets the video chip go)
         begin(ms, plays); state(); bars(true)
     }
@@ -212,20 +168,14 @@ class PlayerScreen(ctx: Context, first: Entry, private val recordings: Recording
     /** Said again and again. A recording goes first. */
     fun recording(now: Boolean) { if (now && comparing) compare(false); if (now != recorded) { recorded = now; renew() } }
 
-    private fun cut(to: Float) {
-        cut = to.coerceIn(0f, 1f)
-        (video as? PairVideo)?.line = cut
-        handle.translationX = cut * over.width - d(22f)
-    }
-
     /** The best video there is or both, from there on. (The two are alike, picture for picture.) */
     private fun begin(ms: Int, plays: Boolean) {
         video?.close()
         problem.visibility = GONE
+        frame.aspect = if (comparing) 2 * shape else shape
         val events = VideoEvents(ready = { state(); bars(true) }, ended = { place(total); state(); bars(true) }, failed = ::failed)
         val (first, last) = versions(e.r).run { Uri.parse(first().uri) to Uri.parse(last().uri) }
         video = (if (comparing) PairVideo(context, first, last, ms, plays, events) else PlainVideo(context, last, ms, plays, events)).also { it.speed(SPEEDS[speed].first); surface?.let(it::show) }
-        cut(cut)
         renew()
     }
 
@@ -262,7 +212,6 @@ class PlayerScreen(ctx: Context, first: Entry, private val recordings: Recording
         dark.visibility = if (on) VISIBLE else GONE
         top.visibility = if (on && !comparing) VISIBLE else GONE
         for (v in listOf(labels, done)) v.visibility = if (!comparing) GONE else if (on) VISIBLE else INVISIBLE
-        over.visibility = if (comparing) VISIBLE else GONE   // (the handle stays, as the line does)
         bottom.visibility = if (on && problem.visibility != VISIBLE) VISIBLE else GONE
         if (on) postDelayed(away, AWAY_MS)
     }

@@ -23,7 +23,7 @@ import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicReference
 
-/** A recording's two videos on one surface: the original left of [line], the enhanced one right of it. Both are decoded here and
+/** A recording's two videos on one surface, side by side: the original left, the enhanced one right. Both are decoded here and
  *  drawn together, always the same picture of both (Pairs.kt). One thread does it all; a second only hears that pictures came. */
 class PairVideo(ctx: Context, private val original: Uri, private val enhanced: Uri, startMs: Int, play: Boolean, private val on: VideoEvents) : Video {
     private val app = ctx.applicationContext
@@ -38,7 +38,6 @@ class PairVideo(ctx: Context, private val original: Uri, private val enhanced: U
     @Volatile override var atMs = startMs; private set
     @Volatile private var speed = 1f
     @Volatile private var closed = false
-    @Volatile var line = 0.5f; set(v) { field = v.coerceIn(0f, 1f); work.removeCallbacks(redraw); work.post(redraw) }
     @Volatile private var ended = false
     @Volatile private var wanted: Surface? = null   // null: nothing may be open (an open() may still be on its way)
 
@@ -55,6 +54,9 @@ class PairVideo(ctx: Context, private val original: Uri, private val enhanced: U
         if (on == null) { wanted = null; playing = false; ready = false; now { shut() } }
         else { seek.compareAndSet(null, Seek(placeUs(atMs), true)); val s = on.surface; wanted = s; work.post { openBy = System.nanoTime() + 3_000_000_000; open(s) } }
     }
+
+    /** The surface has another size: a picture that stands still is drawn anew. */
+    fun resized() { work.removeCallbacks(redraw); work.post(redraw) }
 
     override fun close() {
         closed = true; wanted = null; playing = false; ready = false
@@ -102,7 +104,7 @@ class PairVideo(ctx: Context, private val original: Uri, private val enhanced: U
 
     private fun fail(why: String) { shut(); ready = false; say { on.failed(why) } }
 
-    private val redraw = Runnable { if (shownUs >= 0) gl?.draw(line) }
+    private val redraw = Runnable { if (shownUs >= 0) repeat(2) { gl?.draw() } }   // (the first may have the surface's old size yet, and is never seen then)
 
     private val step: Runnable = object : Runnable {
         override fun run() {
@@ -148,7 +150,7 @@ class PairVideo(ctx: Context, private val original: Uri, private val enhanced: U
             Due.NOW -> {}
         }
         a.show(); b.show(); a.take(); b.take()
-        gl!!.draw(line)
+        gl!!.draw(); if (fresh) gl!!.draw()   // (see redraw: it may be the only one for long)
         now = System.nanoTime()
         if (!fresh) stallNs = maxOf(stallNs, now - shownNs - ((us - shownUs) * 1000 / applied).toLong())
         if (fresh || clock.at(now) - us > 100_000) { clock.stop(now); if (playing) clock.start(us, now) }   // (too slow: it goes on from here)
@@ -257,7 +259,7 @@ class PairVideo(ctx: Context, private val original: Uri, private val enhanced: U
     private companion object { val OPENING = Any() }
 }
 
-/** The drawing: two textures of decoders, cut at a line. */
+/** The drawing: two textures of decoders, side by side. */
 private class Gl(s: Surface, private val dp: Float) {
     val textures = IntArray(2)
     val turns = Array(2) { FloatArray(16) }
@@ -291,29 +293,21 @@ private class Gl(s: Surface, private val dp: Float) {
             }
             GLES20.glEnableVertexAttribArray(0)
             GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, CORNERS)
-            GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
         } catch (e: Exception) { close(); throw e }
     }
 
-    fun draw(line: Float) {
+    fun draw() {
         val size = IntArray(2)
         EGL14.eglQuerySurface(display, surface, EGL14.EGL_WIDTH, size, 0); EGL14.eglQuerySurface(display, surface, EGL14.EGL_HEIGHT, size, 1)
-        val (w, h) = size; val x = (line * w).toInt()
-        GLES20.glViewport(0, 0, w, h)
+        val (w, h) = size; val each = (w - (2 * dp).toInt()) / 2   // (2 dp of black between them)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         for (i in 0..1) {
-            GLES20.glScissor(if (i == 0) 0 else x, 0, if (i == 0) x else w - x, h)
+            GLES20.glViewport(i * (w - each), 0, each, h)
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textures[i])
             GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "turn"), 1, false, turns[i], 0)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         }
-        if (x in 1 until w) {   // (drawn here and not as a view: so it moves in the same frame as the pictures)
-            val half = dp.toInt().coerceAtLeast(1)
-            band(x - half - 1, 2 * half + 2, h, 0f); band(x - half, 2 * half, h, 1f)
-        }
         EGL14.eglSwapBuffers(display, surface)
-    }
-    private fun band(x: Int, w: Int, h: Int, grey: Float) {
-        GLES20.glScissor(x.coerceAtLeast(0), 0, w, h); GLES20.glClearColor(grey, grey, grey, 1f); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
     }
 
     fun close() {

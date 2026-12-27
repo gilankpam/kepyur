@@ -674,20 +674,22 @@ says so.
 `GalleryScreen` and `PlayerScreen` draw; what they say and offer is in `GalleryRules.kt`, with tests. The player works on a `Video`: `PlainVideo`,
 Android's `MediaPlayer`, for one, and `PairVideo` for Compare.
 
-**Compare** (`PairVideo.kt`, `Pairs.kt`). Two decoders of our own, one thread, one drawing: the original left of a line, the enhanced
-video right of it. The two are paired by their pictures' times, which the enhancer keeps to the microsecond, not by a clock each. A picture
+**Compare** (`PairVideo.kt`, `Pairs.kt`). Two decoders of our own, one thread, one drawing: the original left, the enhanced
+video right, each whole: on a screen of 20:9 a 4:3 picture is 83 % as high as alone, a 16:9 one 62 %. (Until 2026-12-27 they lay on each other, cut at a line to drag;
+that was hard to compare by.) The two are paired by their pictures' times, which the enhancer keeps to the microsecond, not by a clock each. A picture
 without its partner is left out, and a pair is shown only when both are there. So a phone that is too slow leaves pairs out or
 stands still for a moment; one side never runs ahead. After 10 late pairs in a row the clock is set back instead.
-Two `MediaPlayer`s on top of each other would have been less code, but each keeps its own time.
+Two `MediaPlayer`s would have been less code, but each keeps its own time.
 
 It needs both videos: with Settings → Original on "Delete when enhanced" there is nothing to compare. It is greyed and ends while something is
 recorded (`Dvr.busy`), and enhancing waits for it: else the video chip has three or four codecs at once. When it cannot get its decoders within 3 s, or
 one gives no picture for 3 s, it closes with a message and the player goes on. A decoder that refuses is given back before the next try, 0.2 s
 later (six refusals made by hand: 2 decoders in use afterwards; 8 before this was so). One that has given nothing yet is started anew
 for a seek, not flushed: by Android's documentation a flush that early can lose the format. A place in ms means the picture within that ms, else
-each Done and Compare went one NTSC picture back.
+each Done and Compare went one NTSC picture back. The surface changes its size when Compare begins, and a picture drawn at the old size is never seen: the first
+one is drawn twice, else a paused video stood there stretched over both halves.
 
-**Measured**, on a vivo V2413 (Android 17), numbered videos of 60 s with a gap of 1.5 s, PAL and NTSC, read back from a recorded display:
+**Measured** with the two on each other (the decoding and the pairing are the same now), on a vivo V2413 (Android 17), numbered videos of 60 s with a gap of 1.5 s, PAL and NTSC, read back from a recorded display:
 
 | | pairs | left out | longest stall |
 |---|---|---|---|
@@ -697,6 +699,9 @@ each Done and Compare went one NTSC picture back.
 
 The two sides showed the same number in each of the 10,483 recorded pictures that could be read; also after 20 seeks (into the gap, to both ends), with the line dragged,
 after the app was hidden, and after ten times Done and Compare. ½× and ¼× ran at 0.498 to 0.506 and 0.246 to 0.253.
+
+Side by side, 4:3 and 16:9: 435 and 284 pairs at 1×, 0 and 1 left out, longest stall 21 ms; the same number on both sides in ten screenshots, playing, paused,
+after a seek and after five times Done and Compare while paused.
 
 Enhance by hand there, with clips of 8 s (one piece each): the asked-for ones take the turn of what Auto enhance has in hand and go on when it is
 turned off; Stop leaves no files; killed in a piece, the job goes on with both that were asked for (Android had not started it 49 s after its time, so it was started by hand).

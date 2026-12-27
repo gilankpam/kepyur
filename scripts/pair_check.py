@@ -6,7 +6,7 @@
   pair_check.py shot SCREEN.png...     the number left and right in each, under the player's controls too
 
 Each picture carries its number as 16 blocks, one under the other, white for 1, at 10 to 15 % of the width and again at 80 to
-85 %; right of each its opposite. The original is on blue, the enhanced one on green."""
+85 %; right of each its opposite. The original is on blue, the enhanced one on green, right of it."""
 import os
 import subprocess
 import sys
@@ -74,7 +74,8 @@ def read(path):
             continue
         p = f[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]
         g = p.mean(axis=2)
-        left, right = number(g, 0.10), number(g, 0.80)
+        k = p.shape[1] // 2
+        left, right = number(g[:, :k], 0.10), number(g[:, -k:], 0.10)
         if left is None or right is None:
             continue
         seen += 1
@@ -82,8 +83,7 @@ def read(path):
             differ += 1
             if differ <= 5:
                 print(f"  picture {left} left, {right} right")
-        k = p.shape[1]
-        l, r = p[:, int(0.3 * k):int(0.4 * k)].mean(axis=(0, 1)), p[:, int(0.6 * k):int(0.7 * k)].mean(axis=(0, 1))
+        l, r = p[:, int(0.3 * k):int(0.7 * k)].mean(axis=(0, 1)), p[:, int(-0.7 * k):int(-0.3 * k)].mean(axis=(0, 1))
         colours += not (l[2] > l[1] and r[1] > r[2])
         if not order or order[-1] != left:
             order.append(left)
@@ -99,8 +99,11 @@ def shot(path):
     cols = np.where((g[int(0.3 * h):int(0.6 * h)] > 25).mean(axis=0) > 0.4)[0]
     if len(cols) < w // 4:
         return None, None
-    p = g[:, cols[0]:cols[-1] + 1]
-    return number(p, 0.10, True), number(p, 0.80, True)
+    wide = cols[-1] + 1 - cols[0]
+    rows = np.where((g[:, cols[0]:cols[-1] + 1] > 25).mean(axis=1) > 0.4)[0]
+    high = min((wide / 2 / r for r in (4 / 3, 16 / 9)), key=lambda x: abs(x - len(rows)))  # (the player's shades hide its ends)
+    p = g[int((h - high) / 2):int((h + high) / 2), cols[0]:cols[-1] + 1]
+    return number(p[:, :wide // 2], 0.80, True), number(p[:, -(wide // 2):], 0.10, True)  # (where no button is)
 
 
 if __name__ == "__main__":

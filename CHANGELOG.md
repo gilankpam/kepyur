@@ -8,7 +8,8 @@
   to about a minute.
 - **Recordings repair themselves** (phone): while you are not watching, Kepyur makes a second, cleaner video of each
   recording: noise and torn spots are filled from the frames around them, using what the decoder knew of the signal. It goes on
-  where it was if Android closes the app. The gallery says Raw, Enhancing or Enhanced, and the player switches between the two.
+  where it was if Android closes the app. Or tap Enhance on a recording. Compare plays the original and the enhanced
+  video side by side, always at the same picture.
   Turn it on in Settings → DVR → Auto enhance, older recordings are done too; originals can be deleted once they are
   enhanced. Some phones stop it while the screen is off: Android asks once whether Kepyur may go on. A
   notification shows how far it is. Tried on one phone.
