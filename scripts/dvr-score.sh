@@ -45,7 +45,8 @@ clip() {
   [ -n "$KEEP" ] || rm -r "$OUT/$name-truth"
 }
 export -f clip
-for t in $TAKES; do echo "$t on"; echo "$t off"; done | xargs -P 8 -L 1 bash -c 'clip "$@"' _
+for t in $TAKES; do echo "$t on"; echo "$t off"; done | xargs -P 8 -L 1 bash -c 'clip "$@"' _ ||
+  { echo "a clip failed: see its log in $OUT" >&2; exit 1; }
 python3 scripts/dvr_score.py --head > "$OUT/table"
 cat "$OUT"/*.score >> "$OUT/table"
 cat "$OUT/table"

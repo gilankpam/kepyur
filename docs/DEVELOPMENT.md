@@ -557,7 +557,7 @@ out of it into the files, the other a look every 2 s (`fdatasync`, and the room 
 never the live picture. With the notes on or off the picture is the same bit for bit (40 takes of 3 s compared).
 
 **Files.** The video is in `DCIM/Kepyur` (in `Movies/Kepyur` until 2026-12-27; those stay there and are still found, by their id), pending (hidden from other apps) until it is whole. The rest is in the app's
-`files/dvr/ID/`:
+`no_backup/dvr/ID/` (Android backs up at most 25 MB of an app, by its documentation, and the notes of a few flights are more):
 
 | file | what |
 |---|---|
@@ -565,6 +565,10 @@ never the live picture. With the notes on or off the picture is the same bit for
 | `index` | each picture's size and time while it records; `finish_mp4` makes the MP4's `moov` out of it, then it goes |
 | `notes` | `dvr/notes_file.h`, format version 1: chunks of 50 fields, zlib, each with a checksum. Readings to 2 dB, levels to 1/256 MHz, colour noise to 1 % |
 | `still.jpg` | for the gallery, from a third of the way in |
+
+Of a line's notes the repair reads the marks, the readings and the dots. The levels (`tip`, `blank`), `colour_noise`, the sliders (`look`) and
+`at_s` are kept for later and read by nothing yet: a recording can't be given them afterwards. The first three take 1 to 2.3 MB a minute
+(five stretches of 4 s, `home-20`, `home-40` and `pal-20`, clean and weak): 64 and 81 % of a clean picture's notes at 20 MS/s, 10 % of a weak one's.
 
 A video always ends through `finish_mp4`, after a tap or after a kill: at the next start of the app `finishKilled` makes whole
 what the app was killed over. It looks for each picture's bytes in the last 30 s only (what is older was synced), so that an
@@ -609,7 +613,9 @@ times. Each one with Settings → DVR → Auto enhance on (off by default), and 
 
 **The repair** (`dvr/repair.h`). Each field is made better from itself and the three either side. How noisy each spot is comes
 from the notes and from the picture itself; motion is found on small, noise-weighted copies; then each 8 pixels of a row are
-blended with their neighbours, by noise and by how well they fit. Good spots are nearly left alone. **Static** for half a second or
+blended with their neighbours, by noise and by how well they fit. Good spots are nearly left alone.
+A camera's dark borders at the sides do not move: a block that lies in one is made from the same place of the other fields (since 2026-12-27; before,
+where the picture beside it had moved to counted, which is mostly outside, and it was left as it was). **Static** for half a second or
 more (`dvr/lost_fields.h`) is passed on as it was recorded: it shows when the picture was lost.
 
 **Pieces** (`dvr/enhance.h`). 500 fields at a time, each with an encoder of its own, appended to the video. `enhanced.state`
@@ -644,10 +650,13 @@ says so.
 
 **Measured**
 
-- The picture, on ten takes, 10, 20 and 40 MS/s, NTSC and PAL, Weak signal boost on and off, with two
-  simulated fades each (`scripts/dvr-score.sh`, against the same stretch without the fade; before the video chip's encoding):
-  brightness is better in every clip, whole, worst quarter and cleanest part; whole clip 0.2 to 7.8 dB, half of the 40 clips 2.9 dB
-  or more. The gain is large with boost off (up to 8.3 dB in the worst quarter) and smaller with it on: what boost smoothed away in all seven fields does not come back.
+- The picture, on ten takes (the nine that `scripts/dvr-score.sh` has, and `rec/fpvDROID-20261225/rec-20261225-110642.zip` from 4 s on, PAL at
+  20 MS/s, unpacked to cs16 with `third_party/wifi-sdr/tools/pk48.py`), 10, 20 and 40 MS/s, NTSC and PAL, Weak signal boost on and off, with two
+  simulated fades each (against the same stretch without the fade; before the video chip's encoding):
+  brightness is better in every clip, whole, worst quarter and cleanest part; whole clip 0.2 to 8.1 dB, half of the 40 clips 3.0 dB
+  or more. The gain is large with boost off (up to 8.5 dB in the worst quarter) and smaller with it on: what boost smoothed away in all seven fields does not come back.
+- The outermost 16 columns on the same 40 clips: 0.1 to 7.4 dB better at the left and 0.3 to 8.1 at the right, half of the clips 1.9 and 2.4 or more
+  (0.8 and 0.5 before the borders were held still, and in some up to 0.5 dB worse than recorded). The rest of the picture did not change.
 - The phone's chip encodes a second time, and that costs a sharp, well received picture about 1.2 dB at 8 Mbit/s: it can come
   out slightly softer than its original there. The enhanced video has the recording's own rate, but at least 8 (at 6: 1.6 dB;
   at 12: 0.7 dB, but a noisy take then took 102 MB a minute against its recording's 58).
@@ -715,7 +724,7 @@ turned off; Stop leaves no files; killed in a piece, the job goes on with both t
 - Not tried: Android 10 to 16, a recording of an hour, a phone hot from a flight, TalkBack, a recording that begins while Compare is
   open (tested as a rule, it needs the adapter).
 - No picture may be out of order in the file (no B pictures; our encoders make none).
-- The gallery reads each still once and keeps it while it is open, 240 KB each: hundreds of recordings were not tried.
+- The gallery reads each still once and keeps it while it is open, 350 to 460 KB each: hundreds of recordings were not tried.
 
 **The testbed**, `scripts/dvr-testbed.sh`: a second app, `com.kepyur.app.test`, with made-up recordings, on a display of its own
 (scrcpy 4), so the user's app and recordings are not touched. `scripts/pair_check.py` makes the numbered videos and reads the numbers off a recording or a

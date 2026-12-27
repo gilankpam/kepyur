@@ -89,7 +89,7 @@ if(NOT ANDROID)
   target_compile_options(kp_combine_test PRIVATE -O2 -Wall -Wextra -UNDEBUG)
   add_test(NAME combine COMMAND kp_combine_test)
   # the arm64 code in 16-bit floats, in an emulator (skipped without the NDK or qemu)
-  add_test(NAME half COMMAND ${KEPYUR_ROOT}/scripts/test-half.sh)
+  add_test(NAME half COMMAND ${KEPYUR_ROOT}/scripts/test-half.sh $<TARGET_FILE:kp_repair_tests>)
   set_tests_properties(half PROPERTIES LABELS kp SKIP_RETURN_CODE 77 PROCESSORS 6)
   # the analog decoder's strips, on a recording from rec/ (not in the repository): only where it is
   if(EXISTS "${KEPYUR_ROOT}/rec/rec-164411.cs16")
