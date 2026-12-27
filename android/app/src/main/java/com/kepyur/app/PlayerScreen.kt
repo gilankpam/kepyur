@@ -182,7 +182,7 @@ class PlayerScreen(ctx: Context, first: Entry, private val recordings: Recording
 
     private fun failed(why: String) {
         Native.log("recording: ${e.r.name} can't be ${if (comparing) "compared" else "played"}: $why")
-        if (comparing) { Toast.makeText(context, "Can't compare on this phone now.", Toast.LENGTH_LONG).show(); compare(false); return }
+        if (comparing) { Toast.makeText(context, "Can't compare on this $DEVICE now.", Toast.LENGTH_LONG).show(); compare(false); return }
         problem.visibility = VISIBLE; bars(true)
     }
 

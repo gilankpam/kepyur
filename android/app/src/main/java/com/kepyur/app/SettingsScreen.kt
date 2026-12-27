@@ -54,7 +54,7 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
         body.addView(scroll, LayoutParams(0, -1, 1f))
         addView(body, LayoutParams(-1, 0, 1f))
 
-        sections.add(video(quest)); sections.add(linkStatus(quest)); if (free != null) sections.add(dvr(free)); sections.add(about(version))
+        sections.add(video(quest)); sections.add(linkStatus(quest)); if (free != null) sections.add(dvr(quest, free)); sections.add(about(version))
         show(0)
     }
 
@@ -171,7 +171,7 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
             toggle("Show link status on video", prefs.readout, "readout") { prefs.readout = it }))
     }
 
-    private fun dvr(free: () -> Long) = page("DVR", "Records the picture you see. REC is at the top of the live picture.").apply {
+    private fun dvr(quest: Boolean, free: () -> Long) = page("DVR", "Records the picture you see. $REC_WHERE").apply {
         val room = TextView(context).apply {
             text = qualityText(prefs.dvrMbit, free(), prefs.autoEnhance); typeface = Fonts.sans(context, 400); textSize = 13f; setTextColor(K.TEXT2); setLineSpacing(0f, 1.2f)
         }
@@ -179,7 +179,7 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
             prefs.dvrMbit = DVR_MBIT[it]; room.text = qualityText(prefs.dvrMbit, free(), prefs.autoEnhance); onChanged("dvr_mbit")
         }
         rowLine(row("Recording quality", null, "", null, room).apply { addView(seg, LayoutParams(d(200f), -2).apply { marginStart = d(16f) }) })
-        rowLine(row("Auto enhance", null, "Makes a second, cleaner video of each recording: repairs new and older ones by itself while you are not watching.",
+        if (!quest) rowLine(row("Auto enhance", null, "Makes a second, cleaner video of each recording: repairs new and older ones by itself while you are not watching.",
             toggle("Auto enhance", prefs.autoEnhance, "auto_enhance") { prefs.autoEnhance = it; room.text = qualityText(prefs.dvrMbit, free(), it) }))
         val original = Segmented(context, listOf("Delete when enhanced", "Always keep"), if (prefs.keepOriginal) 1 else 0, 42f) {
             prefs.keepOriginal = it == 1; onChanged("keep_original")

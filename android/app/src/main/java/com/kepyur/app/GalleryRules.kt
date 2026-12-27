@@ -101,9 +101,9 @@ fun deleteTitle(all: List<Recording>): String = if (all.size == 1) "Delete this 
 fun deleteText(all: List<Recording>): String {
     val videos = all.sumOf { versions(it).size }; val size = sizeText(all.sumOf { it.allBytes })
     return when {
-        videos == 1 -> "Removes the video ($size) from the phone."
-        all.size == 1 -> "Removes both videos, the original and the enhanced one ($size), from the phone."
-        else -> "Removes $videos videos ($size) from the phone${if (videos > all.size) ", originals and enhanced versions" else ""}."
+        videos == 1 -> "Removes the video ($size) from the $DEVICE."
+        all.size == 1 -> "Removes both videos, the original and the enhanced one ($size), from the $DEVICE."
+        else -> "Removes $videos videos ($size) from the $DEVICE${if (videos > all.size) ", originals and enhanced versions" else ""}."
     } + " This can't be undone."
 }
 fun notDeletedText(n: Int): String = "$n recording${if (n == 1) "" else "s"} could not be deleted"

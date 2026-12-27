@@ -856,7 +856,7 @@ open class MainActivity : Activity() {
 
     private var askedFor = false   // the user has a recording enhanced by hand
     /** Android's questions, for Auto enhance and for one enhanced by hand, one after the other. */
-    private fun askNext() {
+    internal open fun askNext() {
         val notes = Asked(prefs.askedNotes, Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
         val back = Asked(prefs.askedBackground, getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
         when (asks(prefs.autoEnhance || askedFor, notes, back)) {

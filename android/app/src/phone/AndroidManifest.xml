@@ -1,24 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The phone build, merged over src/main's: recordings are enhanced while the app is not in front. The notification and the
-     battery one ask the user, once, when Auto enhance is turned on. -->
+<!-- The phone build, merged over src/main's. What enhancing asks the user there, once each: for its notification, and to go on
+     with the screen off. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-
-    <application>
-        <!-- mediaProcessing is there from Android 15 on; dataSync before that -->
-        <service
-            android:name=".EnhanceService"
-            android:exported="false"
-            android:foregroundServiceType="mediaProcessing|dataSync" />
-        <service
-            android:name=".EnhanceJob"
-            android:exported="false"
-            android:permission="android.permission.BIND_JOB_SERVICE" />
-    </application>
 </manifest>

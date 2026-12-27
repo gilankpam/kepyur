@@ -73,7 +73,7 @@ class EnhanceRulesTest {
         assertEquals("Waits until the recording ends", enhanceLine(Wait.RECORDING, null, 1))
         assertEquals("Waits until you stop watching", enhanceLine(Wait.WATCHING, null, 1))
         assertEquals("Waits for the charger: battery low", enhanceLine(Wait.BATTERY, Progress("a", 1, 9, 230), 1))
-        assertEquals("Waits for the phone to cool down", enhanceLine(Wait.HOT, null, 1))
+        assertEquals("Waits for the $DEVICE to cool down", enhanceLine(Wait.HOT, null, 1))
         assertEquals("Not enough space to enhance", enhanceLine(Wait.SPACE, null, 1))
         assertEquals("Will try again later", enhanceLine(Wait.LATER, null, 1))
     }

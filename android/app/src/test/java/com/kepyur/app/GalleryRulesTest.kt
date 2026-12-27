@@ -60,11 +60,11 @@ class GalleryRulesTest {
 
     @Test fun `what a delete says`() {
         assertEquals("Delete this recording?", deleteTitle(listOf(r))); assertEquals("Delete 2 recordings?", deleteTitle(listOf(r, both)))
-        assertEquals("Removes the video (216 MB) from the phone. This can't be undone.", deleteText(listOf(r)))
-        assertEquals("Removes the video (100 MB) from the phone. This can't be undone.", deleteText(listOf(both.copy(original = false))))
-        assertEquals("Removes both videos, the original and the enhanced one (316 MB), from the phone. This can't be undone.", deleteText(listOf(both)))
-        assertEquals("Removes 3 videos (532 MB) from the phone, originals and enhanced versions. This can't be undone.", deleteText(listOf(r, both)))
-        assertEquals("Removes 2 videos (432 MB) from the phone. This can't be undone.", deleteText(listOf(r, r)))
+        assertEquals("Removes the video (216 MB) from the $DEVICE. This can't be undone.", deleteText(listOf(r)))
+        assertEquals("Removes the video (100 MB) from the $DEVICE. This can't be undone.", deleteText(listOf(both.copy(original = false))))
+        assertEquals("Removes both videos, the original and the enhanced one (316 MB), from the $DEVICE. This can't be undone.", deleteText(listOf(both)))
+        assertEquals("Removes 3 videos (532 MB) from the $DEVICE, originals and enhanced versions. This can't be undone.", deleteText(listOf(r, both)))
+        assertEquals("Removes 2 videos (432 MB) from the $DEVICE. This can't be undone.", deleteText(listOf(r, r)))
         assertEquals("1 recording could not be deleted", notDeletedText(1)); assertEquals("2 recordings could not be deleted", notDeletedText(2))
     }
 

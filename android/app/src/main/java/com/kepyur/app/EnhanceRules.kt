@@ -99,7 +99,7 @@ fun enhanceLine(waiting: Wait?, p: Progress?, queued: Int): String = when {
     waiting == Wait.RECORDING -> "Waits until the recording ends"
     waiting == Wait.WATCHING -> "Waits until you stop watching"
     waiting == Wait.BATTERY -> "Waits for the charger: battery low"
-    waiting == Wait.HOT -> "Waits for the phone to cool down"
+    waiting == Wait.HOT -> "Waits for the $DEVICE to cool down"
     waiting == Wait.SPACE -> "Not enough space to enhance"
     waiting == Wait.LATER -> "Will try again later"
     p == null -> ""

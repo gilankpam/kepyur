@@ -40,7 +40,7 @@ class GalleryScreen(ctx: Context, private val recordings: Recordings, private va
         gravity = Gravity.CENTER_VERTICAL; background = box(K.SELECTED, 18f, ctx, K.WORK_LINE); setPadding(d(12f), 0, d(12f), 0); visibility = View.GONE
         setCompoundDrawables(ctx.getDrawable(R.drawable.ic_enhance)!!.mutate().apply { setTint(K.ACCENT); setBounds(0, 0, d(14f), d(14f)) }, null, null, null); compoundDrawablePadding = d(8f)
     }
-    private val empty = label(ctx, "No recordings yet. Tap REC while you watch.", 15f, 500, K.TEXT2).apply { gravity = Gravity.CENTER; visibility = View.GONE }
+    private val empty = label(ctx, NO_RECORDINGS, 15f, 500, K.TEXT2).apply { gravity = Gravity.CENTER; visibility = View.GONE }
     private val select = barButton(ctx, "Select", null) { choose(emptySet()) }
     private val browsing = bar(K.SURFACE)
     private val selecting = bar(K.SELECTING)

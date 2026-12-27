@@ -202,6 +202,7 @@ class QuestActivity : MainActivity() {
     override val menusOpenRecordings get() = true
     override fun openGallery() { galleryFrom = QuestMenuActivity.shownPage; menu(QuestMenuActivity.Page.RECORDINGS) }
     override fun galleryBack() = QuestMenuActivity.page(pageAfterRecordings(galleryFrom, state == AppState.RUNNING))
+    override fun askNext() {}   // the phone's questions: no notifications here, and no battery saver known to stop it
     override fun closeGallery() {}   // as Settings
 
     override fun settingsBack() {

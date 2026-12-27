@@ -61,7 +61,7 @@ class EnhanceService : Service(), Enhancer.Host {
             .setContentTitle(enhanceLine(Enhancer.waiting, p, Enhancer.queued).ifEmpty { "Enhancing recordings" })
             .setProgress(p?.pieces ?: 0, p?.done ?: 0, p == null || p.pieces == 0)
             .setContentIntent(PendingIntent.getActivity(this, 0,
-                Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PendingIntent.FLAG_IMMUTABLE))
+                packageManager.getLaunchIntentForPackage(packageName)!!, PendingIntent.FLAG_IMMUTABLE))
             .setOngoing(true).setOnlyAlertOnce(true).build()
     }
 
