@@ -61,6 +61,13 @@ DecoderStats ours(const fd::DecoderStats &s) {
   return o;
 }
 
+// The counts since the decoder was made, which go on over a new front end: whoever takes the difference of two readings (the
+// picture's grade: TornGrade) would take one that began at 0 again for a huge one.
+constexpr uint64_t DecoderStats::*kCounts[] = {
+    &DecoderStats::fields, &DecoderStats::frames, &DecoderStats::acquisitions, &DecoderStats::losses, &DecoderStats::rephases,
+    &DecoderStats::level_jumps, &DecoderStats::fields_coasted, &DecoderStats::starts_put_right, &DecoderStats::holds,
+    &DecoderStats::filter_changes, &DecoderStats::rows_drawn, &DecoderStats::rows_torn, &DecoderStats::rows_held};
+
 // What fpvDROID's decoder logs goes where ours does.
 void share_the_log() {
   static const bool once = [] {
@@ -203,7 +210,7 @@ struct AnalogDecoder::Impl {
   std::deque<uint8_t> _marks;                          // Demodulated::noisy, likewise
   // decode()'s side
   std::shared_ptr<fd::FrontEnd> _now;
-  uint64_t _frames = 0, _losses = 0;  // of the front ends before
+  DecoderStats _before;  // kCounts of the front ends before
   fd::Demodulated _part;
   Noting _noting;
   Block _fed;  // feed()'s
@@ -311,8 +318,8 @@ void AnalogDecoder::Impl::demod(fd::IqSamples x, Block &out, const Missing &ahea
 
 void AnalogDecoder::Impl::decode(Block &b, const Missing &ahead) {
   if (b.of != _now) {
-    const fd::DecoderStats was = _now->stats();
-    _frames += was.frames, _losses += was.losses + !was.acquiring;
+    _before = stats();
+    _before.losses += !_before.acquiring;
     _now = std::static_pointer_cast<fd::FrontEnd>(b.of);
     _noting.n = 0, _noting.clicks.clear();
   }
@@ -355,7 +362,7 @@ void AnalogDecoder::Impl::decode(Block &b, const Missing &ahead) {
 
 DecoderStats AnalogDecoder::Impl::stats() const {
   DecoderStats s = ours(_now->stats());
-  s.frames += _frames, s.losses += _losses;
+  for (const auto c : kCounts) s.*c += _before.*c;
   return s;
 }
 

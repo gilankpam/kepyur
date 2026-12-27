@@ -1284,7 +1284,7 @@ Measured on a PC, 1.5 to 2.6 s a run, with Weak signal boost ("as it comes": no 
 | PAL 40 MS/s, noise added (9) | 92.3 % (81.4) | 90.5 % (78.8) | 93.2 % (85.8) |
 | NTSC, noise added (12) | 95.1 % (91.2) | 94.7 % (88.5) | 95.0 % (90.0) |
 | Weak, two antennas (7) | 93.5 % (87.9) | 92.7 % (87.7) | 93.5 % (88.9) |
-| Very weak, two antennas (10) | 54.6 % (22.4) | 20.4 % (0.3) | 19.0 % (0.0) |
+| Very weak, two antennas (10) | 54.6 % (22.4) | 20.4 % (0.3) | 19 to 23 % (0.0; it locks or not by chance) |
 | 10 MS/s (5) | 95.5 % (89.3) | does not take it | 89.3 % (58.7) |
 
 - After a fade the picture is back in 0.11 s on average, 0.47 at worst (ours 0.09 and 0.31; as it comes 0.82 and 1.60).
@@ -1295,8 +1295,8 @@ Measured on a PC, 1.5 to 2.6 s a run, with Weak signal boost ("as it comes": no 
 - **At 10 MS/s a weak signal is lost earlier**: home-10 from 9 to 13 s has the picture under the noise (-1 to -19 dB) where
   ours has it over (2 to 8 dB). Auto comes down to 10 MS/s only where the USB link cannot carry more. fpvDROID's carrier
   follower is on there: at every start where that made a difference more lines were locked with it than without.
-- **The patches**, each with a test that fails without it (ctest `patches.`, `layered_notes.`; those of 1 to 6 are our own
-  decoder's tests of the same things):
+- **The patches**, each with a test that fails without it (ctest `patches.`, `layered.`, `layered_notes.`; 11 by the build;
+  those of 1 to 6 are our own decoder's tests of the same things):
   1. the sync's depth is learnt, and the channel filter goes by it;
   2. three numbers of `colour_cells.h`, three times theirs (#60);
   3. colour noise by place (#64). Unlike ours, noise counts at a place where two rows running show it: one torn line had the 7 to
@@ -1333,17 +1333,24 @@ Measured on a PC, 1.5 to 2.6 s a run, with Weak signal boost ("as it comes": no 
   | `home-40`, two, boost on, notes | 310 > 288 | 237 > 216 | 659 > 615 |
 
   Less in each of the 12 combinations, 2 to 13 %. At the 1.65 GHz the headset caps that core at, the heaviest thread would
-  have 490 of its 1000 ms at most. A phone was not measured.
+  have 490 of its 1000 ms at most. Not measured: a phone, 10 MS/s on a device, and how long a new front end takes to make
+  there (4 ms on a PC, on the demod thread, whose queue holds 26 ms at 40 MS/s).
 - **The scan** checks channels with it: 1008 starts on a carrier in 66 takes, found 435 for 434, with a picture 435 for 434, in
   colour 433 for 434; none in 60 of noise. One check alone 6.7 ms for 7.7 on a PC.
 - **Two antennas:** fpvDROID wants to know that a stream is combined, to leave the adapter's lines alone. Told so, with our
   combiner, the weakest take lost 8.2 +- 2.4 points of lines locked and five others changed by nothing (143 starts), so it is not told.
+  That is for 32-bit samples: with 16-bit ones (arm64, 40 MS/s off the centre, not recording) the lines are left in, as our
+  decoder before left them. What that costs on a device was not measured.
 - **Enhance** on its recordings (`scripts/dvr-score.sh`, 36 clips made weak, 4 s each, against `OLD=1`; 2026-12-28): of the
   carrier over the noise the notes say the same cell by cell, so its table stays as it was fitted. Where there is a picture (the cleanest
   40 % of each clip) it gains as much as before: 2.35 dB for 2.36, SSIM 0.090 for 0.082. Over whole clips 2.6 dB for 3.4 and
   SSIM 0.094 for 0.091. The dB are lost where there is only snow: against levels held from better times it is drawn some 60
   levels darker than ours was (`home-10`), and in many clips the recording is the better one before it is enhanced. With the
   boost on, home and indoors, the enhanced picture is 1 to 5 dB worse, most at 10 MS/s: the ridge held those longer.
+  `home-10` with the boost off lost 3 dB too, where no ridge was: snow again.
+- **PAL at 10 MS/s has more colour noise**: on `pal-10`, one antenna, boost off, the colour of a still place moves 1.7 times as
+  much from picture to picture as with ours (3.9 levels for 2.3), its mean is the same. At 20 MS/s it moves a little less than
+  with ours, and NTSC at 10 the same. Not looked into.
 - With 2 and 3 the colour of a weak signal with two antennas changes 0.97 to 1.12 times as much from frame to frame as ours
   (8 starts, 6 recordings; 1.5 to 1.7 times without them). The picture over its noise is 0 to 1.2 dB under ours there.
 - Colours after lost samples stay right without a patch: their decoder counts the lost samples in (`patches.missing_samples_...`).
@@ -1355,5 +1362,6 @@ Measured on a PC, 1.5 to 2.6 s a run, with Weak signal boost ("as it comes": no 
 - **With the boost off a weak signal loses contrast** that ours keeps: 113 of 153 levels between dark and bright at -2 dB, 141 at
   1 dB, 152 at 4 dB (ours at -2 dB: 150). With the boost on it keeps all of it. (Made signal, NTSC.)
 - Outside the decoder, so not affected: Stabilize, the scan's pictures and spectrum, the live signal reading, our combiner.
-- Holes inside a bank are not taken. A stuck lock makes a new decoder, which forgets the levels it had learnt.
+- Holes inside a bank are not taken. A stuck lock makes a new front end, which forgets the levels it had learnt; the counts
+  go on (`layered.a_fade_leaves_no_lock_beside_the_signal`), or the picture is called torn for half a second.
 - Not tried: live reception, a phone, the browser, a flight; other cameras than those of the recordings.

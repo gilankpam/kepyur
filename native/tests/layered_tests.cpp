@@ -72,6 +72,45 @@ std::vector<cf> narrowed(const std::vector<cf> &x) {
   return y;
 }
 
+// A signal that reaches the antenna by two ways, so that its sync comes in stronger than its picture, fades to 4 dB under
+// the noise and is back. The filter and the levels can be beside it by then, each holding the other there: the front end is
+// made anew (stuck_lock.h), and the picture is back. In a fade that lasts nothing starts over. The counts go on over a new
+// front end: one that began at 0 again had the picture called torn for half a second (TornGrade).
+void a_fade_leaves_no_lock_beside_the_signal() {
+  const std::vector<cf> direct = on_air(bar_video(kPalTv, 2.6), 20e6, 1.5e6);
+  std::vector<cf> clean(direct.size());
+  double power = 0;
+  for (size_t i = 2; i < clean.size(); i++) {
+    clean[i] = direct[i] - 0.85f * direct[i - 2];  // (the way round 30 m longer, and turned)
+    power += std::norm(clean[i]) / static_cast<double>(clean.size());
+  }
+  int restarts = 0;
+  for (const auto &[to, seed] : {std::pair{0.8, 0u}, {0.85, 1u}, {0.9, 2u}, {1.9, 3u}}) {
+    std::vector<cf> x = clean;
+    std::mt19937 rng(seed + 1);
+    std::normal_distribution<float> nd(0.f, static_cast<float>(std::sqrt(power * std::pow(10, 0.4) / 2)));
+    for (size_t i = static_cast<size_t>(0.4 * 20e6); i < static_cast<size_t>(to * 20e6); i++) x[i] += cf(nd(rng), nd(rng));
+    const bool back = to < 1.5;
+    if (!back) x.resize(static_cast<size_t>(to * 20e6));
+    AnalogDecoder dec(20e6, 1.5e6, nullptr, {.boost = true}, {.hold_torn = true, .noise_filter = true});
+    DecoderStats was;
+    bool down = false;
+    for (size_t i = 0; i + kBank <= x.size(); i += kBank) {
+      dec.feed(x.data() + i, kBank);
+      const DecoderStats s = dec.stats();
+      down |= s.frames < was.frames || s.fields < was.fields || s.acquisitions < was.acquisitions || s.losses < was.losses ||
+              s.rows_drawn < was.rows_drawn || s.rows_torn < was.rows_torn || s.rows_held < was.rows_held || s.holds < was.holds ||
+              s.level_jumps < was.level_jumps || s.filter_changes < was.filter_changes;
+      was = s;
+    }
+    restarts += dec.restarts();
+    const bool ok = !down && (back ? was.lock_recent > 0.9f : dec.restarts() == 0);
+    CHECK(ok);
+    if (shown(ok)) std::fprintf(stderr, "  back at %.2f s: lock %.2f, %d new front ends%s\n", to, was.lock_recent, dec.restarts(), down ? ", a count went down" : "");
+  }
+  CHECK(restarts > 0);
+}
+
 // A picture's colour as so many times another's, turned by so much: every pixel's, weighed by the other's.
 std::complex<double> colour_beside(const std::vector<uint8_t> &a, const std::vector<uint8_t> &b) {
   const auto at = [](const uint8_t *p) {
@@ -227,7 +266,7 @@ void a_restart_is_told() {
 }
 
 constexpr TestCase kCases[] = {
-    KP_CASE(a_restart_is_told),
+    KP_CASE(a_restart_is_told), KP_CASE(a_fade_leaves_no_lock_beside_the_signal),
     KP_CASE(dropped_blocks_are_told), KP_CASE(the_span_is_where_the_video_is), KP_CASE(strips_put_together_are_the_picture),
     KP_CASE(ten_ms_has_a_picture), KP_CASE(ten_ms_has_the_colour_of_twenty),
     KP_CASE(lost_samples_with_the_boost),
