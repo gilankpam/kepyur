@@ -33,9 +33,7 @@ eye on your own quad, with no goggles and no receiver module.
   in 15 %, so an OSD at its very edge is cut off; Low latency is off while it is on.
 - **Weak signal boost.** Keeps a picture, in colour, on a signal weak enough to go to black and white specks: the
   signal is followed under the noise, lines torn by interference are held from the picture before, and colour noise
-  is smoothed (Settings → Video → Weak signal boost, off by default). At the very edge of range,
-  and at 10 MS/s, the picture goes soft and without colour instead of to snow. The three at 20 and 40 MS/s are from
-  fpvDROID. Flown once so far, on a Quest.
+  is smoothed (Settings → Video → Weak signal boost, off by default). It is fpvDROID's. Not flown yet as it is now.
 - **In the browser too.** The [web version](https://gilankpam.github.io/kepyur/) runs the same receiver in
   Chrome or Edge on a computer, with the phone app's screens: a laptop ground station
   with nothing to install. It also works offline and can be installed as an app.
@@ -116,8 +114,9 @@ minutes. You can paste it anywhere else too.
 
 How it works, how to build it, and the measurements behind it are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-The analog decoder's weak-signal work and comb filter, the analog gain, the repair of the adapter's blind spot,
-and the choice of antenna on a weak signal are [fpvDROID](https://github.com/Auburn/fpvDROID)'s, a fork of kepyur; its picture processing came from [Play RX](https://github.com/scerstt/PlayRX).
+The analog decoder is [fpvDROID](https://github.com/Auburn/fpvDROID)'s, a fork of kepyur, with changes of ours; so are
+the analog gain, the repair of the adapter's blind spot, and the choice of antenna on a weak signal. Its picture
+processing came from [Play RX](https://github.com/scerstt/PlayRX).
 
 Kepyur stands on [wifi-sdr](https://github.com/snokvist/wifi-sdr) and [devourer](https://github.com/OpenIPC/devourer),
 which turn the adapter's Wi-Fi chip into a software-defined radio.

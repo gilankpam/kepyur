@@ -87,7 +87,7 @@
         </div>
         <div class="row">
           <div class="col"><div class="head"><b>Weak signal boost</b><span class="tag"><Icon name="chip" size={12} />More CPU{many ? ` ×${count}` : ''}</span></div>
-            <p>Keeps more of the picture on a weak signal: follows the signal under the noise, holds lines torn by interference, and smooths colour noise. At the very edge of range, and at 10 MS/s, the picture goes soft and without colour instead of to snow. Uses more CPU on a weak signal.</p></div>
+            <p>Keeps more of the picture on a weak signal: follows the signal under the noise, holds lines torn by interference, and smooths colour noise. Uses more CPU on a weak signal.</p></div>
           <Toggle label="Weak signal boost" checked={s.ridge} onchange={(v) => set('ridge', v)} />
         </div>
         <div class="row">

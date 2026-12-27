@@ -18,8 +18,7 @@
 //   ... --strips                            the watched picture in strips as it is decoded (Radio::set_strips);
 //                                           --frames still writes whole pictures, each put together from its strips
 //   ... --stabilize                         the watched picture steadied (Radio::set_stabilize: Settings' Stabilize)
-//   ... --ridge                             a picture kept on a signal too weak for one (Radio::set_ridge: Settings'
-//                                           Weak signal boost)
+//   ... --ridge                             Settings' Weak signal boost (Radio::set_ridge)
 //   ... --narrow                            every stream at 10 MS/s, the scan too (Radio::set_narrow: the web's
 //                                           multi-window mode)
 //   ... --narrow-at S                       after S seconds, --narrow (a second web window opening)

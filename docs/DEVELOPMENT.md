@@ -19,8 +19,10 @@ The web version is the app's own decoder compiled to WebAssembly, talking to the
 
 ## Layout
 
-- `native/dsp/` — analog video decoder (`demod.cpp` the FM discriminator, `video.cpp` sync and fields, the rest
-  its modules: see "Weak signal" below), spectrum + pilot finding. No hardware.
+- `third_party/fpvDROID` — the analog decoder (a submodule, as it is); `native/layered/` — our patches on it and what is ours
+  around it: `kp::AnalogDecoder`, which the watch, the scan and `kp_replay` use (see "The analog decoder").
+- `native/dsp/` — spectrum + pilot finding, the antennas combined, what the decoder's surroundings are made of; and our
+  decoder before (`demod.cpp`, `video.cpp`), which only `kp_replay --old` still runs. No hardware.
 - `native/radio/` — the adapter (wifi-sdr `Receiver`) + a DSP thread: scan, watch, stream test. `radio.cpp` the
   adapter, scan and status, `watch_analog.cpp` the watch's pipeline, `rules.cpp` the list and what is watched after
   a scan.
@@ -38,7 +40,7 @@ Everything comes from `shell.nix`:
 
 ```sh
 git clone https://github.com/gilankpam/kepyur && cd kepyur
-git submodule update --init third_party/libusb third_party/wifi-sdr
+git submodule update --init third_party/libusb third_party/wifi-sdr third_party/fpvDROID
 git -C third_party/wifi-sdr submodule update --init external/devourer
 nix-shell
 scripts/build-desktop.sh      # build/desktop/kp_replay, kp_live, kp_sim
@@ -164,6 +166,10 @@ Measured on bench recordings (R4 NTSC VTX on the bench): 96.5 % of lines locked,
 over 10 s.
 
 ## Weak signal
+
+**This section, and what "Two antennas", "Speed" and "Dots and brightness bands" say of the decoder, is of the one before**
+(`kp_replay --old`; its flags below are gone but for `--boost`). What the apps have is in "The analog decoder"; the ideas
+are the same in both but for the ridge demodulator, which is no more.
 
 Since 2026-12-04 the analog decoder is [fpvDROID](https://github.com/Auburn/fpvDROID)'s (GPL-2.0, a fork of
 kepyur; its picture processing came from [Play RX](https://github.com/scerstt/PlayRX)), taken at its `707d023`.
@@ -1204,10 +1210,10 @@ MHz without drift, 4 to 5 % still wrong (6 before).
 
 Record it flying until the picture breaks up, then compare:
 
-    kp_replay rec.cs16 --undc --ridge --follow --clicks --hold-torn --noise-filter
+    kp_replay rec.cs16 --undc --boost
 
-(`--b rec-b.cs16` for the second antenna.) It prints the lines locked and the rows in a wrong brightness; leave
-`--clicks` out to see what the dot repair does. A camera that turns fast raises the second number a little.
+(`--b rec-b.cs16` for the second antenna.) It prints the lines locked and the rows in a wrong brightness. A camera that turns fast
+raises the second number a little.
 Tests: `clicks_go_and_posts_stay`, `a_weak_picture_has_fewer_clicks`, `the_marks_wait_for_the_clicks_repair`,
 `short_dips_leave_the_brightness`, `another_sync_depth_is_learnt`,
 `a_weak_signal_keeps_its_contrast_without_the_boost`. The simulations of other hardware above are not among them.
@@ -1256,17 +1262,21 @@ The candidates around it:
 - a ceiling of 8 s has 11 % fewer steps and 1 % more time over it, one of 2 s steps for every lap;
 - 10 or 30 s to count as held keep 7 or 19 % more.
 
-## Trial: fpvDROID's decoder with ours on top (branch `spike/fpvdroid-module`)
+## The analog decoder
 
-fpvDROID's analog decoder in place of ours, its Weak signal boost too, with what it lacks added by us. It is a submodule at
-v1.3.1 (`third_party/fpvDROID`); `native/layered/` puts 10 MS/s, the click repair, the stuck-lock check and the DVR's notes
-around it, and `layered/patches/` changes the inside, one file per change, in the order of their names (CMake puts them on a
-copy, the submodule stays as it is). **The app does not use it yet.** The desktop build has it where the submodule is checked out:
+fpvDROID's (`third_party/fpvDROID`, v1.3.1), its Weak signal boost too, in place of ours since 2026-12-28; not flown yet. The
+submodule stays as it is. `native/layered/module.cmake` puts `layered/patches/*.patch` on a copy of its `native/dsp`, in the
+order of their names, and builds that with `kp` renamed to `fpvdroid`, so that both decoders can be in one program.
+`layered/analog_decoder.h` is all the rest sees of it, and has what is ours around it: 10 MS/s brought up to 20 (`dsp/seam.h`),
+the repair of dots (`dsp/clicks.h`) and the check for a lock beside the signal (`dsp/stuck_lock.h`), both with the boost, and
+the DVR's notes (`dsp/field_notes.h`). The antennas are combined by ours (`dsp/combine.h`).
 
-    git submodule update --init third_party/fpvDROID
-    kp_layered ours|module|layered REC.cs16 --fs F --centre F --offset F [--b REC-b.cs16] [--boost] [--cnr DB] ...
+**To a newer release:** check the submodule out at it and configure. A patch that does not apply stops the build: mend it or,
+if they have taken the change, delete it. Then `ctest -R 'patches|layered'`, `ctest -R half`, their own tests with the patches
+and `layered/their_tests.patch` on a checkout of theirs (cmake on its `native/dsp`), and against the decoder in use
+`scripts/decoder-compare.py`, `--grade` too, and `scripts/dvr-score.sh`.
 
-Measured on a PC, 1.5 to 2.6 s a run, with Weak signal boost (`module` in this table: fpvDROID as it comes, no patch):
+Measured on a PC, 1.5 to 2.6 s a run, with Weak signal boost ("as it comes": no patch; `scripts/decoder-compare.py`):
 
 | Lines locked, mean (worst) | Ours | fpvDROID as it comes | With the patches and ours on top |
 |---|---|---|---|
@@ -1278,8 +1288,8 @@ Measured on a PC, 1.5 to 2.6 s a run, with Weak signal boost (`module` in this t
 | 10 MS/s (5) | 95.5 % (89.3) | does not take it | 89.3 % (58.7) |
 
 - After a fade the picture is back in 0.11 s on average, 0.47 at worst (ours 0.09 and 0.31; as it comes 0.82 and 1.60).
-- CPU with the boost on: PAL at 20 MS/s 1 % more than ours, 10 MS/s 5 % more, all else 9 to 19 % less. With it off: PAL at
-  20 MS/s 6 % more, 10 MS/s the same, all else 6 to 13 % less. (Without the notes: what those cost was not measured.)
+- CPU on a PC with the boost on: PAL at 20 MS/s 1 % more than ours, 10 MS/s 5 % more, all else 9 to 19 % less. With it off: PAL at
+  20 MS/s 6 % more, 10 MS/s the same, all else 6 to 13 % less. (Without the notes.)
 - With the boost off as many lines are locked as with ours, to 3 % (PAL 20 MS/s with noise 89.2 for 91.3, PAL 40 70.4 for 67.6).
 - **Very weak signals have no picture** where our ridge demodulator has one (far-5765, far-5770). Given up on purpose.
 - **At 10 MS/s a weak signal is lost earlier**: home-10 from 9 to 13 s has the picture under the noise (-1 to -19 dB) where
@@ -1296,8 +1306,7 @@ Measured on a PC, 1.5 to 2.6 s a run, with Weak signal boost (`module` in this t
   5. a wrong field rhythm is unlearnt (67 fps on PAL, #60);
   6. the noise filter's own number for PAL (#60);
   7. brightness, contrast and saturation (#50);
-  8. facts of each row, of which `layered/front_end.cpp` makes the DVR's notes (`dsp/field_notes.h`, #68). They pass the
-     tests ours pass; the two were not compared on recordings, nor Enhance run on these;
+  8. facts of each row, of which `layered/analog_decoder.cpp` makes the DVR's notes (`dsp/field_notes.h`, #68);
   9. PAL's burst read from 6.0 us on, where the one PAL camera we have has it at full size;
   10. where the carrier goes, told to whoever places the stream's centre;
   11. samples taken where they lie, whoever keeps them;
@@ -1310,8 +1319,25 @@ Measured on a PC, 1.5 to 2.6 s a run, with Weak signal boost (`module` in this t
   throughout the pictures are 0.12 of 255 apart at most on the mean (0.23 with contrast and saturation at 100), and no
   reading for the notes differs (ctest `half`: 10, 20 and 40 MS/s, 20 and 5 dB, boost on and off, the sliders at both ends).
   ARM instructions, counted in an emulator over 0.4 s of six takes, one antenna and two, boost on and off, with notes and
-  without: 14 % fewer to 3 % more than ours, most of them fewer. That is no time: how long it takes on a phone or a Quest
-  was not measured yet.
+  without: 14 % fewer to 3 % more than ours, most of them fewer. 
+- **On a Quest 3S**, `kp_replay` on one core (2026-12-28, headset worn; the clock not caught, the same in every run by the
+  combiner's constant 112 ms, and 2.36 GHz at most), ms a second of signal, old > new, two runs each (home-40 with two
+  antennas: one), with the notes as while recording:
+
+  | | demod | decode | all, with combine |
+  |---|---|---|---|
+  | `ab-still`, one antenna, boost off | 95 > 98 | 174 > 161 | 269 > 259 |
+  | `ab-still`, two, boost on, notes | 142 > 105 | 189 > 171 | 443 > 387 |
+  | `home-40` from 8 s (weak), one, boost off | 126 > 142 | 234 > 210 | 360 > 352 |
+  | `home-40`, one, boost on, notes | 391 > 344 | 242 > 218 | 634 > 563 |
+  | `home-40`, two, boost on, notes | 310 > 288 | 237 > 216 | 659 > 615 |
+
+  Less in each of the 12 combinations, 2 to 13 %. At the 1.65 GHz the headset caps that core at, the heaviest thread would
+  have 490 of its 1000 ms at most. A phone was not measured.
+- **The scan** checks channels with it: 1008 starts on a carrier in 66 takes, found 435 for 434, with a picture 435 for 434, in
+  colour 433 for 434; none in 60 of noise. One check alone 6.7 ms for 7.7 on a PC.
+- **Two antennas:** fpvDROID wants to know that a stream is combined, to leave the adapter's lines alone. Told so, with our
+  combiner, the weakest take lost 8.2 +- 2.4 points of lines locked and five others changed by nothing (143 starts), so it is not told.
 - **Enhance** on its recordings (`scripts/dvr-score.sh`, 36 clips made weak, 4 s each, against `OLD=1`; 2026-12-28): of the
   carrier over the noise the notes say the same cell by cell, so its table stays as it was fitted. Where there is a picture (the cleanest
   40 % of each clip) it gains as much as before: 2.35 dB for 2.36, SSIM 0.090 for 0.082. Over whole clips 2.6 dB for 3.4 and
@@ -1321,7 +1347,7 @@ Measured on a PC, 1.5 to 2.6 s a run, with Weak signal boost (`module` in this t
 - With 2 and 3 the colour of a weak signal with two antennas changes 0.97 to 1.12 times as much from frame to frame as ours
   (8 starts, 6 recordings; 1.5 to 1.7 times without them). The picture over its noise is 0 to 1.2 dB under ours there.
 - Colours after lost samples stay right without a patch: their decoder counts the lost samples in (`patches.missing_samples_...`).
-- fpvDROID's own tests pass on the patched decoder, 237 of 237, with two expectations changed (`layered/their_tests.patch`):
+- fpvDROID's own tests pass on the patched decoder, 237 of 237 (again with all twelve, 2026-12-28), with two expectations changed (`layered/their_tests.patch`):
   torn rows are counted with the switch off, and after a change of the light the colour is 0.89 of the way there by the second
   field, not 0.91. To run them: v1.3.1 with `patches/*` and that file put on with `patch -p1`, then cmake on its `native/dsp`.
 - **PAL is brighter than with ours**, 1.08 to 1.12 times (pal-20, pal-40, pal-10: one camera): they have PAL's own white, 700 mV
@@ -1330,4 +1356,4 @@ Measured on a PC, 1.5 to 2.6 s a run, with Weak signal boost (`module` in this t
   1 dB, 152 at 4 dB (ours at -2 dB: 150). With the boost on it keeps all of it. (Made signal, NTSC.)
 - Outside the decoder, so not affected: Stabilize, the scan's pictures and spectrum, the live signal reading, our combiner.
 - Holes inside a bank are not taken. A stuck lock makes a new decoder, which forgets the levels it had learnt.
-- Not tried: a phone, the Quest, the browser, 16-bit floats, live reception.
+- Not tried: live reception, a phone, the browser, a flight; other cameras than those of the recordings.
