@@ -1252,16 +1252,16 @@ The candidates around it:
 ## Trial: fpvDROID's decoder with ours on top (branch `spike/fpvdroid-module`)
 
 fpvDROID's analog decoder in place of ours, its Weak signal boost too, with what it lacks added by us. It is a submodule at
-v1.3.1 (`third_party/fpvDROID`); `native/layered/` puts 10 MS/s, the click repair and the stuck-lock check around it, and
-`layered/fpvdroid.patch` gives it our learnt sync depth and channel filter rule (CMake puts it on a copy, the submodule stays
-as it is). **The app does not use it yet.** The desktop build has it where the submodule is checked out:
+v1.3.1 (`third_party/fpvDROID`); `native/layered/` puts 10 MS/s, the click repair, the stuck-lock check and the DVR's notes
+around it, and `layered/patches/` changes the inside, one file per change, in the order of their names (CMake puts them on a
+copy, the submodule stays as it is). **The app does not use it yet.** The desktop build has it where the submodule is checked out:
 
     git submodule update --init third_party/fpvDROID
     kp_layered ours|module|layered REC.cs16 --fs F --centre F --offset F [--b REC-b.cs16] [--boost] [--cnr DB] ...
 
 Measured on a PC, 1.5 to 2.6 s a run, with Weak signal boost (`module` in this table: fpvDROID as it comes, no patch):
 
-| Lines locked, mean (worst) | Ours | fpvDROID as it comes | With the patch and ours on top |
+| Lines locked, mean (worst) | Ours | fpvDROID as it comes | With the patches and ours on top |
 |---|---|---|---|
 | PAL 20 MS/s, noise added (15 runs) | 97.6 % (96.7) | 81.8 % (15.9) | 97.7 % (96.5) |
 | PAL 40 MS/s, noise added (9) | 92.3 % (81.4) | 90.5 % (78.8) | 93.2 % (85.8) |
@@ -1271,22 +1271,37 @@ Measured on a PC, 1.5 to 2.6 s a run, with Weak signal boost (`module` in this t
 | 10 MS/s (5) | 95.5 % (89.3) | does not take it | 89.3 % (58.7) |
 
 - After a fade the picture is back in 0.11 s on average, 0.47 at worst (ours 0.09 and 0.31; as it comes 0.82 and 1.60).
-- CPU with the boost on: 3 to 21 % less than ours, at 10 MS/s 3 % more. With it off: 1 to 19 % less.
+- CPU with the boost on: PAL at 20 MS/s 1 % more than ours, 10 MS/s 5 % more, all else 9 to 19 % less. With it off: PAL at
+  20 MS/s 6 % more, 10 MS/s the same, all else 6 to 13 % less. (Without the notes: what those cost was not measured.)
+- With the boost off as many lines are locked as with ours, to 3 % (PAL 20 MS/s with noise 89.2 for 91.3, PAL 40 70.4 for 67.6).
 - **Very weak signals have no picture** where our ridge demodulator has one (far-5765, far-5770). Given up on purpose.
 - **At 10 MS/s a weak signal is lost earlier**: home-10 from 9 to 13 s has the picture under the noise (-1 to -19 dB) where
   ours has it over (2 to 8 dB). Auto comes down to 10 MS/s only where the USB link cannot carry more. fpvDROID's carrier
   follower is on there: at every start where that made a difference more lines were locked with it than without.
-- **More colour noise** on weak signals with two antennas: the colour changes 1.5 to 1.7 times as much from frame to frame
-  (home-20, home-40, indoor-night, gone-for-good-20, snow20, snow40, one start each). Most of it is three numbers of
-  `colour_cells.h` that are a third of ours (`kOwnNoise`, `kUsualNoise`, `kPaler`; #60): with ours 61 to 100 % of it is gone,
-  the lock and the sharpness as before. The rest is likely #64.
-- **Of ours, not in it yet** (their v1.3.1 read against every change of ours, 2026-12-27), each a patch inside:
-  the three numbers above; colour noise by place (#64); torn rows counted with Hold torn lines off too, and rows drawn, for
-  the yellow warning (#63); a wrong field rhythm unlearnt (67 fps on PAL, #60); the noise filter's own number for PAL
-  (`kDetailNoisePal`, #60); the subcarrier moved on over lost samples (`BurstLock::shifted`, #60; what theirs does instead was
-  not looked into); brightness, contrast and saturation (#50); the DVR's notes (#68).
-- **PAL looks different**: colour 1.17 to 1.31 times as strong as ours, brightness 1.07 to 1.12 times (pal-20, pal-40, pal-10:
-  one camera). They read the burst elsewhere and have PAL's own white, 700 mV over a sync of 300. NTSC is the same to 3 %.
+- **The patches**, each with a test that fails without it (ctest `patches.`, `layered_notes.`; those of 1 to 6 are our own
+  decoder's tests of the same things):
+  1. the sync's depth is learnt, and the channel filter goes by it;
+  2. three numbers of `colour_cells.h`, three times theirs (#60);
+  3. colour noise by place (#64). Unlike ours, noise counts at a place where two rows running show it: one torn line had the 7 to
+     12 rows after it smoothed on a clean signal (3.5 levels off for 2.4 in NTSC, 3.1 for 1.9 in PAL). On weak recordings it
+     costs 0 to 6 % more change of the colour from frame to frame;
+  4. torn rows, and rows drawn, counted with Hold torn lines off too, for the yellow warning (#63);
+  5. a wrong field rhythm is unlearnt (67 fps on PAL, #60);
+  6. the noise filter's own number for PAL (#60);
+  7. brightness, contrast and saturation (#50);
+  8. facts of each row, of which `layered/front_end.cpp` makes the DVR's notes (`dsp/field_notes.h`, #68). They pass the
+     tests ours pass; the two were not compared on recordings, nor Enhance run on these;
+  9. PAL's burst read from 6.0 us on, where the one PAL camera we have has it at full size.
+- With 2 and 3 the colour of a weak signal with two antennas changes 0.97 to 1.12 times as much from frame to frame as ours
+  (8 starts, 6 recordings; 1.5 to 1.7 times without them). The picture over its noise is 0 to 1.2 dB under ours there.
+- Colours after lost samples stay right without a patch: their decoder counts the lost samples in (`patches.missing_samples_...`).
+- fpvDROID's own tests pass on the patched decoder, 237 of 237, with two expectations changed (`layered/their_tests.patch`):
+  torn rows are counted with the switch off, and after a change of the light the colour is 0.89 of the way there by the second
+  field, not 0.91. To run them: v1.3.1 with `patches/*` and that file put on with `patch -p1`, then cmake on its `native/dsp`.
+- **PAL is brighter than with ours**, 1.08 to 1.12 times (pal-20, pal-40, pal-10: one camera): they have PAL's own white, 700 mV
+  over a sync of 300, where ours has NTSC's. Kept. The colour's strength is 0.96 to 1.09 of ours, NTSC's 1.00 to 1.01.
+- **With the boost off a weak signal loses contrast** that ours keeps: 113 of 153 levels between dark and bright at -2 dB, 141 at
+  1 dB, 152 at 4 dB (ours at -2 dB: 150). With the boost on it keeps all of it. (Made signal, NTSC.)
 - Outside the decoder, so not affected: Stabilize, the scan's pictures and spectrum, the live signal reading, our combiner.
 - Holes inside a bank are not taken. A stuck lock makes a new decoder, which forgets the levels it had learnt.
 - Not tried: a phone, the Quest, the browser, 16-bit floats, live reception.

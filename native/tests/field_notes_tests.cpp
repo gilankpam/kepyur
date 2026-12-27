@@ -37,6 +37,7 @@ void notes_change_no_pixel() {
   }
 }
 
+#ifndef KP_LAYERED  // (its channel filter is always there)
 void unknown_is_not_clean() {
   const Signal s = bars(0.4);
   const Mode m = kModes[2];
@@ -47,6 +48,7 @@ void unknown_is_not_clean() {
   CHECK(unknown == RowNote::kUnknown);
   CHECK(good == RowNote::kGood);
 }
+#endif
 
 void weak_signal_read(double fs) {
   const Signal s = bars(0.7);
@@ -199,7 +201,11 @@ void a_good_field_says_so() {
 }
 
 constexpr TestCase kCases[] = {
-    KP_CASE(notes_change_no_pixel), KP_CASE(unknown_is_not_clean), KP_CASE(a_weak_signal_is_read_at_10),
+    KP_CASE(notes_change_no_pixel),
+#ifndef KP_LAYERED
+    KP_CASE(unknown_is_not_clean),
+#endif
+    KP_CASE(a_weak_signal_is_read_at_10),
     KP_CASE(a_weak_signal_is_read_at_20), KP_CASE(a_weak_signal_is_read_at_40), KP_CASE(a_dip_is_where_it_is_at_10),
     KP_CASE(a_dip_is_where_it_is_at_20), KP_CASE(a_dip_is_where_it_is_at_40), KP_CASE(dots_are_counted), KP_CASE(dots_beside_a_hole_are_counted_once),
     KP_CASE(a_kept_row_says_so),

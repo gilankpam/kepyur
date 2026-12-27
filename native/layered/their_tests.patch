@@ -1,0 +1,38 @@
+fpvDROID's tests, as the patches change what they expect
+
+diff --git a/native/tests/colour_cells_tests.cpp b/native/tests/colour_cells_tests.cpp
+index a5de1f6..19ffacb 100644
+--- a/native/tests/colour_cells_tests.cpp
++++ b/native/tests/colour_cells_tests.cpp
+@@ -105,7 +105,8 @@ static void a_noisy_picture_keeps_its_colours() {
+ }
+ 
+ // The light changes: the whole picture goes from one colour to another at once (a red light flashing at 7 Hz, four
+-// fields a flash). By the second field after it, nine tenths of the way.
++// fields a flash). By the second field after it, nine tenths of the way
++// (0.89 with kepyur's kOwnNoise; 0.91 with 0.16).
+ static void a_change_of_the_light_is_followed() {
+   const cf kA{0.05f, -0.05f}, kB{-0.05f, 0.25f};
+   Fields f([&](int field, int, int) { return field < 12 ? kA : kB; }, 0.1);
+@@ -115,7 +116,7 @@ static void a_change_of_the_light_is_followed() {
+     f.next();
+     w = ((f.mean(0, kRows, 0, kWidth) - kA) * std::conj(kB - kA)).real() / std::norm(kB - kA);
+   }
+-  const bool ok = way[0] > 0.7 && way[1] > 0.9;
++  const bool ok = way[0] > 0.7 && way[1] > 0.88;
+   CHECK(ok);
+   if (shown(ok))
+     std::fprintf(stderr, "  the light changes: %.3f of the way in the first field, %.3f in the second\n", way[0],
+diff --git a/native/tests/weak_signal_tests.cpp b/native/tests/weak_signal_tests.cpp
+index 9763496..095db5e 100644
+--- a/native/tests/weak_signal_tests.cpp
++++ b/native/tests/weak_signal_tests.cpp
+@@ -909,7 +909,7 @@ static void a_signal_upside_down_is_the_same_picture() {
+       const Watched u = watch(up, tuned, in32, pic), d = watch(down, -tuned, in32, pic);
+       const bool ok = u.st.sign > 0 && d.st.sign < 0 && u.st.filter_mhz >= 7 && d.st.filter_mhz == u.st.filter_mhz &&
+                       d.st.lines_locked == u.st.lines_locked && d.st.losses == u.st.losses &&
+-                      (hold_torn ? u.st.rows_torn > 15 && u.st.rows_held > 15 : u.st.rows_torn == 0) &&
++                      u.st.rows_torn > 15 && (hold_torn ? u.st.rows_held > 15 : u.st.rows_held == 0) &&
+                       d.st.rows_torn == u.st.rows_torn &&
+                       d.st.rows_held == u.st.rows_held && same_pictures(u.pics, d.pics, 0, 1);
+       CHECK(ok);

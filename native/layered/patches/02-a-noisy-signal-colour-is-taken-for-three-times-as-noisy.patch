@@ -1,0 +1,26 @@
+A noisy signal's colour is taken for three times as noisy
+
+diff --git a/native/dsp/colour_cells.h b/native/dsp/colour_cells.h
+index 1d2b656..0f0db45 100644
+--- a/native/dsp/colour_cells.h
++++ b/native/dsp/colour_cells.h
+@@ -42,7 +42,9 @@ private:
+   // The noise in a cell's mean, U and V together: so much of the cell's spread (less its detail), and of the noise in
+   // the row. MEASURED behind the comb on a flat colour through three amounts of noise: 0.06, 0.10 and 0.16 of the row's;
+   // taken for 0.11, 0.12 and 0.15.
+-  static constexpr float kOwnNoise = 0.16f, kUsualNoise = 0.035f;
++  // kepyur: three times those, and kPaler with them: with the measured values fair NTSC signals had streaks of colour in
++  // flat parts, and a weak signal's colour changed 1.5 to 1.7 times as much from picture to picture.
++  static constexpr float kOwnNoise = 0.48f, kUsualNoise = 0.105f;
+   // How far colours go from one row to the next, and from one field to the next (U and V, black to white, squared), and
+   // how far from grey they are to begin with (kAnyColour). MEASURED, as all of these here, on two weak links with the
+   // scene known: with kRowWalk ten times that, or kFieldWalk twice, the colours' error is 3 to 4 % larger.
+@@ -54,7 +56,7 @@ private:
+   static constexpr float kNotTwo = 1.5f;
+   // As unsure as this: half as strong. (All of it as strong, the colours have 0.86 of their strength, for 0.79, and
+   // 12 % more of the noise.)
+-  static constexpr float kPaler = 0.01f;
++  static constexpr float kPaler = 0.03f;
+   // Fine detail is what a cell's spread has over the noise's own, and less of it the noisier the row (4 % less noise so
+   // where the signal is weakest).
+   static constexpr float kDetailLess = 100;

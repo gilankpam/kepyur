@@ -1,0 +1,265 @@
+Colour noise measured in the picture too: no rainbow snow in short dips
+
+diff --git a/native/dsp/colour_cells.cpp b/native/dsp/colour_cells.cpp
+index f0f1015..1ded5d7 100644
+--- a/native/dsp/colour_cells.cpp
++++ b/native/dsp/colour_cells.cpp
+@@ -12,8 +12,57 @@ template <typename N> void ColourCells<N>::set_width(int width) {
+   _rows.clear();
+   _at.assign(kRows, 0);
+   // (room for the vector and the neighbours past the last cell)
+-  for (auto *a : {&_mu, &_mv, &_noise, &_detail, &_du, &_dv, &_doubt}) a->assign(_m + kChangedCells, 0.f);
++  for (auto *a : {&_mu, &_mv, &_noise, &_detail, &_du, &_dv, &_doubt, &_place, &_excess, &_one}) a->assign(_m + kChangedCells, 0.f);
+   _sum.assign(3 * (_m + 8), 0.f);
++  _entries.assign(3 * (_m + 8), T{});
++  _place_rows = 0, _noisy = false;
++}
++
++template <typename N> bool ColourCells<N>::look_at_none(bool goes_on) {
++  if (goes_on) return _noisy;
++  _place_rows = 0, _noisy = false;
++  std::fill(_excess.begin(), _excess.end(), 0.f);
++  std::fill(_one.begin(), _one.end(), 0.f);
++  return false;
++}
++
++template <typename N> bool ColourCells<N>::look(Band above, Band row, Band below, float scale, bool goes_on) {
++  look_at_none(goes_on);
++  // the sum of each kCell entries, from the kCell before the first cell on: a cell's window is three of them
++  static_assert(kCell == 4 && kWindow == 3 * kCell);
++  T *const e = _entries.data();
++  N::run([=, n = _cells + 2]() KP_LANE_FN {
++    using V = typename N::V;
++    const V half = N::all(0.5f), alike = N::all(4.f / 3);
++    by_fours(n, [=](int c, int from) KP_LANE_FN {
++      V p[kCell];
++      for (int i = 0; i < kCell; i++) {
++        const int x = from + i * N::kN;
++        const V au = N::load(above.u + x), av = N::load(above.v + x), bu = N::load(below.u + x), bv = N::load(below.v + x);
++        const V du = au - bu, dv = av - bv;
++        const V ou = N::load(row.u + x) - half * (au + bu), ov = N::load(row.v + x) - half * (av + bv);
++        // (of noise alone either is twice its power, so scaled, and the lesser of the two about once)
++        p[i] = vmin(du * du + dv * dv, alike * (ou * ou + ov * ov));
++      }
++      N::store(e + c, N::fours(p));
++    });
++  });
++  const float share = _place_rows > 1 ? kPlaceRows : 1.f, to_uv = scale * scale / kWindow;
++  _place_rows = std::min(_place_rows + 1, 2);
++  v4f most{};
++  for (size_t c = 0; c < _m; c += 4) {
++    // (the lesser of this row's and the last one's: a line that interference tore is beside each of its neighbours, and noise
++    // is there in more rows than one)
++    const v4f now = vmin((N::load_wide(e + c) + N::load_wide(e + c + 1) + N::load_wide(e + c + 2)) * to_uv, all4(kMostPlace));
++    const v4f n = vmin(now, load4(&_one[c]));
++    store4(&_one[c], now);
++    const v4f p = load4(&_place[c]) + share * (n - load4(&_place[c])), over = vmax(p - kPictureNoise, all4(0.f));
++    store4(&_place[c], p);
++    store4(&_excess[c], over);
++    most = vmax(most, over);
++  }
++  // (over by as much again: see kPictureNoise)
++  return _noisy = std::max(std::max(most[0], most[1]), std::max(most[2], most[3])) > kPictureNoise;
+ }
+ 
+ // Each cell's mean, U and V in the row's own units; the noise in that, and the share of the pixels' spread that is the
+@@ -22,26 +71,31 @@ template <typename N> void ColourCells<N>::measure(const T *u, const T *v, float
+   // sums of kCell entries, each of which kWindow / kCell cells have in theirs
+   static_assert(kCell == 4 && kWindow == 3 * kCell);
+   const size_t m = _m, span = m + 8;
+-  float *su = _sum.data(), *sv = su + span, *sq = sv + span;
+-  for (int c = 0; c < _cells + 2; c++) {
+-    const T *x = u + c * kCell - kWindow / 2, *y = v + c * kCell - kWindow / 2;
+-    const v4f a = N::load_wide(x), b = N::load_wide(y), q = a * a + b * b;
+-    su[c] = (a[0] + a[1]) + (a[2] + a[3]);
+-    sv[c] = (b[0] + b[1]) + (b[2] + b[3]);
+-    sq[c] = (q[0] + q[1]) + (q[2] + q[3]);
+-  }
++  T *const su = _entries.data(), *const sv = su + span, *const sq = sv + span;
++  N::run([=, n = _cells + 2]() KP_LANE_FN {
++    using V = typename N::V;
++    by_fours(n, [=](int c, int from) KP_LANE_FN {
++      V a[kCell], b[kCell], q[kCell];
++      for (int i = 0; i < kCell; i++) {
++        const int x = from + i * N::kN;
++        a[i] = N::load(u + x), b[i] = N::load(v + x), q[i] = a[i] * a[i] + b[i] * b[i];
++      }
++      N::store(su + c, N::fours(a)), N::store(sv + c, N::fours(b)), N::store(sq + c, N::fours(q));
++    });
++  });
+   constexpr float kOne = 1.f / kWindow;
+-  const float scale2 = scale * scale, less = 1 + kDetailLess * noise;
++  const float scale2 = scale * scale;
+   float *mu = _mu.data(), *mv = _mv.data(), *n = _noise.data(), *det = _detail.data();
+-  const auto three = [](const float *s) { return (load4(s) + load4(s + 1) + load4(s + 2)) * kOne; };
++  const auto three = [](const T *s) { return (N::load_wide(s) + N::load_wide(s + 1) + N::load_wide(s + 2)) * kOne; };
+   for (size_t c = 0; c < m; c += 4) {
+     const v4f a = three(su + c), b = three(sv + c);
+     const v4f spread = scale2 * vmax(all4(0.f), three(sq + c) - a * a - b * b);
+-    const v4f d = vmax(all4(0.f), spread - noise) / ((spread + 1e-9f) * less);
++    const v4f own = vmax(all4(noise), load4(&_excess[c]));  // (by the bursts, or by the picture there)
++    const v4f d = vmax(all4(0.f), spread - own) / ((spread + 1e-9f) * (1.f + kDetailLess * own));
+     store4(mu + c, a);
+     store4(mv + c, b);
+     store4(det + c, d);
+-    store4(n + c, kUsualNoise * noise + kOwnNoise * spread * (1.f - d) + 1e-7f);
++    store4(n + c, kUsualNoise * own + kOwnNoise * spread * (1.f - d) + 1e-7f);
+   }
+ }
+ 
+diff --git a/native/dsp/colour_cells.h b/native/dsp/colour_cells.h
+index 0f0db45..79705fe 100644
+--- a/native/dsp/colour_cells.h
++++ b/native/dsp/colour_cells.h
+@@ -1,5 +1,5 @@
+ // fpvDROID decoder: a noisy signal's colour, in cells of the picture (with the comb filter: LineSeparator::draw
+-// has it done to each row BurstLock::calm says is noisy).
++// has it done to each row BurstLock::calm says is noisy, or look() does).
+ //
+ // Coloured snow is as fine as the colour filter lets it be, a megahertz and more across, and another on every line
+ // and in every field. The picture's colours change slowly along a row, from row to row and from field to field. So
+@@ -16,6 +16,7 @@
+ // leaves none of its colour behind after four fields with noise a fifth of that, and 6 and 2 % with noise nearly as
+ // large.
+ #pragma once
++#include <algorithm>
+ #include <cstdint>
+ #include <vector>
+ 
+@@ -29,6 +30,20 @@ template <typename N> class ColourCells {
+ public:
+   // width: the picture's pixels. Everything is forgotten.
+   void set_width(int width);
++  // kepyur: how noisy the colour is from place to place, by the picture itself. The burst does not tell: a signal that
++  // comes by two ways falls out with itself at some brightnesses and not at others, and its colour was coloured snow there
++  // while the burst, on blanking, was clean (up to 0.4 of black to white on a flight that read 0.16 over the burst). And
++  // what is read over the bursts takes half a field to follow a dip that lasts some tens of lines.
++  // The colour band of a row, on the reference, and of the lines it is combed with above and below it. Those two have the
++  // subcarrier the same way round against each other: a colour is the same in both and so is the brightness's fine detail,
++  // and what they differ by is noise. (Or an edge: so it is no more than this row is off the mean of the two.)
++  // goes_on: the row above in the field was drawn last; else what is known of the noise is forgotten.
++  // True: some of the row is noisy, and smooth() is to have it, which goes by this from there on.
++  struct Band {
++    const T *u, *v;  // as smooth() has them
++  };
++  bool look(Band above, Band row, Band below, float scale, bool goes_on);
++  bool look_at_none(bool goes_on);  // ... a row without both of them: as noisy as the row above was
+   // Row k of a field, in its turn: its colour u, v, in place, an entry for every second pixel from the picture's first
+   // on. There are to be kWindow / 2 of the line's before that one, and kWindow after the last. scale: from the row's
+   // units to U and V's, black to white; noise: the colour path's noise, a pixel (the row's units, mean square). field:
+@@ -71,6 +86,26 @@ private:
+     float *u, *v, *p;
+   };
+   Row row(size_t k) { return {&_rows[3 * k * _m], &_rows[(3 * k + 1) * _m], &_rows[(3 * k + 2) * _m]}; }
++  // What the picture itself shows counts as noise for what it is over this (U and V, black to white, squared). A row whose
++  // bursts are clean is smoothed once a cell of it is over by as much again: from 0.14 of black to white on, not 0.1. Its
++  // other cells then count from 0.1 on.
++  // Under that is what grass and leaves leave of themselves: MEASURED at 20 and 40 MS/s, PAL and NTSC, 99 of 100 rows of
++  // the clean takes are at most 0.03 to 0.1, noisy ones 0.15 and over. Against the mean of a still camera's pictures
++  // (rec/pal-10, pal-40, ab-still) the colour is off by the least with this one of 0.1, 0.13, 0.16 and 0.2 (rows smoothed
++  // from 0.14, 0.18, 0.23 and 0.28 on), and by more the larger it is. rec/pal-10 is over it with no noise added: 9.6
++  // levels off without look(), 7.3 with it, at 0.94 of the strength.
++  static constexpr float kPictureNoise = 0.1f * 0.1f;
++  static constexpr float kPlaceRows = 0.25f;  // how fast that follows a row
++  static constexpr float kMostPlace = 1;      // ... and no more than this: a number, whatever the row is
++
++  // For n sums of kCell entries, N::kN at a time: each(c, from), the sums from c on, which are of the N::kN * kCell
++  // entries from `from` on. (The last ones end where the row's entries do.)
++  template <typename F> KP_LANE_FN static void by_fours(int n, F each) {
++    for (int g = 0; g < n; g += N::kN) {
++      const int c = std::min(g, n - N::kN);
++      each(c, c * kCell - kWindow / 2);
++    }
++  }
+   void measure(const T *u, const T *v, float scale, float noise);
+   void compare(const Row &last, bool known, float walk);
+ 
+@@ -80,8 +115,13 @@ private:
+   std::vector<uint64_t> _at;   // in which field that was (0: never)
+   // the row in hand, by cells: its mean, the noise in that, how much of its spread is detail; what it is drawn as
+   std::vector<float> _mu, _mv, _noise, _detail, _du, _dv;
++  // the noise by the picture (look), what of it is over kPictureNoise, and what the last row alone showed
++  std::vector<float> _place, _excess, _one;
++  int _place_rows = 0;  // how many rows it is from, to two
++  bool _noisy = false;  // what look() said
+   std::vector<float> _doubt;  // ... how much less sure the last field's is, for being off this row's (compare)
+   std::vector<float> _sum;    // (scratch)
++  std::vector<T> _entries;    // (scratch: sums of kCell entries)
+ };
+ 
+ }  // namespace kp
+diff --git a/native/dsp/line_separator.cpp b/native/dsp/line_separator.cpp
+index cb63db4..0fc9159 100644
+--- a/native/dsp/line_separator.cpp
++++ b/native/dsp/line_separator.cpp
+@@ -160,6 +160,7 @@ private:
+   // draw()'s passes
+   static void fir(const T *in, T *out, const T *h, int n);
+   void grey(uint32_t *row, const Line &l, BlackWhite bw);
++  bool noise_shows(const Line *up, const Line &mid, const Line *dn, bool goes_on);
+   void separate(const Line *up, const Line &mid, const Line *dn);
+   void mean_with_above(bool there);
+   void size_by_brightness(const Line &l);
+@@ -522,11 +523,18 @@ template <typename N> void Separator<N>::refer(const LineColour &c) {
+ template <typename N> bool Separator<N>::draw(uint32_t *row, BlackWhite bw) {
+   const Line &cur = back(0), &mid = back(_lag), &up = back(2 * _lag);
+   if (mid.at.field != cur.at.field || mid.at.k != cur.at.k - _lag) return false;
++  // A line to comb with: in colour as this one is, in row k of its field, on the same side of any jump in the
++  // stream. (One whose own burst was off still counts: the reference is the lock's, smoothed over lines.)
++  const auto beside = [&](const Line &x, int64_t k) {
++    return mid.col && x.col && x.at.field == mid.at.field && x.at.k == k && x.at.epoch == mid.at.epoch ? &x : nullptr;
++  };
++  const Line *const over = beside(up, mid.at.k - _lag), *const under = beside(cur, mid.at.k + _lag);
++  const bool above = _drawn.above(mid.at.field, mid.at.k);
+   // (what runs on from the row above, if that is the row drawn last: PAL's mean if it was in colour too, calm
+   // colour if its colour was calm too, the noise filter if it was filtered too, and for its colour if that was not
+-  // drawn calm instead)
+-  const bool calm = mid.col && mid.calm, filter = mid.col && mid.noise.filter > 0;
+-  const bool above = _drawn.above(mid.at.field, mid.at.k);
++  // drawn calm instead. Its colour is calm where the bursts say it is noisy, or where the picture shows it)
++  const bool noisy = mid.col && noise_shows(over, mid, under, above);
++  const bool calm = mid.col && (mid.calm || noisy), filter = mid.col && mid.noise.filter > 0;
+   const bool colour_above = above && _drawn.colour, runs_on = above && _drawn.calm;
+   const bool filter_on = above && _drawn.filtered, colour_on = filter_on && !_drawn.calm;
+   _drawn = {{mid.at.field, mid.at.k, mid.col, calm}, filter};
+@@ -535,12 +543,7 @@ template <typename N> bool Separator<N>::draw(uint32_t *row, BlackWhite bw) {
+   } else if (!mid.col) {
+     grey(row, mid, bw);
+   } else {
+-    // A line to comb with: in colour as this one is, in row k of its field, on the same side of any jump in the
+-    // stream. (One whose own burst was off still counts: the reference is the lock's, smoothed over lines.)
+-    const auto beside = [&](const Line &x, int64_t k) {
+-      return x.col && x.at.field == mid.at.field && x.at.k == k && x.at.epoch == mid.at.epoch ? &x : nullptr;
+-    };
+-    separate(beside(up, mid.at.k - _lag), mid, beside(cur, mid.at.k + _lag));
++    separate(over, mid, under);
+     if (_pal) mean_with_above(colour_above);
+     // (One or the other. With the noise filter's pass ahead of the cells a weak signal's colours were a tenth of a level
+     // nearer to the scene's, of 8 to 9, and a little noisier, for 4 to 6 % more of the decoder's time on a PC.)
+@@ -592,6 +595,16 @@ template <typename N> void Separator<N>::grey(uint32_t *row, const Line &l, Blac
+   });
+ }
+ 
++// Is mid's colour noisy somewhere, by the picture itself (ColourCells::look)? goes_on: the row above was drawn last.
++template <typename N>
++bool Separator<N>::noise_shows(const Line *up, const Line &mid, const Line *dn, bool goes_on) {
++  if (!up || !dn) return _cells.look_at_none(goes_on);
++  const auto band = [](const Line &l) {
++    return typename ColourCells<N>::Band{l.qr.data() + kPre / 2, l.qi.data() + kPre / 2};
++  };
++  return _cells.look(band(*up), band(mid), band(*dn), mid.k_uv, goes_on);
++}
++
+ // The 3-line comb: mid with up and dn where they are given (the lines lag() rows above and below it). Its brightness
+ // into _y, and its colour, on the reference, into _u and _v.
+ template <typename N> void Separator<N>::separate(const Line *up, const Line &mid, const Line *dn) {
+@@ -627,7 +640,8 @@ template <typename N> void Separator<N>::separate(const Line *up, const Line &mi
+     const V pu = wu * (ed + near2), pd = wd * (eu + near2), ws = N::over(vmax(pu + pd, tiny));
+     const V nr = (pu * ur + pd * dr) * ws, ni = (pu * ui + pd * di) * ws;
+     const V hr = cr - half * m * (cr - nr), hi = ci - half * m * (ci - ni);
+-    // (the colour drawn, faded where neither neighbour matches: a calm line's is not, it is smoothed, _cells)
++    // (the colour drawn, faded where neither neighbour matches: a line's that the bursts call noisy is not, it is
++    // smoothed, _cells)
+     const V g = calm ? one : m;
+     return Vectors<V, 4>{hi * vr + hr * rr, hi * vi - hr * ri, hr * g, hi * g};
+   };

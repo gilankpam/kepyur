@@ -21,6 +21,9 @@ public:
             std::vector<uint8_t> &over);
   // ... and where the filter is out.
   void good(int n, std::vector<uint8_t> &over);
+  // The reading by sums made elsewhere (layered/): of the power behind the filter tune() was given, and of what it took off.
+  void tune(const float taps[EvenFir::kTaps]) { gains(taps); }
+  uint8_t of(float in, float off) const;
   void begin() { _due = 0; }  // a new block, with nothing in `over` yet
   static constexpr int kLate = 32;  // samples: `over` tells of the stream so much before
 

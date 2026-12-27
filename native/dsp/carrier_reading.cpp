@@ -53,6 +53,13 @@ void CarrierReading::good(int n, std::vector<uint8_t> &over) {
   put(n, over);
 }
 
+uint8_t CarrierReading::of(float in, float off) const {
+  if (_taken < 0.02f) return RowNote::kUnknown;
+  const float noise = off / _taken;  // in 10 MHz
+  const float ratio = (in - _through * noise) / std::max(noise, 1e-20f);
+  return static_cast<uint8_t>(std::clamp(db_of(std::max(ratio, 1e-3f)) + 11.5f, 1.f, 60.f));
+}
+
 void CarrierReading::read(const float *yr, const float *yq, const float *xr, const float *xq, int n,
                           const float taps[EvenFir::kTaps], std::vector<uint8_t> &over) {
   constexpr int kStep = static_cast<int>(BlockReadings::kStep);
@@ -82,10 +89,7 @@ void CarrierReading::read(const float *yr, const float *yq, const float *xr, con
       const float all_in = _sum_in + _in[0] + _in[1], all_out = _sum_out + _out[0] + _out[1];
       _in[1] = _in[0], _out[1] = _out[0], _in[0] = _sum_in, _out[0] = _sum_out;
       _sum_in = _sum_out = 0, _have = 0;
-      const float noise = all_out / std::max(_taken, 1e-6f);  // in 10 MHz
-      const float ratio = (all_in - _through * noise) / std::max(noise, 1e-20f);
-      _now = _taken < 0.02f ? RowNote::kUnknown
-                            : static_cast<uint8_t>(std::clamp(db_of(std::max(ratio, 1e-3f)) + 11.5f, 1.f, 60.f));
+      _now = of(all_in, all_out);
     }
     put(m, over);
   }

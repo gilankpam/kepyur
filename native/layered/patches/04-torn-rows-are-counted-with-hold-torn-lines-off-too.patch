@@ -1,0 +1,119 @@
+Torn rows are counted with Hold torn lines off too
+
+diff --git a/native/dsp/torn_lines.cpp b/native/dsp/torn_lines.cpp
+index 4df68c0..01d80d5 100644
+--- a/native/dsp/torn_lines.cpp
++++ b/native/dsp/torn_lines.cpp
+@@ -110,7 +110,7 @@ uint8_t TornLines::run_of(const SampleRings &R, double ls, double T, float sign,
+   return static_cast<uint8_t>(std::min(longest, 255));
+ }
+ 
+-bool TornLines::hold_row(int field, int64_t k, int lag) {
++bool TornLines::hold_row(int field, int64_t k, int lag, bool hold) {
+   const size_t r = static_cast<size_t>(k), apart = static_cast<size_t>(lag);
+   const LineNoise noise = _noise[r];
+   // (with the comb filter a row is combed with the lines lag above and below it: torn, they tear it too)
+@@ -122,8 +122,9 @@ bool TornLines::hold_row(int field, int64_t k, int lag) {
+   _torn_before = torn;
+   _leak += (torn ? 256 : 0) - (_leak >> 8);
+   _torn += torn;
++  _judged++;
+   Row &row = _rows[field][r];
+-  if ((torn || after || beside >= kBurstBegin) && row.shown && row.held < kHoldMax &&
++  if (hold && (torn || after || beside >= kBurstBegin) && row.shown && row.held < kHoldMax &&
+       (_leak < kBurstLines * 256 || noise.whole)) {
+     row.held++;
+     _held++;
+diff --git a/native/dsp/torn_lines.h b/native/dsp/torn_lines.h
+index 28619de..3dde3d2 100644
+--- a/native/dsp/torn_lines.h
++++ b/native/dsp/torn_lines.h
+@@ -33,7 +33,7 @@ public:
+   // (The switch has gone on or off: what was kept until then is not the picture's that comes.)
+   void forget();
+   // The discriminator's output as it came, the next cnt samples of it (no more than the ring holds): those of b from
+-  // `from` on, the first being sample `at` of the stream. Every one while the switch is on, for line() to measure.
++  // `from` on, the first being sample `at` of the stream. Every one, for line() to measure.
+   // in_rings: they go into the decoder's own rings as they are (SampleRings::put_raw), and are read there.
+   void keep(uint64_t at, const Demodulated &b, size_t from, size_t cnt, bool in_rings);
+   // A field begins: none of its lines is measured yet.
+@@ -44,9 +44,11 @@ public:
+   void line(int64_t k, const SampleRings &R, double ls, double T, float sign, LevelPair lv);
+   // Row k of a field (0 or 1) is about to be drawn; lag: how many rows away the lines it is combed with are (the
+   // comb filter; 0: with none). True: it is held, and is to keep what it has. False: it is drawn, and counts as
+-  // shown. (Once for each row that is drawn: the rule goes by the rows before it.)
+-  bool hold_row(int field, int64_t k, int lag);
+-  // Rows that were torn as they were drawn, and rows held.
++  // shown. (Once for each row that is drawn: the rule goes by the rows before it.) hold: the switch; off, no row is
++  // held and the torn ones are counted alone.
++  bool hold_row(int field, int64_t k, int lag, bool hold = true);
++  // Rows judged, those of them that were torn as they were drawn, and rows held.
++  uint64_t rows() const { return _judged; }
+   uint64_t rows_torn() const { return _torn; }
+   uint64_t rows_held() const { return _held; }
+ 
+@@ -86,7 +88,7 @@ private:
+   std::vector<Row> _rows[2];      // each field's rows
+   bool _torn_before = false;      // the row judged before this one was torn
+   int _leak = 0;                  // torn rows of the last few hundred, times 256 (a leaky count)
+-  uint64_t _torn = 0, _held = 0;
++  uint64_t _judged = 0, _torn = 0, _held = 0;
+ };
+ 
+ }  // namespace kp
+diff --git a/native/dsp/video.cpp b/native/dsp/video.cpp
+index 3392b85..b4b894a 100644
+--- a/native/dsp/video.cpp
++++ b/native/dsp/video.cpp
+@@ -84,6 +84,7 @@ public:
+     s.holds = hold.holds();
+     s.sync_snr = sync_snr();
+     s.depth_ref = depth_ref;
++    s.rows_drawn = torn.rows();
+     s.rows_torn = torn.rows_torn();
+     s.rows_held = torn.rows_held();
+     s.lines_lost = lines_lost;
+@@ -132,7 +133,7 @@ public:
+       snap = filt;
+       snap_at = n;
+       piece_rings = rings_due(pn);
+-      if (pic.hold_torn) torn.keep(n, b, to - cnt, pn, comb && piece_rings);
++      torn.keep(n, b, to - cnt, pn, comb && piece_rings);
+       float *const mb = sync_ring.piece(n);  // the sync path
+       filt.run(R, d, pn, mb, comb, piece_rings);
+       sync_ring.written(n, pn);
+@@ -682,7 +683,7 @@ private:
+     // (torn by the sync levels, also where the line is drawn against others. Those are no better at it: the same by a
+     // clean replay with fades and noise added, and in field fades more rows held in some frames and fewer in others,
+     // where rows of noise and slipped pieces of the picture were shown that the shrunken sync levels had held.)
+-    if (pic.hold_torn) torn.line(l.k, R, l.ls, T, levels.sign, {levels.tip, levels.blank});
++    torn.line(l.k, R, l.ls, T, levels.sign, {levels.tip, levels.blank});
+     pic_levels.line(R, l.ls, l.scale, locked, clean());
+   }
+ 
+@@ -727,7 +728,7 @@ private:
+   // Row k of the field being drawn, as pixels. Held (Hold torn lines has it so: torn_lines.h), the line is drawn beside
+   // the picture all the same, for what the drawers carry on from one row into the next (DrawnRow).
+   uint32_t *row_to_draw(int64_t k) {
+-    return out.row(k, pic.hold_torn && torn.hold_row(cur_field, k, comb ? sep->lag() : 0));
++    return out.row(k, torn.hold_row(cur_field, k, comb ? sep->lag() : 0, pic.hold_torn));
+   }
+ 
+   // Row k of the field has been drawn: the newest sample it was drawn from is the newest taken, that far before the
+diff --git a/native/dsp/video.h b/native/dsp/video.h
+index bc7ccaf..28af7ea 100644
+--- a/native/dsp/video.h
++++ b/native/dsp/video.h
+@@ -125,9 +125,9 @@ struct DecoderStats {
+   float filter_mhz = 0;                   // the front end's channel filter: how wide (0: out) ...
+   float filter_centre = 0;                // ... its middle as the samples now coming went through it (MHz) ...
+   uint64_t filter_changes = 0;            // ... and how often it has come in, gone out or been retuned
+-  // Hold torn lines (PictureOpts::hold_torn): rows drawn torn, and rows shown as the picture before had
+-  // them
+-  uint64_t rows_torn = 0, rows_held = 0;
++  // The picture's rows: drawn, those of them that were torn, and those shown as the picture before had them instead
++  // (PictureOpts::hold_torn)
++  uint64_t rows_drawn = 0, rows_torn = 0, rows_held = 0;
+   // Lines with samples of theirs lost on the way (Demodulated::cut, holes): not drawn, their rows as the picture before had
+   // them
+   uint64_t lines_lost = 0;

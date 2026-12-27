@@ -1,0 +1,272 @@
+Brightness, contrast and saturation
+
+diff --git a/native/dsp/line_draw.cpp b/native/dsp/line_draw.cpp
+index 321a47f..946e67c 100644
+--- a/native/dsp/line_draw.cpp
++++ b/native/dsp/line_draw.cpp
+@@ -54,7 +54,7 @@ void LineDrawer::draw_grey(uint32_t *row, const SampleRings &R, double base, Bri
+       a[q] = lr[i0 & mask];
+       b[q] = lr[(i0 + 1) & mask];
+     }
+-    const v4u px = grey_px(sg * (a + (b - a) * f - sb) * yscale);
++    const v4u px = grey_px(sg * (a + (b - a) * f - sb) * yscale + br.offset);
+     store_lanes(row + x, px, cnt);
+   }
+ }
+@@ -103,7 +103,7 @@ void LineDrawer::draw_colour(uint32_t *row, const SampleRings &R, double base, B
+         c1r[q] = c1.real();
+         c1i[q] = c1.imag();
+       }
+-      const v4f y = sg * (a + (b - a) * f - sb) * yscale;
++      const v4f y = sg * (a + (b - a) * f - sb) * yscale + br.offset;
+       const v4f cre = c0r + (c1r - c0r) * fc, cim = c0i + (c1i - c0i) * fc;
+       const float k = sized ? k_uv * sized[x / 4] : k_uv;
+       v4f u = -((cre * rr - cim * ri) * k), v = -((cre * ri + cim * rr) * k);
+@@ -194,7 +194,7 @@ void LineDrawer::draw_colour_calm(uint32_t *row, const SampleRings &R, double ba
+       u[q] = du[g];
+       v[q] = dv[g];
+     }
+-    const v4f y = sg * (a + (b - a) * f - sb) * yscale;
++    const v4f y = sg * (a + (b - a) * f - sb) * yscale + br.offset;
+     const v4u px = yuv_px(y, u, v);
+     store_lanes(row + x, px, cnt);
+   }
+@@ -220,14 +220,14 @@ const float *LineDrawer::size_by_brightness(const SampleRings &R, double base, i
+   return _sized.data();
+ }
+ 
+-void LineDrawer::draw(uint32_t *row, const SampleRings &R, const LineInfo &l, double cdel, BlackWhite bw) {
+-  // brightness from the picture's black point, scaled to 1 at its white point
+-  const Brightness br{l.scale.sign, l.scale.at(bw.black), bw.gain() / l.scale.span};
++void LineDrawer::draw(uint32_t *row, const SampleRings &R, const LineInfo &l, double cdel, const Look &look) {
++  // brightness from blanking, scaled to 1 at the standard's white, and as the look has that
++  const Brightness br{l.scale.sign, l.scale.at(0), look.gain / l.scale.span, look.offset};
+   // chroma -> U/V in luma units: the burst is 0.15/0.7 (PAL; NTSC 20/92.5) of black-to-white, and demodulated
+-  // chroma comes out as -(U + jV)/2 against a burst of +1/2 (see fpv_sim.py's composite()). Not by the gain: the
+-  // colour stays as the signal has it (picture_levels.h)
++  // chroma comes out as -(U + jV)/2 against a burst of +1/2 (see fpv_sim.py's composite()). Not by the black and
++  // white points: the colour stays as the signal has it (picture_levels.h)
+   const LineColour &c = l.colour;
+-  const float k_uv = 0.215f / std::max(c.size, 1e-6f);
++  const float k_uv = look.colour * 0.215f / std::max(c.size, 1e-6f);
+   const std::complex<float> rot = std::polar(1.f, static_cast<float>(-c.phase));
+   // [x0, x1): the pixels whose samples are in the rings (a pixel's first sample only grows with x). The others,
+   // a run at either end of the line, are black.
+diff --git a/native/dsp/line_draw.h b/native/dsp/line_draw.h
+index fdb3fcb..a2980b3 100644
+--- a/native/dsp/line_draw.h
++++ b/native/dsp/line_draw.h
+@@ -38,17 +38,17 @@ public:
+   // likewise, turned onto the burst's phase and scaled, PAL-D averaged with the row above, to RGB. Pixels
+   // whose samples are not in the rings (past the stream's end, or too far back) are black. With the channel
+   // filter in the colour is sized for the brightness it lies on as well, FilterColour::kStretch pixels at a time.
+-  // The brightness between the picture's black and white points bw (picture_levels.h); the colour as it is.
++  // The brightness and the colour as look has them (video.h).
+   // cdel: the chroma filter's delay less the luma filter's, samples.
+-  void draw(uint32_t *row, const SampleRings &R, const LineInfo &l, double cdel, BlackWhite bw);
++  void draw(uint32_t *row, const SampleRings &R, const LineInfo &l, double cdel, const Look &look);
+   // Row k of the field is not drawn: its line was lost (DrawnRow::lost).
+   void lost_row(int field, int64_t k) { _drawn.lost(field, k); }
+ 
+ private:
+-  // A sample of luma as the pixel's brightness: sign * (sample - black) * scale. black: the picture's black point,
++  // A sample of luma as the pixel's brightness: sign * (sample - black) * scale + offset. black: the picture's black point,
+   // MHz by the polarity; scale: to 1 at its white point.
+   struct Brightness {
+-    float sign, black, scale;
++    float sign, black, scale, offset;
+   };
+   // pixels [x0, x1) of the row, from the samples at base (the picture's start) on. sized: behind the channel
+   // filter, what the colour of every four pixels is multiplied by on top of k_uv (size_by_brightness); null:
+diff --git a/native/dsp/line_separator.cpp b/native/dsp/line_separator.cpp
+index 0fc9159..fd15934 100644
+--- a/native/dsp/line_separator.cpp
++++ b/native/dsp/line_separator.cpp
+@@ -93,7 +93,7 @@ public:
+   std::optional<Burst> take(const SampleRings &R, double ls, Place at, const BrightnessScale &scale) override;
+   void refer(const LineColour &c) override;
+   void pass(Place at) override { next(at); }
+-  bool draw(uint32_t *row, BlackWhite bw) override;
++  bool draw(uint32_t *row, const Look &look) override;
+   void lost_row(int field, int64_t k) override { _drawn.lost(field, k); }
+ 
+ private:
+@@ -159,7 +159,7 @@ private:
+   Burst burst_of(const Line &l) const;
+   // draw()'s passes
+   static void fir(const T *in, T *out, const T *h, int n);
+-  void grey(uint32_t *row, const Line &l, BlackWhite bw);
++  void grey(uint32_t *row, const Line &l, const Look &look);
+   bool noise_shows(const Line *up, const Line &mid, const Line *dn, bool goes_on);
+   void separate(const Line *up, const Line &mid, const Line *dn);
+   void mean_with_above(bool there);
+@@ -173,7 +173,7 @@ private:
+       N::store(y + 2 * x + kN, N::turns_on(p[0], p[1]));
+     });
+   }
+-  void paint(uint32_t *row, const T *y, float k_uv, BlackWhite bw);
++  void paint(uint32_t *row, const T *y, float k_uv, const Look &look);
+ 
+   const FilterColour &_filter;
+   bool _pal = false;
+@@ -520,7 +520,7 @@ template <typename N> void Separator<N>::refer(const LineColour &c) {
+   _frame_comb.line(at, qr + kPre / 2, qi + kPre / 2, l.yl.data() + kPre / 2, l.noise.power);
+ }
+ 
+-template <typename N> bool Separator<N>::draw(uint32_t *row, BlackWhite bw) {
++template <typename N> bool Separator<N>::draw(uint32_t *row, const Look &look) {
+   const Line &cur = back(0), &mid = back(_lag), &up = back(2 * _lag);
+   if (mid.at.field != cur.at.field || mid.at.k != cur.at.k - _lag) return false;
+   // A line to comb with: in colour as this one is, in row k of its field, on the same side of any jump in the
+@@ -541,7 +541,7 @@ template <typename N> bool Separator<N>::draw(uint32_t *row, BlackWhite bw) {
+   if (!mid.have) {
+     std::fill(row, row + kPictureWidth, 0xff000000u);
+   } else if (!mid.col) {
+-    grey(row, mid, bw);
++    grey(row, mid, look);
+   } else {
+     separate(over, mid, under);
+     if (_pal) mean_with_above(colour_above);
+@@ -555,7 +555,7 @@ template <typename N> bool Separator<N>::draw(uint32_t *row, BlackWhite bw) {
+     const T *y = rolled_off();
+     const float edge = _roll ? _roll_mhz : kEdgeMhz;
+     if (filter) y = _noise_filter.brightness(y, at_every_pixel(mid.yl.data()), mid.noise, edge, filter_on);
+-    paint(row, y, mid.k_uv, bw);
++    paint(row, y, mid.k_uv, look);
+   }
+   return true;
+ }
+@@ -582,16 +582,16 @@ template <typename N> void Separator<N>::fir(const T *in, T *out, const T *h, in
+ }
+ 
+ // A line without colour: through 3 MHz, grey.
+-template <typename N> void Separator<N>::grey(uint32_t *row, const Line &l, BlackWhite bw) {
++template <typename N> void Separator<N>::grey(uint32_t *row, const Line &l, const Look &look) {
+   T *y = _y.data() + kPad;
+   const T *even = l.s[0].data() + kPad, *odd = l.s[1].data() + kPad;
+   by_turns(y, [=](int x) KP_LANE_FN { return Vectors<V, 2>{N::load(even + x), N::load(odd + x)}; });
+   hold_ends(y, 2 * kEntries, kPad);
+   fir(y, _yr.data(), _h3, 2 * kEntries);
+   const T *yp = _yr.data() + kPre;
+-  const V b = N::all(bw.black), g = N::all(bw.gain() * N::kFull);
++  const V g = N::all(look.gain * N::kFull), o = N::all(look.offset * N::kFull);
+   fill_row<N>(row, [=](int x) KP_LANE_FN {
+-    return Vectors<typename N::Px, 2>{N::grey((N::load(yp + x) - b) * g), N::grey((N::load(yp + x + kN) - b) * g)};
++    return Vectors<typename N::Px, 2>{N::grey(N::load(yp + x) * g + o), N::grey(N::load(yp + x + kN) * g + o)};
+   });
+ }
+ 
+@@ -733,11 +733,11 @@ template <typename N> const typename N::T *Separator<N>::at_every_pixel(const T
+   return _yw.data();
+ }
+ 
+-// The picture's pixels: brightness y by the picture's black and white points, and the colour in _u and _v by k_uv, at
++// The picture's pixels: brightness y and the colour in _u and _v (by k_uv) as look has them, the colour at
+ // the odd pixels between those of the pixels beside them.
+-template <typename N> void Separator<N>::paint(uint32_t *row, const T *y, float k_uv, BlackWhite bw) {
+-  const float k = -std::min(k_uv, N::kMost) * N::kFull;
+-  const V b = N::all(bw.black), g = N::all(bw.gain() * N::kFull), half = N::all(0.5f);
++template <typename N> void Separator<N>::paint(uint32_t *row, const T *y, float k_uv, const Look &look) {
++  const float k = -std::min(k_uv * look.colour, N::kMost) * N::kFull;
++  const V g = N::all(look.gain * N::kFull), o = N::all(look.offset * N::kFull), half = N::all(0.5f);
+   const V rv = N::all(k * kRv), gu = N::all(k * kGu), gv = N::all(k * kGv), bu = N::all(k * kBu);
+   const T *yp = y + kPre, *up = _u.data() + kPre / 2, *vp = _v.data() + kPre / 2;
+   fill_row<N>(row, [=](int x) KP_LANE_FN {
+@@ -746,7 +746,7 @@ template <typename N> void Separator<N>::paint(uint32_t *row, const T *y, float
+     const V u1 = half * (u + N::load(up + e + 1)), v1 = half * (v + N::load(vp + e + 1));
+     // what the colour puts on red and blue, and takes off green
+     const V r = rv * v, gr = gu * u + gv * v, bl = bu * u, r1 = rv * v1, gr1 = gu * u1 + gv * v1, bl1 = bu * u1;
+-    const V l0 = (N::load(yp + x) - b) * g, l1 = (N::load(yp + x + kN) - b) * g;
++    const V l0 = N::load(yp + x) * g + o, l1 = N::load(yp + x + kN) * g + o;
+     return Vectors<typename N::Px, 2>{
+         N::rgb(l0 + N::turns(r, r1), l0 - N::turns(gr, gr1), l0 + N::turns(bl, bl1)),
+         N::rgb(l1 + N::turns_on(r, r1), l1 - N::turns_on(gr, gr1), l1 + N::turns_on(bl, bl1))};
+diff --git a/native/dsp/line_separator.h b/native/dsp/line_separator.h
+index eda3882..221b1da 100644
+--- a/native/dsp/line_separator.h
++++ b/native/dsp/line_separator.h
+@@ -84,8 +84,8 @@ public:
+   // The line lag() lines before the one that ended last, into a row of kPictureWidth RGBX pixels: combed with the line
+   // that far before it and with the one that ended last, each if it is in colour as that line is and that many rows
+   // from it (Place). False, and nothing drawn: it is not lag() rows above the one that ended last. The brightness
+-  // between the picture's black and white points bw (picture_levels.h); the colour as it is.
+-  virtual bool draw(uint32_t *row, BlackWhite bw) = 0;
++  // with that brightness and colour (Look: the black and white points of picture_levels.h, and the user's own).
++  virtual bool draw(uint32_t *row, const Look &look) = 0;
+   // Row k of the field is not drawn: its line was lost (DrawnRow::lost). The noise filter runs on over it as a calm
+   // colour does.
+   virtual void lost_row(int field, int64_t k) = 0;
+diff --git a/native/dsp/video.cpp b/native/dsp/video.cpp
+index b4b894a..dfa584a 100644
+--- a/native/dsp/video.cpp
++++ b/native/dsp/video.cpp
+@@ -691,7 +691,7 @@ private:
+   void notch_line(LineInfo &l, bool torn_line) {
+     l.colour = colour(filt.burst(R, l.ls), torn_line);
+     if (!to_draw(l.k)) return;
+-    drawer.draw(row_to_draw(l.k), R, l, filt.cdel(), pic_levels.drawn());
++    drawer.draw(row_to_draw(l.k), R, l, filt.cdel(), pic.look().over(pic_levels.drawn()));
+     row_drawn(l.k);
+   }
+ 
+@@ -706,7 +706,7 @@ private:
+     const int64_t above = l.k - sep->lag();
+     if (!to_draw(above)) return;
+     if (was_lost(sep->lag())) sep->lost_row(l.field, above);
+-    else if (sep->draw(row_to_draw(above), pic_levels.drawn())) row_drawn(above);
++    else if (sep->draw(row_to_draw(above), pic.look().over(pic_levels.drawn()))) row_drawn(above);
+   }
+ 
+   // Is the signal a clean one, by the last lines' sync? (Without the hold its snr is not measured: it counts as clean.)
+diff --git a/native/dsp/video.h b/native/dsp/video.h
+index 28af7ea..a362090 100644
+--- a/native/dsp/video.h
++++ b/native/dsp/video.h
+@@ -96,6 +96,18 @@ struct BlackWhite {
+   float gain() const { return 1.f / (white - black); }
+ };
+ 
++// How the drawers take a line's brightness and colour, where it becomes pixels: Y' = gain Y + offset, U' = colour U,
++// V' = colour V, in black-to-white units, and then the cut to 0..255. (PictureOpts::look; or the black and white points
++// alone.)
++struct Look {
++  float gain = 1, offset = 0, colour = 1;
++  Look() = default;
++  Look(float g, float o, float c) : gain(g), offset(o), colour(c) {}
++  Look(BlackWhite bw) : gain(bw.gain()), offset(-bw.black * bw.gain()) {}
++  // ... this one of a picture drawn between those points
++  Look over(BlackWhite bw) const { return {gain * bw.gain(), offset - bw.black * bw.gain() * gain, colour}; }
++};
++
+ struct DecoderStats {
+   bool acquiring = true;
+   float sign = 1, tip = 0, blank = 0;     // levels in MHz of discriminator output
+@@ -183,7 +195,7 @@ struct DecoderOpts {
+ // takes effect within a line of video, without rebuilding the decoder, and none of the switches holds the
+ // picture back (no added delay). All off by default. Smooth lines is from Play RX (github.com/scerstt/PlayRX,
+ // GPL-2.0), where it was tuned on RTL8812BU adapters.
+-// One byte, so that a set is stored and read whole (std::atomic<PictureOpts>).
++// Four bytes, so that a set is stored and read whole (std::atomic<PictureOpts>).
+ struct PictureOpts {
+   // Comb filter: how colour is kept out of the picture's brightness.
+   //  on:  the whole-line separator (line_separator.h): one 3-line comb for brightness and colour. The fine
+@@ -225,7 +237,19 @@ struct PictureOpts {
+   // out of the noise; at 6 to 9 dB some fine detail goes with it. demod() costs two to three times
+   // as much while it is at work (radio/analog_watch.h).
+   bool follow_carrier : 1 = false;
++  // Brightness, contrast, saturation: -100 to 100 each (what is outside counts as the nearer end), 0: the picture as it
++  // was sent. Brightness moves it up or down, by half of black to white at the ends. Contrast is the picture times 0
++  // to 2, about black, which stays where it is; the colour with it, so that it looks no more or less coloured.
++  // Saturation is the colour times 0 (none) to 2. They act on what is drawn alone, ahead of the cut to white: less
++  // contrast shows what was brighter than that. Nothing the decoder measures goes by them.
++  int8_t brightness = 0, contrast = 0, saturation = 0;
++  Look look() const {
++    const auto share = [](int v) { return static_cast<float>(std::clamp(v, -100, 100)) / 100; };
++    const float gain = 1 + share(contrast);
++    return {gain, share(brightness) / 2, gain * (1 + share(saturation))};
++  }
+ };
++static_assert(sizeof(PictureOpts) == 4);
+ 
+ // Low latency: how many field lines a strip (PictureOpts::strips) holds: ~2 ms of picture, 8 strips a field NTSC,
+ // 9 PAL.

@@ -1,0 +1,315 @@
+What the decoder knows of each row of a field, for a recording that is repaired
+
+diff --git a/native/dsp/deinterlace.cpp b/native/dsp/deinterlace.cpp
+index 768ff24..5776e1a 100644
+--- a/native/dsp/deinterlace.cpp
++++ b/native/dsp/deinterlace.cpp
+@@ -329,7 +329,8 @@ void FieldFrames::emit(int y0, int y1, const LineTimes &t) {
+     _frame.finished();
+   }
+   if (!_sink) return;
+-  const Frame f{_frame.now->data(), _w, H, y0, y1, t, _frame.rest()};
++  Frame f{_frame.now->data(), _w, H, y0, y1, t, _frame.rest()};
++  f.facts = _facts;
+   _sink(f);
+   if (done && _keep) _frame.offer(_keep, f);  // kept: the next picture's lines below come from it
+ }
+diff --git a/native/dsp/deinterlace.h b/native/dsp/deinterlace.h
+index 0562e83..f52eafe 100644
+--- a/native/dsp/deinterlace.h
++++ b/native/dsp/deinterlace.h
+@@ -83,6 +83,8 @@ public:
+   // once there are a strip's worth of them. Final: with smooth lines the frame line below an upper field's row is made
+   // with the row after it too.
+   void drawn(int64_t k, double t, PictureOpts pic);
++  // What goes out with the frames of the field in hand (Frame::facts; null: nothing)
++  void with(const FieldFacts *facts) { _facts = facts; }
+   uint64_t frames() const { return _frames; }  // finished pictures, since construction
+ 
+ private:
+@@ -106,6 +108,7 @@ private:
+   std::vector<double> _row_t;  // when the samples each of the field's rows was drawn from were taken (LineTimes)
+   PictureInHand _frame;        // the picture being drawn, and the one before while the keeper has it (emit)
+   Deinterlacer _deint;
++  const FieldFacts *_facts = nullptr;
+   uint64_t _frames = 0;
+ };
+ 
+diff --git a/native/dsp/demodulated.h b/native/dsp/demodulated.h
+index c233e99..7d3e7f6 100644
+--- a/native/dsp/demodulated.h
++++ b/native/dsp/demodulated.h
+@@ -50,6 +50,14 @@ struct Demodulated {
+   // reach (FrontEnd::reached). The decoder runs on over them as over samples lost before a block, whatever they hold,
+   // and over the start of the next block where one reaches past d's end. Empty ones are none.
+   std::vector<Stretch> holes = {};
++  // For every kMark of d, with PictureOpts::facts and the channel filter in (else empty): the power it let through there,
++  // and the power of what it took off; and how wide it was and where
++  // its middle lay beside the carrier, MHz (0: out).
++  struct Power {
++    float in = 0, off = 0;
++  };
++  std::vector<Power> power = {};
++  float filter_mhz = 0, filter_centre = 0;
+   double t_end = 0;  // when the adapter took the last sample (steady clock, s; 0: not known), for the frames' LineTimes
+ };
+ 
+diff --git a/native/dsp/demodulator.cpp b/native/dsp/demodulator.cpp
+index 591db83..ac6817a 100644
+--- a/native/dsp/demodulator.cpp
++++ b/native/dsp/demodulator.cpp
+@@ -83,6 +83,7 @@ public:
+     }
+   }
+ 
++  void measure_power(bool on) override { _measure = on; }
+   bool takes_halves() const override { return N::kHalf; }
+   size_t outputs(size_t n) const override { return _decimate ? (n + 1) / 2 : n; }
+   // At 40 MS/s output j's halfband window is the input's 2j - 18 to 2j (from where the stream's first window began, 0 or
+@@ -149,6 +150,10 @@ private:
+     out.holes.clear();
+     out.cut = cut;
+     out.t_end = 0;
++    const bool measured = _measure && _chan && _chan->in();
++    out.power.assign(measured ? (made + Demodulated::kMark - 1) / Demodulated::kMark : 0, {});
++    out.filter_mhz = measured ? _chan->in_use().width : 0, out.filter_centre = measured ? _chan->centre() : 0;
++    _power = measured ? out.power.data() : nullptr, _power_at = 0;
+     _follow = _chan && _chan->in() ? lines : SignalLines{};
+     if (_follow.period > 0) {
+       out.noisy.assign((made + Demodulated::kMark - 1) / Demodulated::kMark, 0);
+@@ -273,6 +278,34 @@ private:
+     });
+   }
+ 
++  // Demodulated::power of the next n outputs: y is what the channel filter let through for them, x the stream it had.
++  void add_power(IqAt<T> y, IqAt<T> x, int n) {
++    constexpr int kMark = Demodulated::kMark;
++    Demodulated::Power *const to = _power;
++    const size_t from = _power_at;
++    N::run([=]() KP_LANE_FN {
++      for (int i = 0; i < n;) {
++        const size_t at = from + static_cast<size_t>(i);
++        const int m = std::min(n - i, kMark - static_cast<int>(at % kMark));
++        v4f in{}, off{};
++        int j = i;
++        for (; j + 4 <= i + m; j += 4) {
++          const v4f r = N::load_wide(y.r + j), q = N::load_wide(y.q + j);
++          const v4f dr = N::load_wide(x.r + j) - r, dq = N::load_wide(x.q + j) - q;
++          in += r * r + q * q, off += dr * dr + dq * dq;
++        }
++        Demodulated::Power &p = to[at / kMark];
++        p.in += (in[0] + in[1]) + (in[2] + in[3]), p.off += (off[0] + off[1]) + (off[2] + off[3]);
++        for (; j < i + m; j++) {
++          const float r = N::value(y.r[j]), q = N::value(y.q[j]), dr = N::value(x.r[j]) - r, dq = N::value(x.q[j]) - q;
++          p.in += r * r + q * q, p.off += dr * dr + dq * dq;
++        }
++        i += m;
++      }
++    });
++    _power_at += static_cast<size_t>(n);
++  }
++
+   // From the mixed stream at 20 MS/s to its frequency: n samples at y, with kBefore of what came before them in front.
+   // With a channel filter to come in, the output is late by as much as that and what follows the carrier behind it make
+   // it, whether they are in or not: so the picture does not step sideways when they come in.
+@@ -298,6 +331,7 @@ private:
+     _fir.run(y.r, n, fr);
+     _fir.run(y.q, n, fq);
+     const IqAt<T> f = {fr, fq};
++    if (_power) add_power(f.back(kTrackDelay), late.back(kTrackDelay), n);
+     if (_follow.period > 0) _track.demod(f, late, n, _follow, zero_mhz, out);
+     else plain(f.back(kTrackDelay));
+   }
+@@ -320,6 +354,9 @@ private:
+   T _h[16] = {};                    // kHbEven
+   WithHistory<T, kBefore> _y[2];    // the mixed stream at 20 MS/s
+   WithHistory<T, CarrierTrack<N>::kKept> _f[2];  // ... through the channel filter
++  bool _measure = false;                         // measure_power()
++  Demodulated::Power *_power = nullptr;          // ... the block's in hand (null: not wanted), so many outputs in
++  size_t _power_at = 0;
+   bool _filtered = false;                        // that is in, and _f goes back to the chunk before
+   EvenFir<N> _fir;
+   CarrierTrack<N> _track;
+diff --git a/native/dsp/demodulator.h b/native/dsp/demodulator.h
+index 9827aba..8080578 100644
+--- a/native/dsp/demodulator.h
++++ b/native/dsp/demodulator.h
+@@ -27,6 +27,8 @@ public:
+ 
+   // FrontEnd::demod(). lines: those by which a weak signal's carrier is to be followed (without a period: it is not).
+   virtual void demod(const IqSamples &x, Demodulated &out, const StreamCut &cut, SignalLines lines) = 0;
++  // From the next demod() on: Demodulated::power is filled.
++  virtual void measure_power(bool) {}
+   // FrontEnd's of the same names
+   virtual bool takes_halves() const = 0;
+   virtual size_t outputs(size_t n) const = 0;
+diff --git a/native/dsp/front_end.cpp b/native/dsp/front_end.cpp
+index 8c7e651..5ead043 100644
+--- a/native/dsp/front_end.cpp
++++ b/native/dsp/front_end.cpp
+@@ -84,10 +84,14 @@ SignalLines FrontEnd::follow() const {
+ }
+ 
+ void FrontEnd::demod(const cf *x, size_t n, Demodulated &out, const StreamCut &cut) {
++  _demod->measure_power(_picture.load(std::memory_order_relaxed).facts);
+   _demod->demod({x, n}, out, cut, follow());
+ }
+ 
+-void FrontEnd::demod(const IqBlock &x, Demodulated &out, const StreamCut &cut) { _demod->demod(x, out, cut, follow()); }
++void FrontEnd::demod(const IqBlock &x, Demodulated &out, const StreamCut &cut) {
++  _demod->measure_power(_picture.load(std::memory_order_relaxed).facts);
++  _demod->demod(x, out, cut, follow());
++}
+ 
+ bool FrontEnd::takes_halves() const { return _demod->takes_halves(); }
+ 
+diff --git a/native/dsp/torn_lines.h b/native/dsp/torn_lines.h
+index 3dde3d2..45b0ee9 100644
+--- a/native/dsp/torn_lines.h
++++ b/native/dsp/torn_lines.h
+@@ -47,6 +47,8 @@ public:
+   // shown. (Once for each row that is drawn: the rule goes by the rows before it.) hold: the switch; off, no row is
+   // held and the torn ones are counted alone.
+   bool hold_row(int field, int64_t k, int lag, bool hold = true);
++  // Row k's longest run of noisy blocks, of the field in hand (line()).
++  int run(int64_t k) const { return _noise[static_cast<size_t>(k)].run; }
+   // Rows judged, those of them that were torn as they were drawn, and rows held.
+   uint64_t rows() const { return _judged; }
+   uint64_t rows_torn() const { return _torn; }
+diff --git a/native/dsp/video.cpp b/native/dsp/video.cpp
+index dfa584a..13d90d2 100644
+--- a/native/dsp/video.cpp
++++ b/native/dsp/video.cpp
+@@ -245,6 +245,9 @@ private:
+   int cur_field = -1;
+   int64_t field_line0 = 0;
+   uint64_t fields_seen = 0;
++  FieldFacts facts;     // of that field (PictureOpts::facts as it began: noting)
++  bool noting = false;
++  RowFacts &facts_of(int64_t k) { return facts.rows[static_cast<size_t>(k)]; }
+   // Hold torn lines (PictureOpts::hold_torn): which lines are torn and which rows are held for it (torn_lines.h)
+   TornLines torn;
+   // The levels a noisy signal's lines are drawn against, in place of the sync levels (DecoderOpts::hold)
+@@ -684,12 +687,18 @@ private:
+     // clean replay with fades and noise added, and in field fades more rows held in some frames and fewer in others,
+     // where rows of noise and slipped pieces of the picture were shown that the shrunken sync levels had held.)
+     torn.line(l.k, R, l.ls, T, levels.sign, {levels.tip, levels.blank});
++    if (noting) {
++      RowFacts &f = facts_of(l.k);
++      f.locked = locked, f.torn_run = static_cast<uint8_t>(std::min(torn.run(l.k), 255));
++      f.tip = levels.tip, f.blank = levels.blank, f.colour_noise = burst.noise().power, f.start = l.ls;
++    }
+     pic_levels.line(R, l.ls, l.scale, locked, clean());
+   }
+ 
+   // ... through the notch chain: its burst out of the colour ring, and the line into its row (line_draw.h).
+   void notch_line(LineInfo &l, bool torn_line) {
+     l.colour = colour(filt.burst(R, l.ls), torn_line);
++    if (noting) facts_of(l.k).colour = l.colour.on;
+     if (!to_draw(l.k)) return;
+     drawer.draw(row_to_draw(l.k), R, l, filt.cdel(), pic.look().over(pic_levels.drawn()));
+     row_drawn(l.k);
+@@ -701,8 +710,13 @@ private:
+   // lines after the picture's last bring its last rows.)
+   void comb_line(const LineInfo &l, bool picture, bool torn_line) {
+     const LineSeparator::Place at{l.field, l.k, stream_epoch, fields_seen};
+-    if (picture) sep->refer(colour(sep->take(R, l.ls, at, l.scale), torn_line));
+-    else sep->pass(at);
++    if (picture) {
++      const LineColour c = colour(sep->take(R, l.ls, at, l.scale), torn_line);
++      if (noting) facts_of(l.k).colour = c.on;
++      sep->refer(c);
++    } else {
++      sep->pass(at);
++    }
+     const int64_t above = l.k - sep->lag();
+     if (!to_draw(above)) return;
+     if (was_lost(sep->lag())) sep->lost_row(l.field, above);
+@@ -728,12 +742,17 @@ private:
+   // Row k of the field being drawn, as pixels. Held (Hold torn lines has it so: torn_lines.h), the line is drawn beside
+   // the picture all the same, for what the drawers carry on from one row into the next (DrawnRow).
+   uint32_t *row_to_draw(int64_t k) {
+-    return out.row(k, torn.hold_row(cur_field, k, comb ? sep->lag() : 0, pic.hold_torn));
++    const bool kept = torn.hold_row(cur_field, k, comb ? sep->lag() : 0, pic.hold_torn);
++    if (noting) facts_of(k).kept = kept;
++    return out.row(k, kept);
+   }
+ 
+   // Row k of the field has been drawn: the newest sample it was drawn from is the newest taken, that far before the
+   // end of the block in hand.
+-  void row_drawn(int64_t k) { out.drawn(k, blk_t > 0 ? blk_t - static_cast<double>(blk_end - n) / fs : 0, pic); }
++  void row_drawn(int64_t k) {
++    if (noting) facts_of(k).drawn = true;
++    out.drawn(k, blk_t > 0 ? blk_t - static_cast<double>(blk_end - n) / fs : 0, pic);
++  }
+ 
+   // The line in hand is closed, and the next begins at next_start. moved: its sync was at other levels than the
+   // kept ones (end_line).
+@@ -869,6 +888,12 @@ private:
+     cur_field = s.kind;
+     field_line0 = s.line;
+     fields_seen++;
++    noting = pic.facts;
++    if (noting) {
++      facts.field = s.kind, facts.start = line_start, facts.look = pic.look();
++      facts.rows.assign(static_cast<size_t>(std_->window.lines), {});
++    }
++    out.with(noting ? &facts : nullptr);
+     torn.begin_field();
+     drawn.begin_field();
+   }
+diff --git a/native/dsp/video.h b/native/dsp/video.h
+index a362090..86ea672 100644
+--- a/native/dsp/video.h
++++ b/native/dsp/video.h
+@@ -37,6 +37,7 @@ struct LineTimes {
+ // down the picture without gaps or overlaps, from line 0 to the bottom. The one that reaches the bottom finishes
+ // the picture (finished()); until then the lines from y1 down are still the picture before's: in data, or in rest
+ // where the picture before was kept (PictureKeeper) and this one is drawn into other storage.
++struct FieldFacts;
+ struct Frame {
+   const uint8_t *data;  // the picture, line 0 first: lines [0, y1) at least, the rest too unless rest says
+   int width, height;    // kPictureWidth x PictureWindow::frame_lines(): 720 x 484 (NTSC) / 720 x 576 (PAL)
+@@ -45,6 +46,7 @@ struct Frame {
+   const uint8_t *rest = nullptr;  // the picture before, whole, for the lines from y1 down; null: they are in data
+   // What is shown over the picture and is not in it: HDZero's OSD. Null: nothing.
+   std::shared_ptr<const PictureLayer> layer = {};
++  const FieldFacts *facts = nullptr;  // of the field, all there once finished() (null: PictureOpts::facts is off)
+   // Lines [lo, hi) of the picture as it stands into dst (rows of width * 4 bytes, line 0 first)
+   void copy_rows(uint8_t *dst, int lo, int hi) const {
+     const size_t stride = static_cast<size_t>(width) * 4;
+@@ -108,6 +110,24 @@ struct Look {
+   Look over(BlackWhite bw) const { return {gain * bw.gain(), offset - bw.black * bw.gain() * gain, colour}; }
+ };
+ 
++// What the decoder knows of a row of a field (PictureOpts::facts).
++struct RowFacts {
++  bool drawn = false;
++  bool locked = false;       // its line's hsync was found
++  bool kept = false;         // left as the picture before had it (Hold torn lines)
++  bool colour = false;
++  uint8_t torn_run = 0;      // its longest run of noisy blocks of 4.2 us (torn_lines.h)
++  float tip = 0, blank = 0;  // the sync's levels, MHz
++  float colour_noise = 0;    // BurstLock::noise
++  double start = 0;          // where its line began: samples of discriminator output since the decoder was made, lost ones too
++};
++struct FieldFacts {
++  int field = 0;       // 0 or 1: which of the two
++  double start = 0;    // where it began, as RowFacts::start
++  Look look;           // the brightness and colour the user had it drawn with (PictureOpts::look)
++  std::vector<RowFacts> rows;
++};
++
+ struct DecoderStats {
+   bool acquiring = true;
+   float sign = 1, tip = 0, blank = 0;     // levels in MHz of discriminator output
+@@ -237,6 +257,9 @@ struct PictureOpts {
+   // out of the noise; at 6 to 9 dB some fine detail goes with it. demod() costs two to three times
+   // as much while it is at work (radio/analog_watch.h).
+   bool follow_carrier : 1 = false;
++  // Each field comes with what the decoder knows of its rows (Frame::facts), and each block with the power Demodulated has
++  // room for: for a recording that is repaired after the flight. The picture is the same. Takes effect at the next field.
++  bool facts : 1 = false;
+   // Brightness, contrast, saturation: -100 to 100 each (what is outside counts as the nearer end), 0: the picture as it
+   // was sent. Brightness moves it up or down, by half of black to white at the ends. Contrast is the picture times 0
+   // to 2, about black, which stays where it is; the colour with it, so that it looks no more or less coloured.

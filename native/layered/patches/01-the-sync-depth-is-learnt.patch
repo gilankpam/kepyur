@@ -1,3 +1,5 @@
+The sync's depth is learnt, and the channel filter goes by it
+
 diff --git a/native/dsp/channel_filter.cpp b/native/dsp/channel_filter.cpp
 index 2377372..5c3a6eb 100644
 --- a/native/dsp/channel_filter.cpp

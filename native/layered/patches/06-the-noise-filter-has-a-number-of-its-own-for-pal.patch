@@ -1,0 +1,29 @@
+The noise filter has a number of its own for PAL
+
+diff --git a/native/dsp/noise_filter.cpp b/native/dsp/noise_filter.cpp
+index f147546..e902a82 100644
+--- a/native/dsp/noise_filter.cpp
++++ b/native/dsp/noise_filter.cpp
+@@ -184,7 +184,8 @@ void NoiseFilter<N>::towards(const T *a, const T *b, T *out, S share) {
+ template <typename N>
+ const typename N::T *NoiseFilter<N>::brightness(const T *y, const T *yl, LineNoise noise, float edge, bool runs_on) {
+   using V = typename N::V;
+-  const float up = edge / _fsc * kUp, power = kDetailNoise * up * up * noise.power;  // (as towards() has them)
++  const float detail = _fsc > 4 ? kDetailNoisePal : kDetailNoise;  // (PAL's subcarrier is at 4.43 MHz, NTSC's at 3.58)
++  const float up = edge / _fsc * kUp, power = detail * up * up * noise.power;  // (as towards() has them)
+   T *row = _row.data();
+   if (runs_on) {
+     const float whole = kAboveNoise * power;
+diff --git a/native/dsp/noise_filter.h b/native/dsp/noise_filter.h
+index 2139fb9..2a46eae 100644
+--- a/native/dsp/noise_filter.h
++++ b/native/dsp/noise_filter.h
+@@ -55,7 +55,7 @@ private:
+   // The noise in the detail (the brightness less what is below the colour band) is this much of the colour path's, by
+   // the square of how far up the brightness goes against the subcarrier: the noise grows with the frequency. MEASURED on
+   // a flat colour 16 to 22 dB over the noise: 0.66 to 0.78 (PAL: 1.2 to 1.3).
+-  static constexpr float kDetailNoise = 0.8f;
++  static constexpr float kDetailNoise = 0.8f, kDetailNoisePal = 1.25f;
+   static constexpr float kDetailLeast = 0.5f;  // detail that is all noise comes down to this: a grain is left
+ 
+   // A row of cells' colour and brightness, with room either side.

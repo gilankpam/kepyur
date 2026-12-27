@@ -1,0 +1,21 @@
+PAL's burst is read where a camera that sends it late has it
+
+diff --git a/native/dsp/line_separator.cpp b/native/dsp/line_separator.cpp
+index fd15934..b1ad11e 100644
+--- a/native/dsp/line_separator.cpp
++++ b/native/dsp/line_separator.cpp
+@@ -241,9 +241,11 @@ template <typename N> void Separator<N>::set_std(const VideoStd &s) {
+   const auto entries = [&](double from_us, double to_us) {
+     return Entries{static_cast<int>(std::ceil(place(s, from_us))), static_cast<int>(std::floor(place(s, to_us))) + 1};
+   };
+-  constexpr double kFromUs = 5.55;
+-  static_assert(place(kNtsc, kFromUs) >= 0 && place(kPal, kFromUs) >= 0);  // (it is in the margin)
+-  _burst = entries(kFromUs, 7.2), _burst_level = entries(5.8, 7.0);
++  // kepyur: PAL's from 6.0 on. The PAL camera of its recordings has its burst at full size only from there: read from 5.55
++  // on, it came out small and the picture's colours 1.11 to 1.18 times as strong. (One that sends it at the standard's 5.6 to
++  // 7.85 is there over all of this too; one that stops it by 7.5 would have its colours 2 % stronger still.)
++  static_assert(place(kNtsc, 5.55) >= 0 && place(kPal, 6.0) >= 0);  // (it is in the margin)
++  _burst = _pal ? entries(6.0, 7.4) : entries(5.55, 7.2), _burst_level = _pal ? entries(6.05, 7.25) : entries(5.8, 7.0);
+   // The resampler: a low-pass with its edge at kEdgeMhz (the grid's Nyquist is 6.8: what lies above would fold back
+   // into the picture, and an FM signal's noise is strongest there), for each of kPhases + 1 points between two
+   // samples. And how much of the subcarrier it keeps, the mean over those points (flat across them): 0.92 of PAL's,
