@@ -28,7 +28,7 @@ constexpr int kEach = 3, kMost = 2 * kEach + 1;  // fields looked at either side
 
 // ---- noise -----------------------------------------------------------------------------------------------------------
 // What a reading of the carrier over the noise (RowNote::over) means for the picture: its error against the same take
-// without the added noise, rms, of 255. Measured 2026-12-26 with scripts/dvr-score.sh's 40 clips: ten takes, NTSC and PAL,
+// without the added noise, rms, of 255. Measured 2026-12-26 with scripts/dvr-score.sh on 40 clips: ten takes (its nine and one more, docs/DEVELOPMENT.md), NTSC and PAL,
 // 10, 20 and 40 MS/s, four transmitters, at 8 Mbit/s; the takes lie within about a third of it either way. Weak signal
 // boost (FieldNotes::mends) smooths the picture before it is recorded.
 struct Means {
@@ -344,7 +344,10 @@ struct Source {
   bool other;          // the other kind of field, its rows between those of this one
 };
 
-// Of 8 pixels from x0 on, those in the margins (left, right: how wide) do not move with the picture.
+// Are 8 pixels from x0 on all in a margin (left, right: how wide)? Those stand still, and are looked for in the other fields
+// where they are here: where the picture beside them moved to says nothing, and may lie outside.
+inline bool in_margin(int x0, int w, int left, int right) { return x0 + 8 <= left || x0 >= w - right; }
+// ... and of others, those that are do not move with the picture.
 inline void hold_margin(const uint8_t *row, int x0, int w, int left, int right, uint8_t *o) {
   for (int x = x0; x < std::min(x0 + 8, left); x++) o[x - x0] = row[x];
   for (int x = std::max(x0, w - right); x < x0 + 8; x++) o[x - x0] = row[x];
@@ -419,12 +422,14 @@ void Blend::gather(int y, Row &r) const {
     gx -= static_cast<float>(gi);
     const size_t g = static_cast<size_t>(gj * kNodes + gi);
     const float w0 = (1 - gx) * (1 - gy), w1 = gx * (1 - gy), w2 = (1 - gx) * gy, w3 = gx * gy;
+    const bool still = in_margin(x0, w, left, right);
     float X[kMost], Y[kMost], *v = r.noise[b], least = v[0] = from[0].noise[y * blocks + b];
     for (int i = 1; i < n; i++) {
       const float *a = &from[i].flow->x[g], *d = &from[i].flow->y[g];
       X[i] = static_cast<float>(x0) + kx * (a[0] * w0 + a[1] * w1 + a[kNodes] * w2 + a[kNodes + 1] * w3);
       Y[i] = static_cast<float>(y) + ky * (d[0] * w0 + d[1] * w1 + d[kNodes] * w2 + d[kNodes + 1] * w3);
-      const bool outside = X[i] < static_cast<float>(left - 2) || X[i] > static_cast<float>(w - 6 - right) || Y[i] < static_cast<float>(top) - 0.5f || Y[i] > static_cast<float>(bottom) + 0.5f ||
+      if (still) X[i] = static_cast<float>(x0), Y[i] = static_cast<float>(y);
+      const bool outside = (!still && (X[i] < static_cast<float>(left - 2) || X[i] > static_cast<float>(w - 6 - right))) || Y[i] < static_cast<float>(top) - 0.5f || Y[i] > static_cast<float>(bottom) + 0.5f ||
                            (outer && (from[i].other || std::fabs(Y[i] - static_cast<float>(y)) > 0.5f));
       v[i] = outside ? 1e5f
                      : from[i].age + from[i].noise[std::min(static_cast<int>(std::max(Y[i], 0.f) + 0.5f), h - 1) * blocks +
@@ -799,6 +804,7 @@ void Repair::Plan::blend(size_t t, uint8_t *out) const {
 
   // the colours: as the luma of their place was blended, by their own noise
   const size_t luma = static_cast<size_t>(kW * rows), plane = static_cast<size_t>(kCW * small);
+  const int left = (f.left + 1) / 2, right = (f.right + 1) / 2;
   for (int y = 0; y < small; y++) {
     float gy = std::clamp((static_cast<float>(y) - 1.5f) / 4, 0.f, static_cast<float>(node_rows) - 1.001f);
     const int gj = static_cast<int>(gy);
@@ -806,11 +812,12 @@ void Repair::Plan::blend(size_t t, uint8_t *out) const {
     for (int bx = 0; bx < kNodes; bx++) {
       float sum[2][8] = {}, all = 0;
       const size_t here = static_cast<size_t>(y * kNodes + bx);
+      const bool still = in_margin(bx * 8, kCW, left, right);
       for (size_t i = 0; i < static_cast<size_t>(b.n); i++) {
         float X = static_cast<float>(bx * 8), Y = static_cast<float>(y), v = f.colour[here];
         if (i) {
           const float *a = &flow[i]->x[static_cast<size_t>(gj * kNodes + bx)], *d = &flow[i]->y[static_cast<size_t>(gj * kNodes + bx)];
-          X += 2 * (a[0] * (1 - gy) + a[kNodes] * gy), Y += d[0] * (1 - gy) + d[kNodes] * gy;
+          if (!still) X += 2 * (a[0] * (1 - gy) + a[kNodes] * gy), Y += d[0] * (1 - gy) + d[kNodes] * gy;
           if (X < -1 || Y < -0.5f || X > kCW - 7 || Y > static_cast<float>(small) - 0.5f) continue;
           v = work[which[i]]->colour[static_cast<size_t>(std::min(static_cast<int>(std::max(Y, 0.f) + 0.5f), small - 1) * kNodes +
                                                          std::min(static_cast<int>(std::max(X, 0.f) + 4) >> 3, kNodes - 1))] +
@@ -822,7 +829,7 @@ void Repair::Plan::blend(size_t t, uint8_t *out) const {
         uint8_t z[8];
         all += w;
         for (size_t c = 0; c < 2; c++) {
-          if (i) take8(from + c * plane, kCW, 0, small - 1, X, Y, z), hold_margin(from + c * plane + y * kCW, bx * 8, kCW, (f.left + 1) / 2, (f.right + 1) / 2, z);
+          if (i) take8(from + c * plane, kCW, 0, small - 1, X, Y, z), hold_margin(from + c * plane + y * kCW, bx * 8, kCW, left, right, z);
           else std::memcpy(z, from + c * plane + y * kCW + bx * 8, 8);
           for (int x = 0; x < 8; x++) sum[c][x] += w * static_cast<float>(z[x]);
         }

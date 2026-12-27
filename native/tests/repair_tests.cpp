@@ -35,7 +35,7 @@ double scene(double x, double y, int which = 0) {
 
 struct Clip {
   int rows;
-  std::vector<std::vector<uint8_t>> truth;  // each field's luma
+  std::vector<std::vector<uint8_t>> truth;  // each field's luma (colour(): and its colours)
   std::vector<RepairField> in;
 };
 
@@ -78,6 +78,26 @@ Clip clip(int rows, int fields, const Paint &paint, const std::function<double(i
 }
 Paint moving(double by_x, double by_y, int which = 0) {
   return [=](double x, double y, int t) { return scene(x - by_x * t, y - by_y * t, which); };
+}
+
+// Colours that move with moving(by_x, by_y)'s picture, and noise on them; grey: so many columns at the right have none.
+// (A clip has none without.)
+void colour(Clip &c, double by_x, double by_y, double sigma, int grey = 0) {
+  Noise noise{6};
+  const int w = kW / 2, h = c.rows / 2;
+  for (int t = 0; t < static_cast<int>(c.in.size()); t++) {
+    RepairField &f = c.in[static_cast<size_t>(t)];
+    std::vector<uint8_t> &truth = c.truth[static_cast<size_t>(t)];
+    truth.resize(f.i420.size());
+    size_t i = static_cast<size_t>(kW * c.rows);
+    for (int e = 0; e < 2; e++)
+      for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++, i++) {
+          const double u = 2 * x + 0.5 - by_x * t, v = 4 * y + 1 + (t & 1) - by_y * t;  // (of two pixels, and of two rows)
+          const double p = x >= w - grey ? 128 : 128 + 40 * std::sin(u / (e ? 11 : 17) + v / 40) + 30 * std::sin(v / (e ? 19 : 13) - u / 60);
+          truth[i] = static_cast<uint8_t>(std::lround(p)), f.i420[i] = static_cast<uint8_t>(std::clamp(std::lround(p + noise.normal2(sigma).first), 0l, 255l));
+        }
+  }
 }
 
 std::vector<std::vector<uint8_t>> repaired(const Clip &c, int threads = 4) {
@@ -123,6 +143,25 @@ static void noise_goes_down() {
     const Clip c = clip(288, 16, moving(3, 1), [=](int, int) { return sigma; });
     const auto out = repaired(c);
     for (size_t t = 5; t < 11; t++) check(psnr(out[t], c.truth[t]) >= before(c, t) + 4, "noise goes down by 4 dB", psnr(out[t], c.truth[t]) - before(c, t));
+  }
+}
+
+static void colours_are_repaired_too() {
+  for (const auto &[x, y] : {std::pair{0., 0.}, {6., 2.}, {-9., 0.}}) {
+    Clip c = clip(288, 16, moving(x, y), [](int, int) { return 20.0; });
+    colour(c, x, y, 8);
+    const auto out = repaired(c);
+    const auto db = [&](const std::vector<uint8_t> &p, size_t t, int plane) {
+      double e = 0;
+      for (int v = 6; v < 138; v++)
+        for (int u = 24; u < kW / 2 - 24; u++) {
+          const size_t i = static_cast<size_t>(kW * 288 + (plane * 144 + v) * (kW / 2) + u);
+          e += (double(p[i]) - c.truth[t][i]) * (double(p[i]) - c.truth[t][i]);
+        }
+      return 10 * std::log10(255.0 * 255 * 132 * (kW / 2 - 48) / e);
+    };
+    for (size_t t = 5; t < 11; t++)
+      for (int plane = 0; plane < 2; plane++) check(db(out[t], t, plane) >= db(c.in[t].i420, t, plane) + 3, "the colours' noise goes down by 3 dB", db(out[t], t, plane) - db(c.in[t].i420, t, plane));
   }
 }
 
@@ -364,16 +403,32 @@ static void the_black_rows_stay_black() {
 // The camera's black margins at the sides stand still while the picture moves.
 static void the_margins_stand_still() {
   for (const auto [left, right] : {std::pair{8, 14}, {3, 8}, {0, 0}}) {
-    const Clip c = clip(288, 14, [&](double x, double y, int t) {
+    Clip c = clip(288, 14, [&](double x, double y, int t) {
       const double in = 1 / ((1 + std::exp(-(x - left) * 1.2)) * (1 + std::exp(-(kW - 1 - right - x) * 1.2)));
       return left ? 20 + in * (scene(x - 8 * t, y) - 20) : scene(x - 8 * t, y);
     }, [](int t, int) { return t % 3 ? 8.0 : 30.0; });
+    colour(c, 8, 0, 8, right / 2);
     const auto out = repaired(c);
     for (size_t t = 5; t < 9; t++)
       for (const int x : {0, 4, 8, 12, kW - 20, kW - 16, kW - 12, kW - 8, kW - 4}) {
         const double was = psnr(c.in[t].i420, c.truth[t], x, x + 4), is = psnr(out[t], c.truth[t], x, x + 4);
         check(is >= was - 0.5, "columns at the sides", is - was);
       }
+    // ... and are cleaned with the same place of the fields around, though the picture beside them moved in from outside
+    if (left == 8)
+      for (const int x : {0, kW - 8}) {
+        const double was = psnr(c.in[6].i420, c.truth[6], x, x + 8), is = psnr(out[6], c.truth[6], x, x + 8);
+        check(is >= was + 8, "a noisy field's margins", is - was);
+      }
+    if (left == 8) {  // ... and their colours
+      double was = 0, is = 0;
+      for (size_t y = 6; y < 138; y++)
+        for (size_t x = kW / 2 - 7; x < kW / 2; x++) {
+          const size_t i = kW * 288 + y * (kW / 2) + x;
+          was += (c.in[6].i420[i] - 128.0) * (c.in[6].i420[i] - 128.0), is += (out[6][i] - 128.0) * (out[6][i] - 128.0);
+        }
+      check(10 * std::log10(was / is) >= 6, "a margin's colours", 10 * std::log10(was / is));
+    }
   }
 }
 
@@ -403,7 +458,8 @@ static void ntsc_and_pal() {
 
 // --made FILE: a repaired clip, for scripts/test-half.sh to compare an ARM build's with a PC's.
 static int made(const char *file) {
-  const Clip c = clip(242, 9, moving(5, 1), [](int t, int y) { return t % 3 == 1 && y > 60 ? 40.0 : 8.0; });
+  Clip c = clip(242, 9, moving(5, 1), [](int t, int y) { return t % 3 == 1 && y > 60 ? 40.0 : 8.0; });
+  colour(c, 5, 1, 8);
   std::FILE *f = std::fopen(file, "wb");
   if (!f) return 1;
   for (const auto &field : repaired(c)) std::fwrite(field.data(), 1, field.size(), f);
@@ -413,7 +469,7 @@ static int made(const char *file) {
 int main(int argc, char **argv) {
   if (argc == 3 && !std::strcmp(argv[1], "--made")) return made(argv[2]);
   static constexpr TestCase kCases[] = {
-      KP_CASE(a_clean_picture_is_left_alone), KP_CASE(noise_goes_down), KP_CASE(motion_is_found), KP_CASE(a_bad_field_is_made_from_its_neighbours),
+      KP_CASE(a_clean_picture_is_left_alone), KP_CASE(noise_goes_down), KP_CASE(colours_are_repaired_too), KP_CASE(motion_is_found), KP_CASE(a_bad_field_is_made_from_its_neighbours),
       KP_CASE(a_dip_the_notes_do_not_know), KP_CASE(a_cut_does_not_blend), KP_CASE(text_stays_sharp), KP_CASE(streaks_are_no_motion), KP_CASE(black_streaks_stay_away), KP_CASE(stripes_follow_the_picture), KP_CASE(stripes_stay_straight), KP_CASE(a_gap_is_no_neighbour),
       KP_CASE(a_lost_field_is_passed_on), KP_CASE(the_split_does_not_matter), KP_CASE(stop_stops), KP_CASE(rows_in_another_brightness),
       KP_CASE(the_black_rows_stay_black), KP_CASE(the_margins_stand_still), KP_CASE(ntsc_and_pal)};
