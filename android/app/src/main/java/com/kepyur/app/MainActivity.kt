@@ -902,6 +902,7 @@ open class MainActivity : Activity() {
 
     /** To be put into a FrameLayout: the player goes over it there. */
     internal fun newGallery(ctx: Context, d: Dvr): GalleryScreen {
+        if (gallery != null) dropGallery()   // (the Quest's old window may still have one)
         val g = GalleryScreen(ctx, d.recordings, d.files, { prefs.autoEnhance }, { d.busy }, object : GalleryActions {
             override fun open(e: Entry, compare: Boolean) = openPlayer(e, compare)
             override fun enhance(ids: List<String>) = enhanceNow(ids)

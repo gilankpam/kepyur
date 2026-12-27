@@ -72,10 +72,12 @@ class QuestMenuActivity : Activity() {
     }
 
     override fun onDestroy() {
+        // Also if a newer window has taken over: a gallery left behind would keep the picture at rest. (Not seen: Horizon destroys the old one first.)
+        QuestActivity.live?.let(::leave)
         if (shown === this) {
             shown = null
             if (SystemClock.uptimeMillis() >= startingUntil) wanted = null   // else it is the next window's, on its way
-            QuestActivity.live?.let { leave(it); it.menuClosed() }
+            QuestActivity.live?.menuClosed()
         }
         super.onDestroy()
     }

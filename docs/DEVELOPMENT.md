@@ -91,7 +91,7 @@ scripts/phone.sh run        # and scan / tune / logs as on the phone
 ```
 
 The strip by the picture, shown while a raised hand points at the picture, moves it (a pinch on the handle, then the
-palm's way seen from the head: along the line a stretched arm goes, 18° down and 10° outward (less down once the head looks more than 20° up), it changes the distance, across that it turns the picture, `Drag`), pins it in the room or lets it follow the
+palm's way seen from the head: along the line a stretched arm goes, 18° down and 10° outward (less down once the head looks more than 20° up), it changes the distance, across that it turns the picture, `Drag`), records (see "DVR"), pins it in the room or lets it follow the
 head, recentres it and sets the room's opacity (10-100 %, or off, as it is at first). `placement.hpp` has where the
 picture hangs, `strip_hands.cpp` what the hands do; both know nothing of OpenXR and are tested on the PC (`ctest -R
 quest`). The picture is 34° wide at 5 m and size 1 (`view_size.hpp`). The mode and the
@@ -104,7 +104,7 @@ drawn and submitted only while a hand is raised. Hands come only with hand track
 A pinch on the HUD drags it to another side (`side_at`): while it is held it goes with the hand (`Hud.carry`, the
 overlay redrawn each frame until the drop), and the Stats, the pill and the strip are placed as for that side; the drop saves `readout_pos`.
 
-A pinch on the video, or on the strip's first button, opens sliders over it for the picture's brightness, contrast and
+A pinch on the video, or on the strip's sliders button, opens sliders over it for the picture's brightness, contrast and
 saturation (`Native.setLook`, `PictureOpts`), and its ratio; the same pinch or one anywhere else closes them (`sliders_` in
 `strip_hands.cpp`). There are none while the status card is up. A slider held goes with the palm, 20° of its way for 0
 to 100, in steps of 5. The ratio is the picture quad's size alone (`quads`; 16:9 is as high as 4:3, so 44° wide): an
@@ -726,13 +726,18 @@ turned off; Stop leaves no files; killed in a piece, the job goes on with both t
 - Not tried: Android 10 to 16, a recording of an hour, a phone hot from a flight, TalkBack, a recording that begins while Compare is
   open (tested as a rule, it needs the adapter).
 - No picture may be out of order in the file (no B pictures; our encoders make none).
+- The gallery reads each still once and keeps it while it is open, 350 to 460 KB each: hundreds of recordings were not tried.
+
+**The testbed**, `scripts/dvr-testbed.sh`: a second app, `com.kepyur.app.test`, with made-up recordings, on a display of its own
+(scrcpy 4), so the user's app and recordings are not touched. `scripts/pair_check.py` makes the numbered videos and reads the numbers off a recording or a
+screenshot. The phone must be awake for it; its own screen lights up for half a second and is then dark. `clean` removes the app and what it enhanced.
 
 ### On the Quest
 
 The same engine and the same screens, in other places:
 
 - **The button** is in the strip by the picture, a red dot left of the sliders button (`kRecord` in `strip_hands.cpp`, `ZONE_RECORD` in
-  `QuestStrip.kt`: the same numbers in both). It is there only with live video.
+  `QuestStrip.kt`: the same numbers in both). It is there unless the status card is up; with no picture it says "No picture to record".
 - **The pill** with the time shows above the picture's right end while something is recorded or there is something to say (`recPillShown`), without a
   hand raised. Else nothing of the DVR is over the picture.
 - **Recordings** is a page of the menu window (`QuestMenuActivity.Page.RECORDINGS`), opened from the channel list and from Settings → DVR,
@@ -749,6 +754,7 @@ The same engine and the same screens, in other places:
   button and with the menu opened in it: none dropped.
 - Around the start of the first recording the decoder dropped 3 blocks, once; four later starts dropped none. Why is not known.
 - Enhancing: 0.6 s for each second of video with the headset asleep on its charger (`scripts/phone.sh enhance`, 8 s clips), 1.2 s with it worn and the app open.
+  With the headset taken off and put down, on its battery, it goes on: 313 s of video in 304 s, the last 2.5 minutes of them asleep. After that the headset left the Wi-Fi.
 - Compare, PAL, 1×: 593 pairs, 1 left out, longest stall 42 ms.
 
 **Limits, and what was not tried**
@@ -757,11 +763,6 @@ The same engine and the same screens, in other places:
 - Tested as rules only, not on the headset: the headset taken off or the adapter pulled while it records, another channel or a scan, a kill.
 - Whether Horizon offers anything to share a video with was not noted.
 - The menu window's size is Horizon's; if it is large enough to judge a picture by is for a pilot to say.
-- The gallery reads each still once and keeps it while it is open, 350 to 460 KB each: hundreds of recordings were not tried.
-
-**The testbed**, `scripts/dvr-testbed.sh`: a second app, `com.kepyur.app.test`, with made-up recordings, on a display of its own
-(scrcpy 4), so the user's app and recordings are not touched. `scripts/pair_check.py` makes the numbered videos and reads the numbers off a recording or a
-screenshot. The phone must be awake for it; its own screen lights up for half a second and is then dark. `clean` removes the app and what it enhanced.
 
 ## Scan screen and spectrum
 
