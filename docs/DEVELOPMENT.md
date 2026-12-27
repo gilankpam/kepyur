@@ -1248,3 +1248,34 @@ The candidates around it:
 - 2 s keeps 28 % more of it;
 - a ceiling of 8 s has 11 % fewer steps and 1 % more time over it, one of 2 s steps for every lap;
 - 10 or 30 s to count as held keep 7 or 19 % more.
+
+## Trial: fpvDROID's decoder with ours on top (branch `spike/fpvdroid-module`)
+
+Can fpvDROID's analog decoder replace ours, with only what it lacks kept by us? It is a submodule at v1.3.1
+(`third_party/fpvDROID`); `native/layered/` puts 10 MS/s, the ridge demodulator, the click repair and the stuck-lock check
+around it. **The app does not use it.** The desktop build has it where the submodule is checked out:
+
+    git submodule update --init third_party/fpvDROID
+    kp_layered ours|module|layered REC.cs16 --fs F --centre F --offset F [--b REC-b.cs16] [--boost] [--cnr DB] ...
+
+**It is not level with ours, so it does not replace it.** Measured on a PC, 1.5 to 2.6 s a run, with Weak signal boost:
+
+| Lines locked, mean | Ours | fpvDROID alone | With ours on top |
+|---|---|---|---|
+| PAL 20 MS/s, noise added (15 runs) | 97.6 % | 81.8 % | 97.6 % |
+| PAL 40 MS/s, noise added (9) | 92.3 % | 90.5 % | 92.8 % |
+| NTSC, noise added (12) | 95.1 % | 94.7 % | 95.1 % |
+| Weak, two antennas (7) | 93.5 % | 92.7 % | 93.4 % |
+| Very weak, two antennas (10) | 54.6 % | 20.4 % | 58.4 % |
+| 10 MS/s (5) | 95.5 % | does not take it | 95.2 % |
+
+- **It needs a patch inside.** On top alone, PAL at 20 MS/s came to 94.1 %, 58.3 % at worst. `layered/fpvdroid.patch` gives
+  it our learnt sync depth and channel filter rule; CMake puts it on a copy, the submodule stays as it is.
+- **More colour noise.** On weak signals with two antennas the colour changes 1.5 to 1.7 times as much from frame to frame
+  (home-20, home-40, indoor-night, gone-for-good-20, snow20, snow40, one start each). Taking #64 (colour noise by place)
+  out of ours makes up 5 to 35 % of that. The rest is not explained.
+- **No clear CPU gain with the boost on**: from 8 % less than ours to 18 % more (10 MS/s). With it off, 1 to 15 % less.
+- Very weak signals go both ways: far-5765 has a picture at starts where ours has a poor one, far-5770 the other way round.
+- Left out: brightness, contrast and saturation, the DVR's notes, holes inside a bank. A stuck lock makes a new decoder,
+  which forgets the levels it had learnt.
+- Not tried: a phone, the Quest, the browser, 16-bit floats, live reception.

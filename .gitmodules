@@ -5,3 +5,6 @@
 [submodule "third_party/libusb"]
 	path = third_party/libusb
 	url = https://github.com/libusb/libusb.git
+[submodule "third_party/fpvDROID"]
+	path = third_party/fpvDROID
+	url = https://github.com/Auburn/fpvDROID.git

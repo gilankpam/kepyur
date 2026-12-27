@@ -1,0 +1,139 @@
+diff --git a/native/dsp/channel_filter.cpp b/native/dsp/channel_filter.cpp
+index 2377372..5c3a6eb 100644
+--- a/native/dsp/channel_filter.cpp
++++ b/native/dsp/channel_filter.cpp
+@@ -57,10 +57,16 @@ void ChannelFilter::steer(const Sync &s, double seconds) {
+     }
+     return;
+   }
+-  // (no depth worth the name seen yet: as wide as for the transmitter that swings widest, which costs the others
+-  // some of the gain and breaks no picture)
+-  const float by_levels = _depth >= kMinDepth ? std::clamp(std::round(kDepths * _depth), kMinMhz, kMaxMhz) : kMaxMhz;
+-  const float by_spectrum = _tip_reach > 0 ? std::min(std::round(2 * (_tip_reach + kTipRoomMhz)), kMaxMhz) : 0.f;
++  // kepyur: a depth from clean lines is the transmitter's own, and the filter goes by it alone, smoothed like the levels:
++  // where a fade ends it reads too deep for a few ms, and the deepest seen would keep that. The deepest seen and the
++  // spectrum are for a watch that has had no clean lines yet (kUnknownMhz: nor a depth worth the name).
++  if (s.depth_ref > 0)
++    _ref = _ref > 0 ? _ref + static_cast<float>(std::min(1.0, seconds / kSmoothS)) * (s.depth_ref - _ref) : s.depth_ref;
++  const bool known = _ref >= kMinDepth;
++  const float deep = known ? _ref : _depth;
++  const float by_levels = deep >= kMinDepth ? std::clamp(std::round(kDepths * deep), kMinMhz, kMaxMhz) : kUnknownMhz;
++  const float by_spectrum =
++      !known && _tip_reach > 0 ? std::min(std::round(2 * (_tip_reach + kTipRoomMhz)), kMaxMhz) : 0.f;
+   const float w = std::max(by_levels, by_spectrum);
+   if (width <= 0 || std::fabs(w - width) >= 2) want.width = w;
+   if (width <= 0 || std::fabs(_at - want.centre) > 0.5f) want.centre = std::round(_at * 4) / 4;
+diff --git a/native/dsp/channel_filter.h b/native/dsp/channel_filter.h
+index a5fd254..0d36172 100644
+--- a/native/dsp/channel_filter.h
++++ b/native/dsp/channel_filter.h
+@@ -149,6 +149,8 @@ private:
+   // retune(): the filter in use
+   float _width = 0, _centre = 0;
+   float _taps[kTaps] = {};
++  static constexpr float kUnknownMhz = 8;  // kepyur
++  float _ref = 0;  // kepyur: Sync::depth_ref, smoothed (0: none yet)
+   // look(): where the carrier goes, by the spectrum of the stream as the filter's mixer has it
+   CarrierSpan _carrier;
+ };
+diff --git a/native/dsp/sync_levels.cpp b/native/dsp/sync_levels.cpp
+index c50ca9c..b39d6aa 100644
+--- a/native/dsp/sync_levels.cpp
++++ b/native/dsp/sync_levels.cpp
+@@ -50,6 +50,7 @@ std::optional<LevelPair> SyncLevels::survey(const std::vector<float> &buf, size_
+ }
+ 
+ void SyncLevels::acquired(float sgn, float tip_a, float blank_a) {
++  _depth_n = _off = 0;
+   sign = sgn;
+   tip = tip_a;
+   blank = blank_a;
+@@ -156,6 +157,11 @@ void SyncLevels::measure(const SampleRings &R, double ls) {
+   if (!mean(R, ls + kTipUs[0] * us, ls + kTipUs[2] * us, t)) return;
+   if (!mean(R, ls + kPorchUs[0] * us, ls + kPorchUs[2] * us, b)) return;
+   if (b - t < 0.05f) return;
++  if (depth_known() && std::fabs(b - t - _depth) > kDepthOff * _depth) {
++    if (++_off < kDepthLines) return;
++    _depth_n = 0;
++  }
++  _off = 0;
+   const float et = t - tip, eb = b - blank, e = 0.5f * (et + eb);
+   const float a = !settled() ? 0.1f : _fast > 0 || (_follow && sliding()) ? 0.25f : 1.f / 64;
+   if (_fast > 0) _fast--;
+@@ -163,6 +169,10 @@ void SyncLevels::measure(const SampleRings &R, double ls) {
+   blank += a * eb;
+   thr = 0.5f * (tip + blank);
+   _gated++;
++  if (_follow && settled()) {
++    _depth_n = std::min(_depth_n + 1, kDepthLines);
++    _depth += (b - t - _depth) / static_cast<float>(_depth_n);
++  }
+   // this line into what the next ones go by
+   _scatter += ((e - _drift) * (e - _drift) - _scatter) / kScatterLines;
+   _drift += (e - _drift) / kDriftLines;
+@@ -171,7 +181,7 @@ void SyncLevels::measure(const SampleRings &R, double ls) {
+ LineLevels SyncLevels::look(const SampleRings &R, double ls) {
+   if (!_follow) return {};
+   const double us = 1e-6 * _fs;
+-  const float depth = blank - tip;
++  const float depth = depth_known() ? _depth : blank - tip;
+   float t0, t1, b0, b1, front;
+   if (depth < 0.2f || !mean(R, ls - kFrontUs[0] * us, ls - kFrontUs[1] * us, front) ||
+       !mean(R, ls + kTipUs[0] * us, ls + kTipUs[1] * us, t0) || !mean(R, ls + kTipUs[1] * us, ls + kTipUs[2] * us, t1) ||
+@@ -183,7 +193,7 @@ LineLevels SyncLevels::look(const SampleRings &R, double ls) {
+   const float t = 0.5f * (t0 + t1), b = 0.5f * (b0 + b1);
+   const bool pulse = std::fabs(t1 - t0) < 0.2f * depth && std::fabs(b1 - b0) < 0.2f * depth &&
+                      std::fabs(front - b) < 0.3f * depth && std::fabs(b - t - depth) < 0.3f * depth;
+-  if (!pulse || std::fabs(t - tip) <= 0.25f * depth || std::fabs(b - blank) <= 0.25f * depth) {
++  if (!pulse || std::fabs(0.5f * (t - tip + b - blank)) <= 0.25f * depth) {
+     if (pulse || ++_gap > 4) _run = 0;
+     return {};
+   }
+diff --git a/native/dsp/sync_levels.h b/native/dsp/sync_levels.h
+index fbeced3..e7982d1 100644
+--- a/native/dsp/sync_levels.h
++++ b/native/dsp/sync_levels.h
+@@ -81,6 +81,9 @@ public:
+ 
+   // The sync-gated measurement has settled. Until it has, every sample of the sync path goes to track().
+   bool settled() const { return _gated >= kSettle; }
++  // kepyur: how far apart the levels are is the transmitter's own and stays, where they slide and jump: it is learnt. A
++  // line whose tip and porch are not that far apart has noise in one of them and moves nothing.
++  bool depth_known() const { return _depth_n >= kDepthLines; }
+   void track(float m);
+   // A locked line began at ls, one of the picture's or, while no field is known, any, with its sync at the kept levels:
+   // they follow it, fast while they slide.
+@@ -113,6 +116,10 @@ private:
+   // of such an average.
+   static constexpr int kDriftLines = 8, kScatterLines = 32;
+   static constexpr float kSlideSigmas = 3;
++  // kepyur: the depth is learnt over so many lines; a line off it by more than this much of it moves nothing, unless so
++  // many in a row are (then it is learnt anew).
++  static constexpr int kDepthLines = 64;
++  static constexpr float kDepthOff = 0.25f;
+ 
+   // The histograms of survey and track: kBins bins over [kLo, kHi) MHz, by the polarity.
+   static constexpr int kBins = 800;
+@@ -132,6 +139,8 @@ private:
+   float _drift = 0, _scatter = 0;
+   int _run = 0, _gap = 0;             // lines that have said the levels moved, and lines since that could not say
+   float _run_tip = 0, _run_blank = 0;  // the levels they said (their mean)
++  float _depth = 0;                    // kepyur: the sync's depth, the mean over ...
++  int _depth_n = 0, _off = 0;          // ... so many lines; and lines in a row that were off it
+ };
+ 
+ }  // namespace kp
+diff --git a/native/dsp/video.cpp b/native/dsp/video.cpp
+index cbebdee..3392b85 100644
+--- a/native/dsp/video.cpp
++++ b/native/dsp/video.cpp
+@@ -350,7 +350,8 @@ private:
+     count_line(locked);
+     sync_read = o.hold ? SyncReading::of(sync_now(), ls, fs, std_->fsc) : std::nullopt;
+     LineLevels sync;
+-    if (!hold.holding()) {  // (held by the fold, the levels are the fold's)
++    // (held by the fold the levels are the fold's, but for a line whose sync is as deep as it should be: kepyur)
++    if (!hold.holding() || levels.depth_known()) {
+       const float was = levels.tip;
+       sync = levels.look(R, ls);
+       if (sync.jumped) {
