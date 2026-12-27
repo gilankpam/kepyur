@@ -1306,6 +1306,12 @@ Measured on a PC, 1.5 to 2.6 s a run, with Weak signal boost (`module` in this t
      the carrier 1 MHz off the channel's middle a test signal has 0.74 to 0.9 of its colour, ours likewise. Our lower size for
      the colour killer there is not needed: theirs lets smaller bursts through (`pal-10`, the weaker antenna alone: no picture
      with an eighth of its rows grey, where ours had 5 % and before that 85).
+- **On an arm64 core** it counts in 16-bit floats at 20 and 40 MS/s, 10 MS/s is brought up in 32-bit ones. Against 32-bit
+  throughout the pictures are 0.12 of 255 apart at most on the mean (0.23 with contrast and saturation at 100), and no
+  reading for the notes differs (ctest `half`: 10, 20 and 40 MS/s, 20 and 5 dB, boost on and off, the sliders at both ends).
+  ARM instructions, counted in an emulator over 0.4 s of six takes, one antenna and two, boost on and off, with notes and
+  without: 14 % fewer to 3 % more than ours, most of them fewer. That is no time: how long it takes on a phone or a Quest
+  was not measured yet.
 - **Enhance** on its recordings (`scripts/dvr-score.sh`, 36 clips made weak, 4 s each, against `OLD=1`; 2026-12-28): of the
   carrier over the noise the notes say the same cell by cell, so its table stays as it was fitted. Where there is a picture (the cleanest
   40 % of each clip) it gains as much as before: 2.35 dB for 2.36, SSIM 0.090 for 0.082. Over whole clips 2.6 dB for 3.4 and
