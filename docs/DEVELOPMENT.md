@@ -764,8 +764,8 @@ The same engine and the same screens, in other places:
 - One headset, one camera (PAL), one place, on a desk. Not tried: a flight, NTSC live, passthrough off, a recording over 5 minutes, the Quest 3.
 - Tested as rules only, not on the headset: the headset asleep while it records, another channel or a scan, a kill.
 - Share offers what Horizon has: a chat and its gallery, on this one.
-- The picture rests as long as the Recordings window exists. If Horizon can cover or minimise it without closing it, the picture would stand still
-  behind it with no warning: not looked at.
+- The picture rests as long as the Recordings page is there. When Horizon stops its window (another app over it) the page closes, so the picture goes on:
+  written from Android's rules, not seen on the headset. A window covered but not stopped would still leave the picture still, with no warning.
 
 ## Scan screen and spectrum
 

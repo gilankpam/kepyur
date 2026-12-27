@@ -52,9 +52,11 @@ class QuestStripTest {
 
     @Test fun record_pill_is_beside_its_button() {   // wherever the strip is, and clear of all else
         val yn = listOf(false, true)
+        val longest = endMessage(EndedBy.ERROR, "the video could not be finished", 0.0)   // of native/dvr's and Dvr's reasons
+        val w = 22 + longest.length * 14 * 0.6f   // as RecordPill draws it (IBM Plex Mono: 0.6 of its size wide)
         for (pos in Pos.values()) for (plate in yn) for (wide in yn) for (pill in yn) {
             val l = hudLayout(pos, 2, plate, wide); val y = stripCentre(pos, pill)
-            val rec = Box(REC_PILL_L, y - PILL_H / 2, REC_PILL_L + 360, y + PILL_H / 2)   // 360: its longest message
+            val rec = Box(REC_PILL_L, y - PILL_H / 2, REC_PILL_L + w, y + PILL_H / 2)
             val at = "$pos plate $plate wide $wide pill $pill"
             for (o in listOf(l.readout, l.picture, l.stats, Box(540f, y - 20, 948f, y + 20))) assertFalse("$at $o", over(rec, o))
             assertFalse(at, pill && over(rec, pillBox(l)))

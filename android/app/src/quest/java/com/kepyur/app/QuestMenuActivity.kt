@@ -68,6 +68,8 @@ class QuestMenuActivity : Activity() {
     override fun onStart() { super.onStart(); QuestXr.setMenuOpen(true) }
     override fun onStop() {
         if (shown === this) QuestXr.setMenuOpen(false)   // not when a newer window has taken over
+        // Out of sight (another app over it) the recordings go: the live picture rests while they are there. Now, onDestroy can come late.
+        if (page == Page.RECORDINGS) { QuestActivity.live?.let(::leave); finish() }
         super.onStop()
     }
 

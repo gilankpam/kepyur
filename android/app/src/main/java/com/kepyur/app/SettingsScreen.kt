@@ -9,12 +9,12 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-/** Full-screen sheet: Video, Link status, DVR (where it records: [free], the storage's bytes), About (the Stats are in its developer tools). Changes apply and save at once; [onChanged] gets the pref's key. */
+/** Full-screen sheet: Video, Link status, DVR ([free]: the storage's bytes), About (the Stats are in its developer tools). Changes apply and save at once; [onChanged] gets the pref's key. */
 class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, private val adapter: () -> String,
                      private val onChanged: (key: String) -> Unit, private val onUsbTest: () -> Unit,
                      private val onCopyLog: () -> Unit,
                      onBack: () -> Unit, quest: Boolean, private val statsOn: Boolean, private val onStats: (Boolean) -> Unit,
-                     private val free: (() -> Long)? = null, private val onRecordings: (() -> Unit)? = null,
+                     private val free: () -> Long, private val onRecordings: (() -> Unit)? = null,
                      private val rateInUse: () -> Double = { 0.0 }) : LinearLayout(ctx) {
     private val d = { v: Float -> ctx.dpi(v) }
     private val adapterText = label(ctx, adapter(), 13f, 400, K.TEXT2)
@@ -48,13 +48,13 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
 
         val body = LinearLayout(ctx)
         val navCol = LinearLayout(ctx).apply { orientation = VERTICAL; setPadding(0, d(8f), 0, 0) }
-        listOfNotNull("Video", "Link status", if (free != null) "DVR" else null, "About").forEachIndexed { i, t -> navCol.addView(navItem(i, t), LayoutParams(-1, d(48f))) }
+        listOf("Video", "Link status", "DVR", "About").forEachIndexed { i, t -> navCol.addView(navItem(i, t), LayoutParams(-1, d(48f))) }
         body.addView(navCol, LayoutParams(d(188f), -1))
         body.addView(View(ctx).apply { setBackgroundColor(K.LINE) }, LayoutParams(1, -1))
         body.addView(scroll, LayoutParams(0, -1, 1f))
         addView(body, LayoutParams(-1, 0, 1f))
 
-        sections.add(video(quest)); sections.add(linkStatus(quest)); if (free != null) sections.add(dvr(quest, free)); sections.add(about(version))
+        sections.add(video(quest)); sections.add(linkStatus(quest)); sections.add(dvr(quest)); sections.add(about(version))
         show(0)
     }
 
@@ -171,7 +171,7 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
             toggle("Show link status on video", prefs.readout, "readout") { prefs.readout = it }))
     }
 
-    private fun dvr(quest: Boolean, free: () -> Long) = page("DVR", "Records the picture you see. $REC_WHERE").apply {
+    private fun dvr(quest: Boolean) = page("DVR", "Records the picture you see. $REC_WHERE").apply {
         val room = TextView(context).apply {
             text = qualityText(prefs.dvrMbit, free(), prefs.autoEnhance); typeface = Fonts.sans(context, 400); textSize = 13f; setTextColor(K.TEXT2); setLineSpacing(0f, 1.2f)
         }

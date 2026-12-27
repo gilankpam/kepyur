@@ -91,7 +91,6 @@ open class MainActivity : Activity() {
     private lateinit var controls: Controls
     private lateinit var sliders: PictureSliders   // the phone's; the Quest's are in its strip
     internal var statsOn = false   // not saved
-    internal open val records get() = true   // it has the record button and the recordings
     internal var dvr: Dvr? = null; private set
     internal var gallery: GalleryScreen? = null; private set
     private var player: PlayerScreen? = null   // over the gallery
@@ -550,7 +549,7 @@ open class MainActivity : Activity() {
         // and a scan's (or Stop's) pick is remembered like the user's own
         if (key != lastWatchKey && watching != null) { tracker.tuned(SystemClock.elapsedRealtime()); prefs.remember(watching) }
         lastWatchKey = key
-        val v = tracker.update(rs, SystemClock.elapsedRealtime(), frozen, state).let { if (resting) atRest(it) else it }
+        val v = tracker.update(rs, SystemClock.elapsedRealtime(), frozen, state).let { if (resting && !frozen) atRest(it) else it }
         showHud(v, rs)
         staticView.running = v.showStatic
         // the usb test runs idle: the panel stays out of its way
@@ -696,14 +695,12 @@ open class MainActivity : Activity() {
         for (v in listOf(glow, hud)) pictureLayer.addView(v, FrameLayout.LayoutParams(-1, -1))
         root.addView(pictureLayer, FrameLayout.LayoutParams(-1, -1))
         controls = Controls(this, { openScan() }, { prefs.readout = !prefs.readout; settingChanged("readout") },
-            if (records) ({ openGallery() }) else null, { openSettings() }, { openSliders() }, { drawHud() })
+            { openGallery() }, { openSettings() }, { openSliders() }, { drawHud() })
         controls.setHud(prefs.readout)
         root.addView(controls, FrameLayout.LayoutParams(-2, -2))
-        if (records) {
-            pill = RecordPill(this) { dvr?.tap() }.also {
-                root.addView(it, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
-                dvr = Dvr(this, prefs, it)
-            }
+        pill = RecordPill(this) { dvr?.tap() }.also {
+            root.addView(it, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
+            dvr = Dvr(this, prefs, it)
         }
         sliders = PictureSliders(this, { i, v -> prefs.setLook(i, v); look() }, { prefs.wide = it; placePicture() }, { sliders.hide() })
         root.addView(sliders, FrameLayout.LayoutParams(-1, -1))
@@ -832,7 +829,7 @@ open class MainActivity : Activity() {
 
     internal fun newSettings(ctx: Context, quest: Boolean = false): SettingsScreen {
         return SettingsScreen(ctx, prefs, version(), { if (state == AppState.NO_ADAPTER) "No adapter" else adapterLabel() }, { settingChanged(it) }, { startUsbTest() }, { copyLog(ctx) },
-            { settingsBack() }, quest, statsOn, { statsOn = it; drawHud() }, dvr?.recordings?.let { it::freeBytes },
+            { settingsBack() }, quest, statsOn, { statsOn = it; drawHud() }, dvr!!.recordings::freeBytes,
             if (menusOpenRecordings) ({ openGallery() }) else null) { lastRs?.watchMsps ?: 0.0 }
     }
 

@@ -10,10 +10,10 @@ import android.widget.TextView
 
 const val CONTROLS_W = 150f   // dp
 
-/** Channels / HUD / Recordings (where there are any: [onRecordings]) / Settings / Picture, shown by a tap on the picture: fade in, stay 4 s (restarted by reveal), fade out;
+/** Channels / HUD / Recordings / Settings / Picture, shown by a tap on the picture: fade in, stay 4 s (restarted by reveal), fade out;
  *  a second tap fades them out at once. */
 class Controls(ctx: Context, private val onChannels: () -> Unit, private val onHud: () -> Unit,
-               private val onRecordings: (() -> Unit)?, private val onSettings: () -> Unit, private val onPicture: () -> Unit, private val onShown: () -> Unit) : LinearLayout(ctx) {
+               private val onRecordings: () -> Unit, private val onSettings: () -> Unit, private val onPicture: () -> Unit, private val onShown: () -> Unit) : LinearLayout(ctx) {
     private val channel = TextView(ctx).apply {
         typeface = Fonts.mono(ctx, 600); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f); setTextColor(K.TEXT); maxLines = 1
     }
@@ -55,7 +55,7 @@ class Controls(ctx: Context, private val onChannels: () -> Unit, private val onH
             }
         }
         hudIcon = item(R.drawable.ic_eye, 52f, "HUD, on", onHud) { word("HUD") }.getChildAt(0) as ImageView
-        if (onRecordings != null) item(R.drawable.ic_recordings, 52f, "Recordings", onRecordings) { word("Recordings") }
+        item(R.drawable.ic_recordings, 52f, "Recordings", onRecordings) { word("Recordings") }
         item(R.drawable.ic_gear, 52f, "Settings", onSettings) { word("Settings") }
         item(R.drawable.ic_sliders, 52f, "Picture", onPicture) { word("Picture") }
     }

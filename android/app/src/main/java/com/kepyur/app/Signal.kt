@@ -20,7 +20,7 @@ data class VideoState(val channel: String, val antennas: List<AntennaRow>, val f
                       val lat: String, val latTone: Tone, val edge: Tone, val pulse: Boolean,  // edge: all four sides
                       val pill: Pill?, val showStatic: Boolean)
 
-/** While the picture is not decoded (rests) nothing of it is news: no warning, no pill, no static. (The Quest shows it beside the recordings.) */
+/** While the picture is not decoded (rests) nothing of it is news: no warning, no pill, no static. Not for a missing adapter: that is. (The Quest shows it beside the recordings.) */
 fun atRest(v: VideoState): VideoState = v.copy(antennas = emptyList(), edge = Tone.NONE, pulse = false, pill = null, showStatic = false)
 
 /** A camera's own rate, pictures a second: after a stall the fields that waited come at once, and one reading is higher. */

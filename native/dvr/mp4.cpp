@@ -244,7 +244,7 @@ bool Mp4Writer::add(std::span<const uint8_t> x, uint64_t pts90k, bool key) {
   // (finish_mp4() ends the video at the first picture that is not later, and has none without the parameters: said now,
   // while the pilot can do something about it, and not after the flight)
   if (!_bytes) return _error = "the encoder gave no parameters", false;
-  if (static_cast<int64_t>(pts90k) <= _last) return _error = "the encoder gave the pictures out of order", false;
+  if (static_cast<int64_t>(pts90k) <= _last) return _error = "the pictures came out of order", false;
   const Sample s{static_cast<uint32_t>(b.size()) | (key ? kKey : 0), pts90k};
   if (!put(_mp4, b.data(), b.size()) || !put(_index, &s, sizeof s)) return false;
   _bytes += b.size(), _index_bytes += sizeof s, _last = static_cast<int64_t>(pts90k);

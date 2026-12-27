@@ -244,7 +244,7 @@ class QuestActivity : MainActivity() {
         main.post { prefs.screenSpots = ScreenSpots(follow, spots.toList()); strip() }
     }
     fun onXrLook(which: Int, to: Int) { main.post { prefs.setLook(which, to); look(); strip() } }
-    fun onXrRecord() { main.post { dvr?.tap(); showPill(); strip() } }
+    fun onXrRecord() { main.post { dvr?.tap(); strip() } }
     fun onXrRatio(wide: Boolean) { main.post { prefs.wide = wide; placePicture(); drawHud() } }
     fun onXrStrip(shown: Boolean, zone: Int, sliders: Boolean) {
         main.post { this.zone = zone; bar.show(shown, zone, sliders); strip(); drawHud() }
