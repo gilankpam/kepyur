@@ -91,10 +91,10 @@ open class MainActivity : Activity() {
     private lateinit var sliders: PictureSliders   // the phone's; the Quest's are in its strip
     internal var statsOn = false   // not saved
     internal open val records get() = true   // it has the record button and the recordings
-    private var dvr: Dvr? = null
+    internal var dvr: Dvr? = null; private set
     private var gallery: GalleryScreen? = null
     private var player: PlayerScreen? = null   // over the gallery
-    private var pill: RecordPill? = null   // null too: the Quest
+    internal var pill: RecordPill? = null; private set
     private lateinit var staticView: StaticView
     private val tracker = SignalTracker()
     private var lastWatchKey = ""
@@ -519,6 +519,7 @@ open class MainActivity : Activity() {
             if (state == AppState.RUNNING) render(Native.status())
             else if (frozen) renderFrozen()
             dvr?.poll(if (state == AppState.RUNNING) lastRs?.watch else null)
+            showPill()
             updateRest()
             // (without an adapter; or what it waited for is over. Not in flight: it asks Android about every recording)
             if (dvr != null && !hidden && !Enhancer.watching && !Enhancer.recording && ++polls % 20 == 0) Enhancer.poke(this@MainActivity)
@@ -954,13 +955,13 @@ open class MainActivity : Activity() {
     }
 
     /** The record button is there with the live picture (Settings and the like lie over it). */
-    private fun showPill() = pill?.run {
+    internal open fun showPill() { pill?.run {
         dotOnly = isInPictureInPictureMode
         visibility = if (carded || panelShown) View.GONE else View.VISIBLE
         val (end, top) = if (dotOnly) dpi(4f) to 0 else pillAt(fit, dp(1f))
         val lp = layoutParams as FrameLayout.LayoutParams
         if (lp.marginEnd != end || lp.topMargin != top) { lp.marginEnd = end; lp.topMargin = top; layoutParams = lp }
-    }
+    } }
 
     private var controlsMargin = 0
 

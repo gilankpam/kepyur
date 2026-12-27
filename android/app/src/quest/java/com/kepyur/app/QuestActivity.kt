@@ -38,7 +38,6 @@ class QuestActivity : MainActivity() {
     private lateinit var backing: View   // black over the picture while the status card is up: no last frame around it
     private lateinit var bar: QuestBar
     private var zone = 0   // what a hand points at or holds (strip_hands.hpp's Zone)
-    override val records get() = false   // shortcut: the phone's only for now, needs its place in the strip
     override val hudPos get() = sideHeld(zone) ?: super.hudPos   // (all around the picture is placed for it)
     override val hudFrom get() = if (sideHeld(zone) != null) super.hudPos else null
     override val hudHot get() = zone == ZONE_HUD
@@ -92,7 +91,16 @@ class QuestActivity : MainActivity() {
         card.scaleX = l.picture.h / (CARD_W * 3 / 4); card.scaleY = card.scaleX   // the picture's place, at 16:9 its middle; its words with it
         glow.place(SHEET_ON_OVERLAY, l.picture, GLOW_QUEST)
         strip()
+        showPill()
     }
+
+    /** Beside the picture, and seen by itself: the button is in the strip. (With the menu open too.) */
+    override fun showPill() { pill?.run {
+        visibility = if (recPillShown(on, says, carded)) View.VISIBLE else View.GONE
+        val end = OVERLAY_W - px(pictureBox(prefs.wide).r); val top = px(recPillBottom(posOf(prefs.readoutPos), plate)) - context.dpi(PILL_MIDDLE + PILL_H / 2)
+        val lp = layoutParams as FrameLayout.LayoutParams
+        if (lp.marginEnd != end || lp.topMargin != top) { lp.marginEnd = end; lp.topMargin = top; layoutParams = lp }
+    } }
 
     private fun strip() {
         val v = lastHud?.first?.takeUnless { carded }
@@ -104,6 +112,7 @@ class QuestActivity : MainActivity() {
         val (b, c, s) = look
         QuestXr.setStrip(y, hud.l, hud.t, hud.r, hud.b, !carded, b, c, s, prefs.wide)
         bar.picture(!carded, look, prefs.wide)
+        bar.record(dvr?.on == true)
         bar.set(y, prefs.screenSpots.follow, if (prefs.passthrough) prefs.passthroughPct else 0, room)
     }
 
@@ -224,6 +233,7 @@ class QuestActivity : MainActivity() {
         main.post { prefs.screenSpots = ScreenSpots(follow, spots.toList()); strip() }
     }
     fun onXrLook(which: Int, to: Int) { main.post { prefs.setLook(which, to); look(); strip() } }
+    fun onXrRecord() { main.post { dvr?.tap(); showPill(); strip() } }
     fun onXrRatio(wide: Boolean) { main.post { prefs.wide = wide; placePicture(); drawHud() } }
     fun onXrStrip(shown: Boolean, zone: Int, sliders: Boolean) {
         main.post { this.zone = zone; bar.show(shown, zone, sliders); strip(); drawHud() }

@@ -10,7 +10,7 @@ class QuestStripTest {
             val at = "$pos plate $plate pill $pill"
             val l = hudLayout(pos, 2, plate)
             val y = stripCentre(pos, pill)
-            val strip = Box(540f, y - 20, 900f, y + 20)
+            val strip = Box(492f, y - 20, 900f, y + 20)
             assertFalse(at, over(strip, l.readout) || over(strip, l.picture))
             assertFalse(at, pill && over(strip, pillBox(l)) || over(strip, l.stats))
             assertTrue(at, strip.t > 0 && strip.b < SHEET_H)
@@ -48,5 +48,26 @@ class QuestStripTest {
         assertEquals(Corner(right = true, bottom = true, held = true), cornerAt(28))
         for (z in listOf(0, 7, 12, 20, 29)) assertNull("$z", cornerAt(z))
         for (z in 21..28) { assertNull(sideHeld(z)); assertNull(sliderHeld(z)) }
+    }
+
+    @Test fun record_pill_is_clear_of_all_else() {
+        val yn = listOf(false, true)
+        for (pos in Pos.values()) for (plate in yn) for (wide in yn) for (pill in yn) {
+            val l = hudLayout(pos, 2, plate, wide); val b = recPillBottom(pos, plate); val y = stripCentre(pos, pill)
+            val rec = Box(l.picture.r - 360, b - PILL_H, l.picture.r, b)   // 360: its longest message
+            val at = "$pos plate $plate wide $wide pill $pill"
+            for (o in listOf(l.readout, l.stats, pillBox(l), Box(492f, y - 20, 900f, y + 20))) assertFalse(at, over(rec, o))
+            assertTrue(at, rec.t > 0 && rec.b <= l.picture.t - 26)
+        }
+    }
+
+    @Test fun record_pill_only_when_it_has_something_to_say() {
+        assertTrue(recPillShown(on = true, says = false, carded = false)); assertTrue(recPillShown(on = false, says = true, carded = false))
+        assertFalse(recPillShown(on = false, says = false, carded = false)); assertFalse(recPillShown(on = true, says = false, carded = true))
+    }
+
+    @Test fun record_zone() {   // strip_hands.hpp's Zone
+        assertEquals(29, ZONE_RECORD); assertNull(cornerAt(ZONE_RECORD)); assertNull(sideHeld(ZONE_RECORD)); assertNull(sliderHeld(ZONE_RECORD))
+        assertEquals(listOf("Record", "Stop recording"), listOf(false, true).map(::recordLabel))
     }
 }

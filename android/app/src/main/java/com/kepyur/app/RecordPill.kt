@@ -7,8 +7,8 @@ import android.graphics.RectF
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 
-private const val REC = 0xFFFF4B3E.toInt()
-private const val REC_FILL = 0xFFD8352A.toInt()   // white on it: 4.7 : 1
+internal const val REC = 0xFFFF4B3E.toInt()
+internal const val REC_FILL = 0xFFD8352A.toInt()   // white on it: 4.7 : 1
 private const val GROUND = 0xD6040608.toInt()     // as the status pill's
 const val PILL_TOUCH = 48f   // dp, both ways at least
 const val PILL_MIDDLE = 19f  // dp: what is drawn, from the top of that
@@ -19,7 +19,8 @@ const val PILL_H = 26f       // dp: as high as it is drawn
 class RecordPill(ctx: Context, onTap: () -> Unit) : View(ctx) {
     private var state = PillState.NO_PICTURE
     private var text = "REC"
-    private var says = false
+    var says = false; private set   // what became of the last one
+    val on get() = state == PillState.ON
     /** In picture in picture: a red dot while recording, nothing else. */
     var dotOnly = false
         set(v) { if (v != field) { field = v; requestLayout(); invalidate() } }
