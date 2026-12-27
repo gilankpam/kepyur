@@ -65,9 +65,11 @@ Zone zone_at(Aim a, const StripIn& in, bool sliders, float reach) {
             return (a.x < 630 ? in.wide : a.x > 782) ? kWide : kNarrow;   // (its name: as it is)
         }
     if (in.hud.r > in.hud.l && a.x > in.hud.l - 8 && a.x < in.hud.r + 8 && a.y > in.hud.t - 8 && a.y < in.hud.b + 8) return kHud;
+    const bool on_strip = std::fabs(a.y - in.y) <= 38;   // it is 32 high; some to spare
+    if (in.video && on_strip && a.x > 484 && a.x <= 530) return kRecord;   // (before the corners: a small picture's reaches over half of it)
     if (in.video) for (int i = 0; i < 4; ++i)
         if (const At c = corner_at(i, in); std::fabs(a.x - c.x) < reach && std::fabs(a.y - c.y) < reach) return Zone(kCorner + i);
-    if (std::fabs(a.y - in.y) > 38) return kNowhere;   // it is 32 high; some to spare
+    if (!on_strip) return kNowhere;
     if (a.x > 530 && a.x <= 584) return in.video ? kPicture : kNowhere;
     if (a.x > 584 && a.x < 640) return in.room ? kOpacity : kNowhere;
     if (a.x >= 640 && a.x <= 800) return kHandle;
@@ -181,6 +183,7 @@ StripOut StripHands::update(const HandIn hands[2], const Pose* known, Hang& hang
                 case kNarrow: case kWide:
                     if ((zone == kWide) != in.wide) out.wide = zone == kWide;
                     break;
+                case kRecord: out.record = true; break;
                 case kHud:
                     held_by_ = i;
                     took_ = zone;

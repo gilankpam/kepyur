@@ -512,6 +512,31 @@ static void corner_is_found_from_far_away() {   // it looks small from there
     puts("ok corner_is_found_from_far_away");
 }
 
+static void record_button() {
+    Rig r;
+    assert(r.step(r.at(512, 775, kOpen)).zone == kRecord);
+    assert(r.step(r.at(512, 700, kShut)).record);   // the ray swings as the fingers close
+    for (int i = 0; i < 20; ++i) assert(!r.step(r.at(512, 775, kShut)).record);   // held: once
+    assert(!r.hands.holding());
+    r.step(r.at(512, 775, kOpen));
+    assert(r.step(r.at(512, 775, kShut)).record);
+    r.step(r.at(560, 775, kOpen));
+    assert(!r.step(r.at(560, 775, kShut)).record);   // its neighbour's
+    Rig card;
+    card.in.video = false;   // the status card is up
+    assert(card.step(card.at(512, 775, kOpen)).zone == kNowhere);
+    assert(!card.step(card.at(512, 775, kShut)).record);
+    puts("ok record_button");
+}
+
+static void record_button_by_a_small_picture() {   // the corner's reach grows over half of it
+    Rig r({false, {0, 0, 5}});
+    r.head.p = add(r.head.p, pointer::rotate(r.head.q, {0, 0, 5}));
+    assert(r.step(r.at(496, 775, kOpen)).zone == kRecord);
+    assert(r.step(r.at(460, 750, kOpen), {}, 200).zone == kCorner + 2);
+    puts("ok record_button_by_a_small_picture");
+}
+
 int main() {
     shows_and_goes();
     low_or_facing_hands_do_nothing();
@@ -542,4 +567,6 @@ int main() {
     small_picture_can_grow();
     corner_is_found_from_far_away();
     resized_from_elsewhere_in_the_room();
+    record_button();
+    record_button_by_a_small_picture();
 }

@@ -48,6 +48,8 @@ class XrScreen {
     bool take_look(int& which, int& to);
     // The ratio a hand has picked, once each: 1 is 16:9; -1: none.
     int take_wide();
+    // A pinch took the record button, once each.
+    bool take_record();
     // The camera's rate (pictures a second, 0: not known): the headset's refresh follows it.
     void follow_video(int fps);
     // From a picture posted to its layer until the panel lights it (ms, from one headset's measurement; 0 before

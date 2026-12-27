@@ -94,6 +94,7 @@ struct XrScreen::Impl {
     StripIn strip_in{776, false, 0};   // as set_strip was last given it
     std::atomic<bool> menu_open{false};
     int look = -1, look_to = 0, new_wide = -1, opacity = -1, hud = -1;   // set by a hand, not taken yet
+    bool record = false;   // likewise
     HandView hand_view;
     bool hand_view_ok = false;
     HandDraw drawn[2];      // left, right, in the room
@@ -395,6 +396,7 @@ bool XrScreen::take_look(int& which, int& to) {
     return which >= 0;
 }
 int XrScreen::take_wide() { return std::exchange(d_->new_wide, -1); }
+bool XrScreen::take_record() { return std::exchange(d_->record, false); }
 int XrScreen::take_hud() { return std::exchange(d_->hud, -1); }
 
 bool XrScreen::take_spots(Spots& out) {
@@ -517,6 +519,7 @@ void XrScreen::Impl::strip_frame(XrTime t, const Pose* head) {
         LOG("strip: the picture %s", strip.wide ? "16:9" : "4:3");
     }
     if (strip.hud >= 0) hud = strip.hud;
+    if (strip.record) record = true, LOG("strip: record");
     if (strip.moved) moved = true;
     const Spots s = hang.spots();
     if (s.follow != followed) LOG("strip: the picture %s", s.follow ? "follows the head" : "stays in the room");

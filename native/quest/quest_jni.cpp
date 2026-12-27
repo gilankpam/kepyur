@@ -1,6 +1,6 @@
 // The Quest's scene for com.kepyur.app.QuestXr: one thread makes the XrScreen and runs its frames;
 // it tells QuestActivity when the layers' surfaces are there (onXrSurfaces), when the menu is asked
-// for (onXrMenu), what the hands did to the strip (onXrStrip, onXrSpots, onXrOpacity, onXrLook, onXrRatio) and when the session is over (onXrEnded).
+// for (onXrMenu), what the hands did to the strip (onXrStrip, onXrSpots, onXrOpacity, onXrLook, onXrRatio, onXrRecord) and when the session is over (onXrEnded).
 #include <android/log.h>
 #include <jni.h>
 
@@ -70,6 +70,7 @@ void run() {
                 if (const int pct = screen.take_opacity(); pct >= 0) call(env, "onXrOpacity", "(I)V", jint(pct));
                 if (int i, to; screen.take_look(i, to)) call(env, "onXrLook", "(II)V", jint(i), jint(to));
                 if (const int wide = screen.take_wide(); wide >= 0) call(env, "onXrRatio", "(Z)V", jboolean(wide));
+                if (screen.take_record()) call(env, "onXrRecord", "()V");
                 if (const int side = screen.take_hud(); side >= 0) call(env, "onXrHud", "(I)V", jint(side));
                 if (const quest::StripOut s = screen.strip(); s.shown != strip.shown || s.zone != strip.zone ||
                     s.sliders != strip.sliders) {
