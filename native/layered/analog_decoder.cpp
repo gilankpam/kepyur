@@ -217,7 +217,8 @@ struct AnalogDecoder::Impl {
 // (at 10 MS/s the clock's line is not where that says: the stream is brought up. The boost follows the carrier there too)
 AnalogDecoder::Impl::Impl(double fs, double shift, FrameSink sink, const Opts &o, const PictureOpts &p)
     : _fs(std::max(fs, 20e6)), _shift(shift), _boost(o.boost),
-      _opts{.clock_hz = fs < 20e6 || o.centre_hz == 0 ? 0 : fd::AdapterLines::clock_from(o.centre_hz), .half_floats = o.half_floats},
+      _opts{.clock_hz = fs < 20e6 || o.centre_hz == 0 ? 0 : fd::AdapterLines::clock_from(o.centre_hz), 
+            .chip_mhz = fs < 20e6 ? std::optional(static_cast<float>(-shift / 1e6)) : std::nullopt, .half_floats = o.half_floats},
       _sink(std::move(sink)), _picture(p) {
   assert(takes(fs));
   share_the_log();

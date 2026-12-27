@@ -1,5 +1,6 @@
 // The apps' decoder (layered/analog_decoder.h): what is ours around fpvDROID's, on signals the tests make themselves.
 // ctest: layered.CASE.
+#include <complex>
 #include <random>
 
 #include "cases.h"
@@ -55,6 +56,49 @@ void ten_ms_has_a_picture() {
       CHECK(!seen.st.acquiring && seen.st.lock_recent > 0.9f);
       CHECK(static_cast<double>(seen.pics.size()) > tv->fields(0.8 - 0.3));
     }
+}
+
+// What the adapter's 10 MHz channel leaves of a stream of 20 MS/s, at 10: flat to 4.8 MHz from its middle, nothing past 5.9.
+std::vector<cf> narrowed(const std::vector<cf> &x) {
+  constexpr int kTaps = 63;  // (a Hann-windowed sinc)
+  float h[kTaps];
+  for (int i = 0; i < kTaps; i++) {
+    const double k = i - kTaps / 2, fc = 5.6 / 20;
+    h[i] = static_cast<float>((k == 0 ? 2 * fc : std::sin(2 * M_PI * fc * k) / (M_PI * k)) * (0.5 - 0.5 * std::cos(2 * M_PI * (i + 0.5) / kTaps)));
+  }
+  std::vector<cf> y(x.size() / 2);
+  for (size_t j = kTaps; j < y.size(); j++)
+    for (size_t i = 0; i < kTaps; i++) y[j] += h[i] * x[2 * j - i];
+  return y;
+}
+
+// A picture's colour as so many times another's, turned by so much: every pixel's, weighed by the other's.
+std::complex<double> colour_beside(const std::vector<uint8_t> &a, const std::vector<uint8_t> &b) {
+  const auto at = [](const uint8_t *p) {
+    const double y = 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2];
+    return std::complex<double>((p[2] - y) * 0.492, (p[0] - y) * 0.877);
+  };
+  std::complex<double> ab;
+  double bb = 0;
+  for (size_t i = 0; i + 3 < b.size(); i += 4) ab += at(&a[i]) * std::conj(at(&b[i])), bb += std::norm(at(&b[i]));
+  return ab / bb;
+}
+
+// The adapter's 10 MHz channel cuts one of a colour's sidebands, and more of the burst's than of the picture's or the other
+// way round: 10 MS/s has the colour 20 MS/s has all the same (0.59 of it in NTSC and 0.66 in PAL, not given back). With the
+// carrier 1 MHz off the channel's middle not all of it is: 0.74 to 0.9 (0.56 to 0.72).
+void ten_ms_has_the_colour_of_twenty() {
+  for (const Tv *tv : kBothTv) {
+    const std::vector<cf> x = on_air(bar_video(*tv, 0.8), 20e6, 0);
+    const Seen wide = watch(x, 20e6, 0, false), narrow = watch(narrowed(x), 10e6, 0, false);
+    const bool drawn = wide.pics.size() > 4 && narrow.pics.size() > 4;
+    CHECK(drawn);
+    if (!drawn) continue;
+    const std::complex<double> c = colour_beside(narrow.pics.back(), wide.pics.back());
+    const bool ok = std::fabs(std::abs(c) - 1) < 0.1 && std::fabs(std::arg(c)) < 0.1;
+    CHECK(ok);
+    if (shown(ok)) std::fprintf(stderr, "  %s: %.2f times the colour, turned %.2f rad\n", tv->std.name, std::abs(c), std::arg(c));
+  }
 }
 
 // Samples lost on the way are in their place although the boost holds the stream back: the grid goes on over them. Not
@@ -185,7 +229,7 @@ void a_restart_is_told() {
 constexpr TestCase kCases[] = {
     KP_CASE(a_restart_is_told),
     KP_CASE(dropped_blocks_are_told), KP_CASE(the_span_is_where_the_video_is), KP_CASE(strips_put_together_are_the_picture),
-    KP_CASE(ten_ms_has_a_picture),
+    KP_CASE(ten_ms_has_a_picture), KP_CASE(ten_ms_has_the_colour_of_twenty),
     KP_CASE(lost_samples_with_the_boost),
     KP_CASE(the_boost_helps_a_weak_signal),
 };

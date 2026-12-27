@@ -1298,7 +1298,20 @@ Measured on a PC, 1.5 to 2.6 s a run, with Weak signal boost (`module` in this t
   7. brightness, contrast and saturation (#50);
   8. facts of each row, of which `layered/front_end.cpp` makes the DVR's notes (`dsp/field_notes.h`, #68). They pass the
      tests ours pass; the two were not compared on recordings, nor Enhance run on these;
-  9. PAL's burst read from 6.0 us on, where the one PAL camera we have has it at full size.
+  9. PAL's burst read from 6.0 us on, where the one PAL camera we have has it at full size;
+  10. where the carrier goes, told to whoever places the stream's centre;
+  11. samples taken where they lie, whoever keeps them;
+  12. the colour the adapter's 10 MHz channel takes, given back at 10 MS/s (`filter_colour.h`, as ours). Without it `home-10`
+     had 1.48 times the colour of ours and `pal-10` 1.09, with it 1.00 and 0.98; 20 and 40 MS/s are the same to the byte. With
+     the carrier 1 MHz off the channel's middle a test signal has 0.74 to 0.9 of its colour, ours likewise. Our lower size for
+     the colour killer there is not needed: theirs lets smaller bursts through (`pal-10`, the weaker antenna alone: no picture
+     with an eighth of its rows grey, where ours had 5 % and before that 85).
+- **Enhance** on its recordings (`scripts/dvr-score.sh`, 36 clips made weak, 4 s each, against `OLD=1`; 2026-12-28): of the
+  carrier over the noise the notes say the same cell by cell, so its table stays as it was fitted. Where there is a picture (the cleanest
+  40 % of each clip) it gains as much as before: 2.35 dB for 2.36, SSIM 0.090 for 0.082. Over whole clips 2.6 dB for 3.4 and
+  SSIM 0.094 for 0.091. The dB are lost where there is only snow: against levels held from better times it is drawn some 60
+  levels darker than ours was (`home-10`), and in many clips the recording is the better one before it is enhanced. With the
+  boost on, home and indoors, the enhanced picture is 1 to 5 dB worse, most at 10 MS/s: the ridge held those longer.
 - With 2 and 3 the colour of a weak signal with two antennas changes 0.97 to 1.12 times as much from frame to frame as ours
   (8 starts, 6 recordings; 1.5 to 1.7 times without them). The picture over its noise is 0 to 1.2 dB under ours there.
 - Colours after lost samples stay right without a patch: their decoder counts the lost samples in (`patches.missing_samples_...`).

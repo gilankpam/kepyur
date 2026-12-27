@@ -1,0 +1,195 @@
+The colour the adapter's 10 MHz channel takes is given back
+
+
+diff --git a/native/dsp/filter_colour.cpp b/native/dsp/filter_colour.cpp
+index c3e3f98..e39c9a7 100644
+--- a/native/dsp/filter_colour.cpp
++++ b/native/dsp/filter_colour.cpp
+@@ -4,8 +4,61 @@
+ #include <algorithm>
+ 
+ namespace kp {
++namespace {
++// The channel filter's taps' response to a carrier `mhz` from its middle (the filter's own delay left out).
++double response(const float *h, double fs, double mhz) {
++  constexpr int D = ChannelFilter::kHistory / 2;
++  const double w = 2 * M_PI * mhz * 1e6 / fs;
++  double acc = h[D];
++  for (int t = 0; t < D; t++) acc += 2 * h[t] * std::cos(w * (D - t));
++  return acc;
++}
++}  // namespace
++
++FilterColour::FilterColour(double fs) : _fs(fs) {
++  std::fill(std::begin(_gain), std::end(_gain), 1.f);
++  std::fill(std::begin(_gain_chip), std::end(_gain_chip), 1.f);
++}
+ 
+-FilterColour::FilterColour(double fs) : _fs(fs) { std::fill(std::begin(_gain), std::end(_gain), 1.f); }
++double FilterColour::chip10(double mhz) {
++  // The halfband that brings the stream up to 20 MS/s: 23 taps, Hann-windowed.
++  constexpr int kHb = 23;
++  const double w = 2 * M_PI * mhz / 20;
++  double hb = 0.5;
++  for (int i = 0; i < kHb; i++) {
++    const int k = i - kHb / 2;
++    if (k != 0) hb += std::sin(M_PI * k / 2) / (M_PI * k) * (0.5 - 0.5 * std::cos(2 * M_PI * (i + 0.5) / kHb)) * std::cos(w * k);
++  }
++  return hb * (std::fabs(mhz) < 5 ? 1 : 0.1);
++}
++
++void FilterColour::set_chip(float dc_mhz) {
++  _chip = true;
++  _dc = dc_mhz;
++  make_chip();
++}
++
++// Outwards from the channel's middle, each side carrying the last gain over where there is too little carrier.
++void FilterColour::make_chip() {
++  if (_fsc <= 0) return;
++  float h[ChannelFilter::kTaps];
++  if (_filter.width > 0) ChannelFilter::taps(_filter.width, _fs, h);
++  const auto H = [&](double mhz) {
++    return chip10(mhz - _dc) * (_filter.width > 0 ? response(h, _fs, mhz - _filter.centre) : 1.0);
++  };
++  const double sc = _fsc * 1e-6;
++  for (const int step : {1, -1}) {
++    float gain = 1;
++    for (int i = step > 0 ? kNChip / 2 : kNChip / 2 - 1; i >= 0 && i < kNChip; i += step) {
++      const double f = _dc + (i + 0.5 - kNChip / 2) / kPerMhz, carrier = H(f);
++      if (carrier >= kLeastCarrier) {
++        const double g = (H(f + sc) + H(f - sc)) / (2 * carrier);
++        gain = static_cast<float>(1 / std::clamp(g, 1 / kMost, kMost));
++      }
++      _gain_chip[i] = gain;
++    }
++  }
++}
+ 
+ void FilterColour::set_std(const VideoStd &s) {
+   if (s.fsc == _fsc) return;
+@@ -14,23 +67,19 @@ void FilterColour::set_std(const VideoStd &s) {
+ }
+ 
+ void FilterColour::set_filter(ChannelFilter::Shape filter) {
+-  const bool reshaped = filter.width != _filter.width;  // (where it sits only moves the table along)
++  const bool reshaped = filter.width != _filter.width;  // (where it sits only moves the table along ...
++  const bool moved = filter.width > 0 && filter.centre != _filter.centre;  // ... unless the chip's is in too)
+   _filter = filter;
+   if (reshaped) make();
++  else if (_chip && moved) make_chip();
+ }
+ 
+ void FilterColour::make() {
++  if (_chip) make_chip();
+   if (_filter.width <= 0) return;
+   float h[ChannelFilter::kTaps];
+   ChannelFilter::taps(_filter.width, _fs, h);
+-  // the taps' response to a carrier `mhz` from the filter's middle (the filter's own delay left out)
+-  const auto H = [&](double mhz) {
+-    constexpr int D = ChannelFilter::kHistory / 2;
+-    const double w = 2 * M_PI * mhz * 1e6 / _fs;
+-    double acc = h[D];
+-    for (int t = 0; t < D; t++) acc += 2 * h[t] * std::cos(w * (D - t));
+-    return acc;
+-  };
++  const auto H = [&](double mhz) { return response(h, _fs, mhz); };
+   const double sc = _fsc * 1e-6;
+   float gain = 1;
+   for (int i = 0; i < kN; i++) {
+diff --git a/native/dsp/filter_colour.h b/native/dsp/filter_colour.h
+index c99e3e3..1b93156 100644
+--- a/native/dsp/filter_colour.h
++++ b/native/dsp/filter_colour.h
+@@ -25,6 +25,14 @@
+ // carrier 5 to 10 dB over the noise) within a twentieth where it was up to a third off. The filter is in on a noisy
+ // signal, and the colour's noise is turned up and down with the colour: at most about a third up, at the bright
+ // end of an NTSC picture. It adds 6 to 9 % to the drawing of a line while the filter is in (a PC, g++ and clang).
++//
++// A stream brought up from 10 MS/s (DecoderOpts::chip_mhz) came through the adapter's 10 MHz channel, which does the
++// same to the colour, always, and whose middle is on the 5 MHz grid and not under the carrier: H is that channel's
++// response times the filter's, no longer the same either side, and the table runs across both sides. What shapes the
++// channel (chip10): an empty channel's noise is flat to +-4.8 MHz (one adapter of 2T2R, within 1 dB), so its own filter
++// cuts little inside the stream; the stream ends at +-5 MHz, what lies beyond is folded in or 17-20 dB down, and the
++// halfband that brings it up to 20 MS/s is 0.81 at 4.4 MHz, 0.5 at 5. Live, the colour was twice that of 20 MS/s
++// without this, and 1.04 times with it (one camera).
+ #pragma once
+ #include <cmath>
+ 
+@@ -45,17 +53,26 @@ public:
+   void set_std(const VideoStd &s);
+   // The filter that the samples now coming went through (ChannelFilter::in_use; width 0: none).
+   void set_filter(ChannelFilter::Shape filter);
++  // The adapter's 10 MHz channel is in front, its middle at dc_mhz in the discriminator's output.
++  void set_chip(float dc_mhz);
++  // That channel's response `mhz` from its middle, as the stream has it once brought up to 20 MS/s.
++  static double chip10(double mhz);
+   // There is a filter in: the colour has something to be evened out for.
+-  bool on() const { return _filter.width > 0; }
++  bool on() const { return _filter.width > 0 || _chip; }
+   // 1 / G for a colour on a carrier at `mhz` (the discriminator's output there: the brightness, or blanking for
+   // the burst). Kept within 1 / kMost .. kMost.
+   float gain(float mhz) const {
++    if (_chip) {
++      const float x = (mhz - _dc) * kPerMhz + kNChip / 2;
++      return _gain_chip[x <= 0 ? 0 : x < kNChip - 1 ? static_cast<int>(x) : kNChip - 1];
++    }
+     const float x = std::fabs(mhz - _filter.centre) * kPerMhz;
+     return _gain[x < kN - 1 ? static_cast<int>(x) : kN - 1];  // (the same either side of the middle: H is)
+   }
+ 
+ private:
+   static constexpr int kN = 256;
++  static constexpr int kNChip = 640;  // with the chip's: 8 MHz either side of its middle
+   static constexpr float kPerMhz = 40;  // table entries a MHz: it reaches 6.4 MHz from the filter's middle
+   static constexpr double kMost = 8;
+   // Where the filter lets less than this of the carrier itself through (its far slopes: overshoots, noise) there
+@@ -63,10 +80,14 @@ private:
+   static constexpr double kLeastCarrier = 0.1;
+ 
+   void make();  // the table, for the filter and subcarrier as they are
++  void make_chip();
+ 
+   double _fs, _fsc = 0;
+   ChannelFilter::Shape _filter;
+   float _gain[kN];
++  bool _chip = false;
++  float _dc = 0;
++  float _gain_chip[kNChip];
+ };
+ 
+ }  // namespace kp
+diff --git a/native/dsp/video.cpp b/native/dsp/video.cpp
+index 13d90d2..2864acb 100644
+--- a/native/dsp/video.cpp
++++ b/native/dsp/video.cpp
+@@ -55,6 +55,7 @@ public:
+         pic_levels(fs), strays(fs), hold(fs, o.coast ? o.coast_s : 0) {
+     acq.resize(static_cast<size_t>(fs * kAcqS));
+     set_std(o.std_force == 2 ? kPal : kNtsc);
++    if (o.filter_colour && o.chip_mhz) filter_colour.set_chip(*o.chip_mhz);
+     refresh_switches();
+   }
+ 
+diff --git a/native/dsp/video.h b/native/dsp/video.h
+index 2f7fe2a..227dc04 100644
+--- a/native/dsp/video.h
++++ b/native/dsp/video.h
+@@ -12,6 +12,7 @@
+ #include <cstdint>
+ #include <functional>
+ #include <memory>
++#include <optional>
+ #include <cstring>
+ #include <vector>
+ 
+@@ -202,6 +203,9 @@ struct DecoderOpts {
+   // The filter takes more of a colour at some brightnesses than at others, and that is given back when the line is
+   // drawn (filter_colour.h). Off: the colour as the filter leaves it.
+   bool filter_colour = true;
++  // The stream was brought up from 10 MS/s, and the adapter's 10 MHz channel is in it: where its middle lies in the
++  // discriminator's output, MHz. What it took of the colour is given back likewise.
++  std::optional<float> chip_mhz{};
+   // For the bench (kp_replay --filter-in): the channel filter in whatever the sync's noise, to see what it does to
+   // a clean picture.
+   bool channel_filter_in = false;

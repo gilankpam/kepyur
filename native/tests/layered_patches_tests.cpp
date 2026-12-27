@@ -4,6 +4,7 @@
 #include "../../third_party/fpvDROID/native/tests/decoder_tests.h"
 #include "channel_filter.h"
 #include "field_rhythm.h"
+#include "filter_colour.h"
 
 constexpr int kWidth = kPictureWidth;
 
@@ -351,7 +352,21 @@ static void a_late_pal_burst_leaves_the_colours_their_strength() {
   }
 }
 
+// The adapter's 10 MHz channel (FilterColour::set_chip) with its middle under the carrier: both of a colour's sidebands in
+// its flat part, nothing to undo; 0.8 MHz off it is not. The carrier 2 MHz above the middle: the upper sideband (5.58 MHz
+// from it, past the stream's edge) at 0.02, the lower at 1, so the colour is drawn 1.96 times.
+static void the_ten_mhz_channels_colour_is_given_back() {
+  FilterColour f(kDecoderFs);
+  f.set_std(kNtsc);
+  CHECK(!f.on());
+  f.set_chip(0);
+  CHECK(f.on() && std::fabs(f.gain(0) - 1) < 0.01 && std::fabs(f.gain(0.2f) - 1) < 0.01 && f.gain(-0.8f) > 1.05);
+  f.set_chip(-2);
+  CHECK(std::fabs(f.gain(0) - 1.96) < 0.02);
+}
+
 static const TestCase kCases[] = {
+    KP_CASE(the_ten_mhz_channels_colour_is_given_back),
     KP_CASE(a_weak_start_gets_the_narrower_filter),
     KP_CASE(a_clean_depth_sizes_the_filter),
     KP_CASE(short_dips_leave_the_brightness),
