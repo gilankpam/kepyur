@@ -66,7 +66,7 @@ Zone zone_at(Aim a, const StripIn& in, bool sliders, float reach) {
         }
     if (in.hud.r > in.hud.l && a.x > in.hud.l - 8 && a.x < in.hud.r + 8 && a.y > in.hud.t - 8 && a.y < in.hud.b + 8) return kHud;
     const bool on_strip = std::fabs(a.y - in.y) <= 38;   // it is 32 high; some to spare
-    if (in.video && on_strip && a.x > 484 && a.x <= 530) return kRecord;   // (before the corners: a small picture's reaches over half of it)
+    if (in.video && on_strip && a.x >= 910 && a.x < 956) return kRecord;   // (before the corners: a small picture's reaches over half of it)
     if (in.video) for (int i = 0; i < 4; ++i)
         if (const At c = corner_at(i, in); std::fabs(a.x - c.x) < reach && std::fabs(a.y - c.y) < reach) return Zone(kCorner + i);
     if (!on_strip) return kNowhere;
@@ -74,7 +74,7 @@ Zone zone_at(Aim a, const StripIn& in, bool sliders, float reach) {
     if (a.x > 584 && a.x < 640) return in.room ? kOpacity : kNowhere;
     if (a.x >= 640 && a.x <= 800) return kHandle;
     if (a.x > 800 && a.x < 856) return kFollow;
-    return a.x >= 856 && a.x < 912 ? kRecentre : kNowhere;
+    return a.x >= 856 && a.x < 910 ? kRecentre : kNowhere;
 }
 bool on_video(Aim a, const StripIn& in) {
     const Half h = half(in);

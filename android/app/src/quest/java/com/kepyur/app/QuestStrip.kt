@@ -30,12 +30,8 @@ fun stripCentre(pos: Pos, pill: Boolean): Float {
         else if (pos == Pos.TOP && pill) l.pillTop + l.pillH + 26 else l.picture.b + 34
 }
 
-/** The lower end of the record pill (RecordPill), over the picture's right end: above whatever can be there with the HUD at [pos], shown now
- *  or not, so that it does not jump. */
-fun recPillBottom(pos: Pos, plate: Boolean): Float {
-    val l = hudLayout(pos, 2, plate)
-    return when (pos) { Pos.TOP -> l.readout.t; Pos.BOTTOM -> stripCentre(pos, true) - 20; else -> l.pillTop } - 8
-}
+/** Where the record pill (RecordPill) begins: right beside the strip's record button, on the strip's line. */
+const val REC_PILL_L = 956f
 /** Without a recording it is there only to say what became of one. */
 fun recPillShown(on: Boolean, says: Boolean, carded: Boolean): Boolean = (on || says) && !carded
 

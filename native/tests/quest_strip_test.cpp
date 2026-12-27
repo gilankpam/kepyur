@@ -72,7 +72,7 @@ static void low_or_facing_hands_do_nothing() {
 static void zones() {
     Rig r;
     struct { float x, y; Zone z; } at[] = {{608, 775, kOpacity}, {720, 775, kHandle}, {832, 775, kFollow}, {880, 775, kRecentre},
-                                           {930, 775, kNowhere}, {720, 735, kNowhere}, {720, 815, kNowhere}};
+                                           {500, 775, kNowhere}, {958, 775, kNowhere}, {720, 735, kNowhere}, {720, 815, kNowhere}};
     for (auto& a : at) assert(r.step(r.at(a.x, a.y, kOpen)).zone == a.z);
     puts("ok zones");
 }
@@ -514,26 +514,26 @@ static void corner_is_found_from_far_away() {   // it looks small from there
 
 static void record_button() {
     Rig r;
-    assert(r.step(r.at(512, 775, kOpen)).zone == kRecord);
-    assert(r.step(r.at(512, 700, kShut)).record);   // the ray swings as the fingers close
-    for (int i = 0; i < 20; ++i) assert(!r.step(r.at(512, 775, kShut)).record);   // held: once
+    assert(r.step(r.at(928, 775, kOpen)).zone == kRecord);
+    assert(r.step(r.at(928, 700, kShut)).record);   // the ray swings as the fingers close
+    for (int i = 0; i < 20; ++i) assert(!r.step(r.at(928, 775, kShut)).record);   // held: once
     assert(!r.hands.holding());
-    r.step(r.at(512, 775, kOpen));
-    assert(r.step(r.at(512, 775, kShut)).record);
-    r.step(r.at(560, 775, kOpen));
-    assert(!r.step(r.at(560, 775, kShut)).record);   // its neighbour's
+    r.step(r.at(928, 775, kOpen));
+    assert(r.step(r.at(928, 775, kShut)).record);
+    r.step(r.at(880, 775, kOpen));
+    assert(!r.step(r.at(880, 775, kShut)).record);   // its neighbour's
     Rig card;
     card.in.video = false;   // the status card is up
-    assert(card.step(card.at(512, 775, kOpen)).zone == kNowhere);
-    assert(!card.step(card.at(512, 775, kShut)).record);
+    assert(card.step(card.at(928, 775, kOpen)).zone == kNowhere);
+    assert(!card.step(card.at(928, 775, kShut)).record);
     puts("ok record_button");
 }
 
 static void record_button_by_a_small_picture() {   // the corner's reach grows over half of it
     Rig r({false, {0, 0, 5}});
     r.head.p = add(r.head.p, pointer::rotate(r.head.q, {0, 0, 5}));
-    assert(r.step(r.at(496, 775, kOpen)).zone == kRecord);
-    assert(r.step(r.at(460, 750, kOpen), {}, 200).zone == kCorner + 2);
+    assert(r.step(r.at(944, 775, kOpen)).zone == kRecord);
+    assert(r.step(r.at(980, 750, kOpen), {}, 200).zone == kCorner + 3);
     puts("ok record_button_by_a_small_picture");
 }
 

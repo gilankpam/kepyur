@@ -91,21 +91,25 @@ class QuestActivity : MainActivity() {
         card.scaleX = l.picture.h / (CARD_W * 3 / 4); card.scaleY = card.scaleX   // the picture's place, at 16:9 its middle; its words with it
         glow.place(SHEET_ON_OVERLAY, l.picture, GLOW_QUEST)
         strip()
-        showPill()
     }
 
-    /** Beside the picture, and seen by itself: the button is in the strip. (With the menu open too.) */
+    private var stripY = 0f
+
+    /** Beside the strip's record button, seen without the strip too. (With the menu open too.) */
     override fun showPill() { pill?.run {
         visibility = if (recPillShown(on, says, carded)) View.VISIBLE else View.GONE
-        val end = OVERLAY_W - px(pictureBox(prefs.wide).r); val top = px(recPillBottom(posOf(prefs.readoutPos), plate)) - context.dpi(PILL_MIDDLE + PILL_H / 2)
+        val left = px(REC_PILL_L); val top = px(stripY) - context.dpi(PILL_MIDDLE)
         val lp = layoutParams as FrameLayout.LayoutParams
-        if (lp.marginEnd != end || lp.topMargin != top) { lp.marginEnd = end; lp.topMargin = top; layoutParams = lp }
+        if (lp.marginStart != left || lp.topMargin != top) {
+            lp.gravity = Gravity.TOP or Gravity.START; lp.marginStart = left; lp.marginEnd = 0; lp.topMargin = top; layoutParams = lp
+        }
     } }
 
     private fun strip() {
         val v = lastHud?.first?.takeUnless { carded }
         val room = QuestXr.passthroughAvailable()
         val y = stripCentre(hudPos, v?.pill != null)
+        stripY = y; showPill()
         val hud = if (v == null || !prefs.readout || panelShown) Box(0f, 0f, 0f, 0f)
             else hudLayout(posOf(prefs.readoutPos), v.antennas.size, plate, prefs.wide).readout
         val look = prefs.look

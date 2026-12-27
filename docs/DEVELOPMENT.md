@@ -736,10 +736,10 @@ screenshot. The phone must be awake for it; its own screen lights up for half a 
 
 The same engine and the same screens, in other places:
 
-- **The button** is in the strip by the picture, a red dot left of the sliders button (`kRecord` in `strip_hands.cpp`, `ZONE_RECORD` in
+- **The button** is in the strip by the picture, a red dot at its right end (`kRecord` in `strip_hands.cpp`, `ZONE_RECORD` in
   `QuestStrip.kt`: the same numbers in both). It is there unless the status card is up; with no picture it says "No picture to record".
-- **The pill** with the time shows above the picture's right end while something is recorded or there is something to say (`recPillShown`), without a
-  hand raised. Else nothing of the DVR is over the picture.
+- **The pill** with the time is right beside that button, on the strip's line, so above or below the picture with it (`REC_PILL_L`). It shows while
+  something is recorded or there is something to say (`recPillShown`), also with no hand raised. Else nothing of the DVR is over the picture.
 - **Recordings** is a page of the menu window (`QuestMenuActivity.Page.RECORDINGS`), opened from the channel list and from Settings → DVR,
   so also with no adapter. The live picture is not decoded behind it, a recording that runs goes on. Back leads to where it was opened from.
 - **Enhance by hand only.** There is no Auto enhance setting, and neither of Android's two questions (notification, battery) is asked.

@@ -7,8 +7,8 @@ import android.graphics.Path
 import android.graphics.drawable.Drawable
 import android.view.View
 
-/** The strip by the Quest's picture (stripCentre) while a hand points there: the record button, the sliders' button, the room's opacity, a handle to drag the
- *  picture by, Fixed / Follow, recentre. And the sliders over the picture while they are open, and an arc about the corner a hand resizes it by. In the sheet's units; native/quest/strip_hands.cpp (zone_at) finds what is
+/** The strip by the Quest's picture (stripCentre) while a hand points there: the sliders' button, the room's opacity, a handle to drag the
+ *  picture by, Fixed / Follow, recentre, the record button. And the sliders over the picture while they are open, and an arc about the corner a hand resizes it by. In the sheet's units; native/quest/strip_hands.cpp (zone_at) finds what is
  *  pointed at by the same numbers. */
 class QuestBar(ctx: Context) : View(ctx) {
     private var shown = false
@@ -79,7 +79,7 @@ class QuestBar(ctx: Context) : View(ctx) {
         button(c, 832f, if (follow) goggles else pin, on = false, hot = zone == 3)
         button(c, 880f, centre, on = false, hot = zone == 6)
         if (video) recordButton(c, hot = zone == ZONE_RECORD)
-        if (zone == ZONE_RECORD) label(c, 512f, recordLabel(recording))
+        if (zone == ZONE_RECORD) label(c, 928f, recordLabel(recording))
         if (video) button(c, 560f, tune, on = sliders, hot = zone == ZONE_PICTURE)
         if (zone == ZONE_PICTURE) label(c, 560f, "Picture")
         if (zone == 2) label(c, 608f, roomLabel(pct))
@@ -116,9 +116,9 @@ class QuestBar(ctx: Context) : View(ctx) {
     /** A red dot; while it records a square on red. */
     private fun recordButton(c: Canvas, hot: Boolean) {
         fill.color = if (hot) K.TEXT else if (recording) REC_FILL else 0xE00F1316.toInt()
-        c.drawCircle(512f, mid, 20f, fill)
+        c.drawCircle(928f, mid, 20f, fill)
         fill.color = if (recording && !hot) K.WHITE else REC
-        if (recording) c.drawRoundRect(505f, mid - 7, 519f, mid + 7, 3f, 3f, fill) else c.drawCircle(512f, mid, 8f, fill)
+        if (recording) c.drawRoundRect(921f, mid - 7, 935f, mid + 7, 3f, 3f, fill) else c.drawCircle(928f, mid, 8f, fill)
     }
 
     private fun button(c: Canvas, x: Float, icon: Drawable, on: Boolean, hot: Boolean) {
