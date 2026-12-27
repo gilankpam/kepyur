@@ -106,5 +106,5 @@ fun enhanceLine(waiting: Wait?, p: Progress?, queued: Int): String = when {
     else -> "Enhancing" + (if (queued > 1) " $queued" else "") + about(p.secondsLeft)
 }
 
-/** A video of a recording's, as the player offers it; the last one first. */
+/** A recording's videos, as the player offers them: the original first, the best one last. */
 fun versions(r: Recording): List<String> = listOfNotNull(if (r.original) r.uri else null, r.enhanced?.uri)
