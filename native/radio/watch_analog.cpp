@@ -224,15 +224,8 @@ void Radio::watch_analog(Bank &b) {
   }
   const bool ridge = _ridge.load();
   if (!_fe || b.fs != _fe_fs || b.shift_hz != _fe_shift || ridge != _fe_ridge) {
-    DecoderOpts opts;
-    // Weak signal boost: at 20 and 40 MS/s the carrier followed (dsp/carrier_track.h: the colour stays), and the
-    // ridge under where that has a picture (FrontEnd::hand_over); at 10 the ridge alone, which holds more of a
-    // picture there (the follower's filters are made for a 20 MS/s stream's signal)
-    opts.ridge = ridge;
-    opts.follow_carrier = ridge && b.fs >= 20e6;
-    opts.clicks = ridge;
-    _fe = std::make_shared<FrontEnd>(b.fs, b.shift_hz, [this](const Frame &f) { on_frame(f); }, opts,
-                                     picture_opts(ridge));
+    _fe = std::make_shared<AnalogDecoder>(b.fs, b.shift_hz, [this](const Frame &f) { on_frame(f); },
+                                          AnalogDecoder::Opts{.boost = ridge, .centre_hz = b.centre_hz}, picture_opts(ridge));
     _fe_fs = b.fs;
     _fe_shift = b.shift_hz;
     _fe_ridge = ridge;
@@ -257,9 +250,11 @@ void Radio::watch_analog(Bank &b) {
     if (watch_fault(req)) return;
   }
   // Banks missing ahead of this one, in one run of the stream: numbers stepped over (the receiver's gaps, stale banks
-  // left out, this thread's queue)
+  // left out, this thread's queue). Another run: where it goes on is not known.
   const double span = b.data.size() / 8 / b.fs;
-  const double lost = b.gen == _gen_seen && b.seq > _watch_seq ? static_cast<double>(b.seq - _watch_seq - 1) * span : 0;
+  Missing lost;
+  if (b.gen != _gen_seen) lost.gap = true;
+  else if (b.seq > _watch_seq) lost.seconds = static_cast<double>(b.seq - _watch_seq - 1) * span;
   _watch_seq = b.seq;
   _gen_seen = b.gen;
   const size_t rec_ns = record_begin(b, b.data.size() / 8, _combiner != nullptr);
@@ -351,18 +346,16 @@ void Radio::demod_analog_loop() {
       _mq.pop_front();
     }
     const auto ta = Clock::now();
-    std::vector<float> d;
-    std::vector<uint8_t> noisy;  // the carrier follower's marks of d (FrontEnd::demod; empty: none)
+    AnalogDecoder::Block out;
     {
       std::lock_guard<std::mutex> l(_dqm);
       if (!_dpool.empty()) {
-        d = std::move(_dpool.back());
+        out = std::move(_dpool.back());
         _dpool.pop_back();
       }
     }
-    if (blk.lost > 0) blk.fe->missing(blk.lost);
-    if (blk.n) blk.fe->demod_halves(blk.half.data(), blk.half.data() + blk.n, blk.n, d, &noisy);
-    else blk.fe->demod(blk.iq.data(), blk.iq.size(), d, &noisy);
+    if (blk.n) blk.fe->demod_halves(blk.half.data(), blk.half.data() + blk.n, blk.n, out, blk.lost);
+    else blk.fe->demod(blk.iq.data(), blk.iq.size(), out, blk.lost);
     {
       std::lock_guard<std::mutex> l(_mqm);
       if (blk.n && _hpool.size() < 256) _hpool.push_back(std::move(blk.half));
@@ -372,16 +365,13 @@ void Radio::demod_analog_loop() {
     {
       std::lock_guard<std::mutex> l(_dqm);
       if (_dq.size() >= 128) {  // ~26 ms behind: drop the oldest (the decoder is told)
-        _dq.front().lost += _dq.front().hole.seconds;  // (goes with it)
-        _dpool.push_back(drop_oldest(_dq).d);
+        _dq.front().lost.lose(_dq.front().b.cut, 0);  // (goes with it)
+        _dpool.push_back(drop_oldest(_dq).b);
+        _dpool.back().of.reset();  // (or it kept a decoder of before)
         _ddropped++;
       }
-      const unsigned cuts = blk.fe->cuts();
-      const Hole hole = blk.fe->hole();
-      BlockReadings readings = blk.fe->readings();
-      _dq.push_back(DBlock{std::move(blk.fe), std::move(d), blk.usb_q_ms,
-                           std::chrono::duration<float, std::milli>(t_done - blk.t_in).count(), t_done,
-                           std::move(noisy), blk.span, 0, hole, cuts, std::move(readings)});
+      _dq.push_back(DBlock{std::move(blk.fe), std::move(out), blk.usb_q_ms,
+                           std::chrono::duration<float, std::milli>(t_done - blk.t_in).count(), t_done, blk.span});
     }
     _dqcv.notify_one();
     busy += std::chrono::duration<double>(t_done - ta).count();
@@ -411,9 +401,9 @@ void Radio::place_narrow(double hz) {
     std::lock_guard<std::mutex> l(_m);
     centre = _req_centre;
     if (!_placed_spectrum) {
-      if (const CarrierSpan::Span sp = _fe->span(); sp.found()) {
+      if (const auto sp = _fe->span()) {
         _placed_spectrum = true;
-        std::tie(lo, hi) = seen_span(hz + sp.lo * 1e6, hz + sp.hi * 1e6, centre, hz);
+        std::tie(lo, hi) = seen_span(hz + sp->first * 1e6, hz + sp->second * 1e6, centre, hz);
         why = "the spectrum";
       }
     }
@@ -445,7 +435,7 @@ void Radio::place_narrow(double hz) {
 
 void Radio::decode_analog_loop() {
   boost_thread("decode");
-  std::shared_ptr<FrontEnd> cur;
+  std::shared_ptr<AnalogDecoder> cur;
   double busy = 0, cpu_t0 = thread_cpu_s();
   int64_t t0 = now_ms(), graded_ms = 0;
   PictureGrade grade(kPoorSyncSnr, kOkSyncSnr);
@@ -473,10 +463,8 @@ void Radio::decode_analog_loop() {
     _lat_blk[2] = std::chrono::duration<float, std::milli>(ta - blk.t_done).count();
     _lat_t = ta;
     cur->set_picture(picture_opts(_ridge.load()));
-    if (blk.lost > 0) cur->lost(blk.lost);
-    cur->cut_at(blk.cuts);
-    cur->read(blk.readings);
-    cur->decode(blk.d, 0, blk.noisy.empty() ? nullptr : blk.noisy.data(), blk.hole);
+    cur->decode(blk.b, blk.lost);
+    blk.b.of.reset();  // (its storage goes back to the pool, not the decoder it came from)
     busy += std::chrono::duration<double>(Clock::now() - ta).count();
     if (const int64_t now = now_ms(); now - graded_ms >= 100) {  // 10 times a second
       graded_ms = now;
@@ -487,7 +475,7 @@ void Radio::decode_analog_loop() {
     }
     {
       std::lock_guard<std::mutex> l(_dqm);
-      if (_dpool.size() < 256) _dpool.push_back(std::move(blk.d));
+      if (_dpool.size() < 256) _dpool.push_back(std::move(blk.b));
     }
     const int64_t t = now_ms();
     if (t - _fps_t0_ms >= 1000) {
@@ -642,19 +630,19 @@ void Radio::log_status_analog() {
   KP_LOGI("status: watch %.1f MHz, antennas %d (a %.0f b %.0f dB), cpu dsp %.0f%% demod %.0f%% decode %.0f%%, dropped usb "
           "%llu demod %llu decode %llu, restarts %llu, dropped banks %llu, "
           "reopens %llu, gain retries %u, %s %s%s lock %.2f fps %.0f, acq %llu lost %llu rephase %llu, holds %llu, fields "
-          "coasted %llu, sync snr %.0f, rows torn %llu of %llu, filter %.0f MHz at %+.2f (levels %.0f spectrum %.0f, %llu changes), cpu time: dsp %.0f%% "
+          "coasted %llu, sync snr %.0f, rows torn %llu of %llu, filter %.0f MHz at %+.2f (%llu changes), cpu time: dsp %.0f%% "
           "demod %.0f%% decode %.0f%%, usb gaps 2/5/8 ms: %llu/%llu/%llu, latency usb queue %.1f demod %.1f decode queue %.1f "
           "decode %.1f field %.1f display %.1f screen %.1f = %.1f ms", _watch_hz / 1e6, _ants.load(), _ant_snr[0],
           _ant_snr[1], _load * 100, _mload * 100, _dload * 100,
           (unsigned long long)_dropped.load(), (unsigned long long)_mdropped.load(),
           (unsigned long long)_ddropped.load(),
           (unsigned long long)(_rx ? _rx->status().restarts : 0), (unsigned long long)(_rx ? _rx->status().drops : 0),
-          (unsigned long long)_reopens.load(), _rx ? _rx->status().gain_retries : 0u, _vstats.std_name, _vstats.colour ? "colour" : "grey", _vstats.holding ? " held" : _vstats.ridge ? " ridge" : "", _vstats.lock_recent, _fps,
+          (unsigned long long)_reopens.load(), _rx ? _rx->status().gain_retries : 0u, _vstats.std_name, _vstats.colour ? "colour" : "grey", _vstats.holding ? " held" : "", _vstats.lock_recent, _fps,
           (unsigned long long)_vstats.acquisitions, (unsigned long long)_vstats.losses,
           (unsigned long long)_vstats.rephases, (unsigned long long)_vstats.holds,
           (unsigned long long)_vstats.fields_coasted, _vstats.sync_snr,
           (unsigned long long)_vstats.rows_torn, (unsigned long long)_vstats.rows_drawn, _vstats.filter_mhz,
-          _vstats.filter_centre, _vstats.filter_levels, _vstats.filter_spectrum,
+          _vstats.filter_centre,
           (unsigned long long)_vstats.filter_changes, _cpu * 100, _mcpu * 100, _dcpu * 100,
           (unsigned long long)_usb_gaps[0].load(), (unsigned long long)_usb_gaps[1].load(),
           (unsigned long long)_usb_gaps[2].load(), _lat[0], _lat[1], _lat[2], _lat[3], _lat[4],

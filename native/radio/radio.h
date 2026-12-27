@@ -20,6 +20,7 @@
 #include <thread>
 #include <vector>
 
+#include "analog_decoder.h"
 #include "combine.h"
 #include "blind_spot_repair.h"
 #include "live_snr.h"
@@ -28,7 +29,6 @@
 #include "stabilize.h"
 #include "rules.h"
 #include "spectrum.h"
-#include "video.h"
 
 
 namespace wsdr {
@@ -102,12 +102,9 @@ public:
   // (dsp/stabilize.h), from the next field on. It needs whole fields: no strips while it is on, so the latency's
   // `field` stage is a whole field's again, and `decode` grows by the stabilizer's time.
   void set_stabilize(bool on) { _stabilize = on; }
-  // Weak signal boost. At 20 and 40 MS/s fpvDROID's three: the carrier followed ahead of the discriminator while
-  // the channel filter is in (dsp/carrier_track.h), lines torn by interference held from the picture before
-  // (dsp/torn_lines.h), and the noise filter (dsp/noise_filter.h); and under where the follower has a picture the
-  // ridge demodulator's (dsp/ridge.h: without colour or fine detail, where there was snow; FrontEnd::hand_over). At
-  // 10 MS/s the ridge in place of the discriminator while the signal is too weak for one, with the last two. The
-  // decoder starts again when this changes.
+  // Weak signal boost, at every rate fpvDROID's three (AnalogDecoder): the carrier followed ahead of the discriminator
+  // while the channel filter is in, lines torn by interference held from the picture before, and the noise filter; and
+  // our repair of black and white dots (dsp/clicks.h). The decoder starts again when this changes.
   void set_ridge(bool on) { _ridge = on; }
   // The picture's brightness, contrast and saturation, -100 to 100 each (PictureOpts), from the next block on.
   void set_look(int brightness, int contrast, int saturation) {
@@ -327,18 +324,19 @@ private:
   int64_t _place_t_ms = 0;
   float _ant_snr[2] = {};    // each antenna's carrier over noise as the combiner sees it, dB
   // Three threads for a watch, as fpvDROID has them (its analog_watch.h): the DSP thread makes one stream of the
-  // antennas, the demod thread takes that through the front end (FrontEnd::demod), the decode thread makes the
-  // pictures. One core does not do any two of them on every signal: MEASURED on a Quest 3S at 1.65 GHz, 40 MS/s, a
+  // antennas, the demod thread takes that through the decoder's first half (AnalogDecoder::demod), the decode thread
+  // makes the pictures. One core does not do any two of them on every signal: MEASURED on a Quest 3S at 1.65 GHz, 40 MS/s, a
   // weak signal with Weak signal boost on, combining 310 ms a second of signal and demodulating 832.
   struct MBlock {
-    std::shared_ptr<FrontEnd> fe;
+    std::shared_ptr<AnalogDecoder> fe;
     std::vector<cf> iq;            // a bank of the stream, the antennas combined
-    // ... or (n > 0) its n samples in 16-bit floats, every I and then every Q (FrontEnd::demod_halves)
+    // ... or (n > 0) its n samples in 16-bit floats, every I and then every Q (AnalogDecoder::demod_halves)
     std::vector<uint16_t> half;
     size_t n = 0;
     float usb_q_ms;                // its wait for the DSP thread
     Clock::time_point t_in;        // when the DSP thread took it
-    double span = 0, lost = 0;     // s of the stream it holds, and how many are missing ahead of it
+    double span = 0;               // s of the stream it holds ...
+    Missing lost;                  // ... and what is missing ahead of it
   };
   void demod_analog_loop();
   std::thread _demod;
@@ -354,15 +352,12 @@ private:
   std::atomic<uint64_t> _mdropped{0};  // demod queue drops
   double _mload = 0, _mcpu = 0;        // under _m
   struct DBlock {
-    std::shared_ptr<FrontEnd> fe;
-    std::vector<float> d;
+    std::shared_ptr<AnalogDecoder> fe;
+    AnalogDecoder::Block b;
     float usb_q_ms, demod_ms;      // its bank's wait for the DSP thread; from there to the end of its demod
     Clock::time_point t_done;      // when the demod thread queued it
-    std::vector<uint8_t> noisy = {};  // the carrier follower's marks of d (FrontEnd::decode; empty: none)
-    double span = 0, lost = 0;     // s of the stream it holds, and how many this queue let go of ahead of it
-    Hole hole = {};                // FrontEnd::hole() as of d (MBlock::lost, where it comes out)
-    unsigned cuts = 0;             // FrontEnd::cuts() as of d
-    BlockReadings readings = {};   // FrontEnd::readings() as of d
+    double span = 0;               // s of the stream it holds ...
+    Missing lost = {};             // ... and what this queue let go of ahead of it
   };
   // latency (see note_display): the block being decoded (decode thread), sums over this second's frames
   // (decode thread), the last second's means (under _m): usb_q, demod, decode_q, decode, field
@@ -375,15 +370,15 @@ private:
   std::mutex _dqm;
   std::condition_variable _dqcv;
   std::deque<DBlock> _dq;
-  std::vector<std::vector<float>> _dpool;
+  std::vector<AnalogDecoder::Block> _dpool;  // (for their storage)
   std::atomic<uint64_t> _ddropped{0};  // decode queue drops
   double _dload = 0, _dcpu = 0;        // under _m
   // DSP-thread state
-  std::shared_ptr<FrontEnd> _fe;
+  std::shared_ptr<AnalogDecoder> _fe;
   LiveSnr _live_snr;   // of the watched carrier
   float _snr_db = -1;  // < 0: none yet (under _m)
   double _fe_fs = 0, _fe_shift = 0;
-  bool _fe_ridge = false;               // ... and was made with the ridge demodulator
+  bool _fe_ridge = false;               // ... and was made with Weak signal boost
   std::vector<cf> _iq, _iq_b;           // the bank in hand; antenna B's (two antennas)
   std::unique_ptr<Combiner> _combiner;  // two antennas: built with the decoder
   // scan
@@ -393,7 +388,7 @@ private:
   std::vector<Hump> _humps;  // this step's candidates (from the first kPsdSpan of the capture)
   // video stats for status
   DecoderStats _vstats;
-  std::weak_ptr<FrontEnd> _vstats_fe;  // the decoder _vstats are from (a 10 MS/s move builds a new one)
+  std::weak_ptr<AnalogDecoder> _vstats_fe;  // the decoder _vstats are from (a 10 MS/s move builds a new one)
   uint64_t _frames_at_last = 0;
   int64_t _fps_t0_ms = 0;
   float _fps = 0;

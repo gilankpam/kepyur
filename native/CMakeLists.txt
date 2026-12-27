@@ -169,7 +169,7 @@ if(NOT ANDROID)
   set_tests_properties(dc PROPERTIES LABELS kp)
   # the radio's rules (no hardware): the list of pilots, what is watched after a scan, USB faults, gain
   add_executable(kp_radio_unit tests/radio_unit.cpp radio/rules.cpp radio/analog_gain.cpp)
-  target_include_directories(kp_radio_unit PRIVATE radio)
+  target_include_directories(kp_radio_unit PRIVATE radio dsp layered)
   target_compile_options(kp_radio_unit PRIVATE -O1 -g -Wall -Wextra)
   add_test(NAME radio_unit COMMAND kp_radio_unit)
   # the Quest's pure parts (no OpenXR): the open gesture, the refresh, the boundary, the layers' sizes, where the picture hangs, the strip

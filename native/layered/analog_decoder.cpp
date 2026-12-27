@@ -193,6 +193,7 @@ struct AnalogDecoder::Impl {
   const fd::DecoderOpts _opts;
   FrameSink _sink;
   std::atomic<PictureOpts> _picture;
+  bool _halves = false;  // takes_halves()
   // demod()'s side
   std::unique_ptr<BringUp> _up;
   std::unique_ptr<Parts> _parts;  // with the boost
@@ -223,6 +224,7 @@ AnalogDecoder::Impl::Impl(double fs, double shift, FrameSink sink, const Opts &o
   if (fs < 20e6) _up = std::make_unique<BringUp>(fs, shift);
   if (_boost) _parts = std::make_unique<Parts>(_fs, shift, _opts);
   _fe = _now = make();
+  _halves = !_up && _fe->takes_halves();
 }
 
 std::shared_ptr<fd::FrontEnd> AnalogDecoder::Impl::make() {
@@ -371,7 +373,7 @@ void AnalogDecoder::demod_halves(const uint16_t *r, const uint16_t *q, size_t n,
   _i->demod(in, out, ahead);
 }
 
-bool AnalogDecoder::takes_halves() const { return !_i->_up && _i->_fe->takes_halves(); }
+bool AnalogDecoder::takes_halves() const { return _i->_halves; }
 
 void AnalogDecoder::decode(Block &b, const Missing &ahead) { _i->decode(b, ahead); }
 

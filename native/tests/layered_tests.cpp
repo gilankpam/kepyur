@@ -143,7 +143,47 @@ void strips_put_together_are_the_picture() {
   CHECK(whole.size() > 10 && whole == strips);
 }
 
+// The stream started again, so many whole lines on: no line shows it, so the decoder has to be told that its fields begin
+// elsewhere now. From the third picture on all is in its place, with the boost too, which holds the stream back. (Not told,
+// the fields go on where the old stream had them until the vertical syncs have said otherwise. fpvDROID's test, of ours.)
+void a_restart_is_told() {
+  const std::vector<cf> x = on_air(video(0.7, on_the_grid, [](Signal &s, int64_t line, double start) {
+    s.put(start + kPalTv.pic0 * kUs, start + kPalTv.pic1 * kUs, 0.3f + 4 * static_cast<float>(line % 625) / 625);  // (brighter downwards)
+  }, kPalTv), 20e6, -1e6);
+  const size_t at = static_cast<size_t>(0.4 * 20e6) / kBank * kBank;
+  for (const bool boost : {false, true})
+    for (const int lines : {55, 130, 205}) {
+      const auto pictures = [&](bool jump, bool told) {  // jump: those after it alone
+        std::vector<std::vector<uint8_t>> pics;
+        AnalogDecoder dec(20e6, -1e6, [&](const Frame &f) { pics.emplace_back(f.data, f.data + f.width * f.height * 4); }, {.boost = boost});
+        AnalogDecoder::Block b;
+        for (size_t i = 0; i + kBank <= x.size(); i += kBank) {
+          const bool here = jump && i == at;
+          if (here) i += static_cast<size_t>(lines) * 1280, pics.clear();
+          dec.demod(x.data() + i, kBank, b, {.gap = here && told});
+          dec.decode(b);
+        }
+        return pics;
+      };
+      const auto good = pictures(false, false);
+      const auto wrong = [&](const std::vector<std::vector<uint8_t>> &v) {  // from the third on, those like neither field of the still picture
+        int n = 0;
+        for (size_t k = 2; k < v.size(); k++) {
+          size_t off[2] = {0, 0};
+          for (size_t f = 0; f < 2; f++)
+            for (size_t i = 0; i < v[k].size(); i++) off[f] += std::abs(v[k][i] - good[good.size() - 1 - f][i]) > 6;
+          n += std::min(off[0], off[1]) * 50 > v[k].size();
+        }
+        return n;
+      };
+      const auto told = pictures(true, true), untold = pictures(true, false);
+      CHECK(told.size() > 8 && wrong(told) == 0 && wrong(untold) > 0);
+      if (shown(false)) std::printf("boost %d, %d lines on: %d of %zu wrong; untold %d\n", boost, lines, wrong(told), told.size(), wrong(untold));
+    }
+}
+
 constexpr TestCase kCases[] = {
+    KP_CASE(a_restart_is_told),
     KP_CASE(dropped_blocks_are_told), KP_CASE(the_span_is_where_the_video_is), KP_CASE(strips_put_together_are_the_picture),
     KP_CASE(ten_ms_has_a_picture),
     KP_CASE(lost_samples_with_the_boost),

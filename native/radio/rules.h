@@ -81,7 +81,7 @@ double analog_centre(double hz, double fs);
 template <typename Block> Block drop_oldest(std::deque<Block> &q) {
   Block gone = std::move(q.front());
   q.pop_front();
-  if (!q.empty() && q.front().fe == gone.fe) q.front().lost += gone.span + gone.lost;
+  if (!q.empty() && q.front().fe == gone.fe) q.front().lost.lose(gone.lost, gone.span);
   return gone;
 }
 

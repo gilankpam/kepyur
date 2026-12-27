@@ -58,7 +58,7 @@ public:
   void demod(const cf *x, size_t n, Block &out, const Missing &ahead = {});
   // The same of combined samples in 16-bit floats (their bits), every I and every Q: only where takes_halves() says so.
   void demod_halves(const uint16_t *r, const uint16_t *q, size_t n, Block &out, const Missing &ahead = {});
-  bool takes_halves() const;  // demod()'s thread
+  bool takes_halves() const;  // any thread
   // ahead: missing ahead of b beside what demod() was told: whole blocks dropped between the two
   void decode(Block &b, const Missing &ahead = {});
   void feed(const cf *x, size_t n);  // both
