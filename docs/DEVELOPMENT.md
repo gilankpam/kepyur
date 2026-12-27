@@ -632,6 +632,8 @@ once on the vivo V2413, in three freezes), and it goes straight on with a new on
 **Asked for, stopped, given up** are marks in `meta.json`: `asked` (when; 0: not) and `leave` ("failed", "stopped", "deleted"). `wanted`
 says what follows: one asked for is enhanced; one with a `leave` is not, whatever Auto enhance says; any other goes by that setting. Enhance
 sets `asked`, clears `leave` and gives it all its tries again; Stop does the opposite and throws away what was made of it.
+A video that another app deleted is mostly in Android's trash for 30 days: until it is gone Kepyur does not show it, but forgets nothing, and
+has it again when it is restored (`Recordings.placeOf`; asked for by its own address Android gives a trashed one like any other).
 Those asked for go first, in the order they were asked for, then the oldest. One that is asked for takes the place of what Auto enhance has
 in hand, which keeps its pieces.
 

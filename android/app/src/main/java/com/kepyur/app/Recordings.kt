@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.media.MediaExtractor
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.os.StatFs
@@ -92,19 +93,26 @@ class Recordings(private val ctx: Context) {
         }
     }
 
-    /** Newest first. One whose videos were deleted (in another app) goes. */
+    /** Newest first. One whose videos were deleted (in another app) goes; while they are in the trash it is only not listed. */
     fun all(): List<Recording> = read().filter { it.done }.mapNotNull { r ->
-        val now = seen(r, !r.original || there(r.uri), r.enhanced == null || there(r.enhanced.uri))
+        val o = placeOf(r.uri); val e = r.enhanced?.let { placeOf(it.uri) }
+        val now = seen(r, o != Place.GONE, e != Place.GONE)
         if (now == null) { dropEnhanced(r); dir(r).deleteRecursively() }   // (what was begun of it is known by its folder alone)
         else if (now != r) try { write(now) } catch (e: Exception) { Native.log("recording: $e") }
-        now
+        now?.let { seen(it, o == Place.THERE, e == Place.THERE) }
     }.sortedByDescending { it.startedMs }
 
-    private fun there(uri: String): Boolean = try {   // (true too when it could not be asked)
-        ctx.contentResolver.query(Uri.parse(uri), arrayOf(MediaStore.Video.Media._ID), null, null, null)?.use { it.count > 0 } != false
-    } catch (e: Exception) { true }
+    // (asked for by its own address Android gives one in the trash too: that has to be looked at)
+    private enum class Place { THERE, TRASH, GONE }
+    private fun placeOf(uri: String): Place = try {   // (there, too, when it could not be asked)
+        val trash = Build.VERSION.SDK_INT >= 30
+        ctx.contentResolver.query(Uri.parse(uri), arrayOf(if (trash) MediaStore.Video.Media.IS_TRASHED else MediaStore.Video.Media._ID), null, null, null)
+            ?.use { if (!it.moveToFirst()) Place.GONE else if (trash && it.getInt(0) == 1) Place.TRASH else Place.THERE } ?: Place.THERE
+    } catch (e: Exception) { Place.THERE }
 
+    /** As all() has it. */
     fun find(id: String): Recording? = runCatching { File(File(root, id), "meta.json").readText() }.getOrNull()?.let(::decodeRecording)
+        ?.let { r -> seen(r, placeOf(r.uri) == Place.THERE, r.enhanced == null || placeOf(r.enhanced.uri) == Place.THERE) }
     fun hasNotes(r: Recording) = File(dir(r), "notes").length() > 0
     fun open(r: Recording): ParcelFileDescriptor? = runCatching { ctx.contentResolver.openFileDescriptor(Uri.parse(r.uri), "r") }.getOrNull()
 
@@ -115,7 +123,7 @@ class Recordings(private val ctx: Context) {
         // (Android removes what was pending for a week)
         runCatching { note.readText() }.getOrNull()?.let { u ->
             try { return ctx.contentResolver.openFileDescriptor(Uri.parse(u), "rw") }
-            catch (e: Exception) { val stays = there(u); Native.log("enhancing: ${if (stays) "not now" else "begun anew"}: $e"); if (stays) return null }
+            catch (e: Exception) { val stays = placeOf(u) != Place.GONE; Native.log("enhancing: ${if (stays) "not now" else "begun anew"}: $e"); if (stays) return null }
         }
         dropMade(r)
         var uri: Uri? = null
