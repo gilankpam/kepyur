@@ -427,6 +427,13 @@ correction go by the same word. Lines set on recordings by where a frame turns h
 
   The antennas' dB is no measure of it: with the boost `edge-gone` has a fair picture at -4 dB.
 
+Both tables are of the decoder before (`kp_replay --old`). With the one the apps have now (2026-12-27,
+`scripts/decoder-compare.py --grade`: 36 takes, 30 s of each at most, boost on and off) the lines stand: the sync reads
+within a few percent of what it did on nearly every take (5 to 15 % higher on the cleanest, over 100), and the share of the
+time graded poor is within 10 points but for three rows, all with the boost: `home-10` 0 -> 28 % and `far-5765` 16 -> 82 %, where
+the picture is snow now and was soft and grey (the ridge demodulator, which is no more), and `snow40` 56 -> 44 %, the same
+picture close to the line.
+
 ## Speed
 
 `kp_replay` ends with the CPU each stage took per second of signal, on one core. `scripts/phone.sh bench` builds it

@@ -3,8 +3,10 @@
 lines locked (mean and worst), how much of the time the picture is graded poor (the yellow glow), CPU of a PC (ms a second
 of signal). For fades: how long after one the lock is good again. About a minute. After scripts/build-desktop.sh.
   scripts/decoder-compare.py [kp_replay options for the new one alone]
+  scripts/decoder-compare.py --grade     whole takes (30 s at most), each analog one there is: how much of the time each is
+                                         graded poor, the median of the sync's depth over its noise, the rows torn
 The takes that are not there are left out."""
-import json, os, re, subprocess, sys
+import glob, json, os, re, statistics, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
@@ -23,15 +25,19 @@ GROUPS = [
 ]
 
 
-def run(old, boost, job):
-    take, start, seconds, more = job
+def replay(old, boost, take, start, seconds, more):
     meta = json.load(open('%s/%s.json' % (REC, take)))
     args = [TOOL, '%s/%s.cs16' % (REC, take), '--offset', meta['shift_hz'], '--start', start, '--seconds', seconds]
     args += ['--b', '%s/%s-b.cs16' % (REC, take)] if more == TWO else more
     if meta['sample_rate'] >= 20e6 and abs(meta['shift_hz']) < 5e6: args.append('--undc')  # (as the radio)
     if boost: args.append('--boost')
-    args += ['--old'] if old else sys.argv[1:]
+    args += ['--old'] if old else [a for a in sys.argv[1:] if a != '--grade']
     err = subprocess.run([str(a) for a in args], capture_output=True, text=True).stderr
+    return args, err
+
+
+def run(old, boost, job):
+    args, err = replay(old, boost, *job)
     m = re.search(r'lines locked ([\d.]+)%.*graded poor (\d+)%, lock last poor at ([\d.]+) s', err)
     cpu = re.search(r'combine (\d+) ms, demod (\d+) ms, decode (\d+) ms', err)
     if not m or not cpu: sys.exit('%s\n%s' % (args, err[-1000:]))
@@ -46,6 +52,32 @@ def tell(group, jobs, got):
     return 'locked %5.1f %% worst %5.1f, poor %3.0f %%, cpu %3.0f' % (mean(0), min(g[0] for g in got), mean(1), mean(3))
 
 
+def grades(pool):
+    takes = []
+    for path in sorted(glob.glob(REC + '/*.json')):
+        take = os.path.basename(path)[:-5]
+        meta = json.load(open(path))
+        if 'shift_hz' in meta and meta.get('sample_rate') in (10e6, 20e6, 40e6) and os.path.exists('%s/%s.cs16' % (REC, take)): takes.append(take)
+    more = lambda take: TWO if os.path.exists('%s/%s-b.cs16' % (REC, take)) else []
+    sound = lambda take: 'LOCK' in replay(False, True, take, 0, 1.5, more(take))[1]  # (many are of HDZero, or of nothing)
+    takes = [t for t, ok in zip(takes, pool.map(sound, takes)) if ok]
+    def one(job):
+        take, boost, old = job
+        err = replay(old, boost, take, 0, 30, more(take))[1]
+        secs = re.findall(r'sync snr ([\d.]+) torn (\d+)%', err)
+        return [float(re.search(r'graded poor (\d+)%', err)[1])] + [statistics.median(float(s[k]) for s in secs) for k in (0, 1)]
+    jobs = [(t, b, o) for t in takes for b in (True, False) for o in (True, False)]
+    got = dict(zip(jobs, pool.map(one, jobs)))
+    print('take                boost   poor % of the time   sync snr   rows torn %   (before > now)')
+    for t in takes:
+        for b in (True, False):
+            x, y = got[t, b, True], got[t, b, False]
+            print('%-20s %-4s %4.0f > %3.0f %11.1f > %5.1f %5.0f > %2.0f%s' % (t, 'on' if b else 'off', x[0], y[0], x[1], y[1], x[2], y[2], '   <--' if abs(x[0] - y[0]) > 10 else ''))
+
+
+if '--grade' in sys.argv:
+    with ThreadPoolExecutor(max(1, (os.cpu_count() or 4) - 2)) as pool: grades(pool)
+    sys.exit()
 with ThreadPoolExecutor(max(1, (os.cpu_count() or 4) - 2)) as pool:
     todo = []
     for boost in (True, False):
