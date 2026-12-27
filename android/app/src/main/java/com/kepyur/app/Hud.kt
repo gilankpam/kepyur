@@ -93,10 +93,11 @@ class Hud(ctx: Context) : View(ctx) {
         if (s.sys.isNotEmpty()) {
             piece(c, l.stats, l) { stats(c, it, s) }
         }
-        if (phone && s.readout && s.battery != null) {   // clear of the screen's round corner
+        if (phone && s.readout && s.battery != null) {
+            val b = batteryBox(fit)
             c.save()
-            c.translate(fit.visible.r - 20, fit.visible.t + 14); c.scale(l.scale, l.scale)
-            battery(c, s.battery, 0f, 21f, right = true)
+            c.translate(b.r, b.t); c.scale(l.scale, l.scale)
+            battery(c, s.battery, 0f, 16f, right = true)
             c.restore()
         }
         s.v.pill?.let { pill(c, l, it) }

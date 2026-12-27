@@ -950,9 +950,9 @@ open class MainActivity : Activity() {
     private fun showPill() = pill?.run {
         dotOnly = isInPictureInPictureMode
         visibility = if (carded || panelShown) View.GONE else View.VISIBLE
-        val end = dpi(if (dotOnly) 4f else 72f)   // clear of the battery
+        val (end, top) = if (dotOnly) dpi(4f) to 0 else pillAt(fit, dp(1f))
         val lp = layoutParams as FrameLayout.LayoutParams
-        if (lp.marginEnd != end) { lp.marginEnd = end; layoutParams = lp }
+        if (lp.marginEnd != end || lp.topMargin != top) { lp.marginEnd = end; lp.topMargin = top; layoutParams = lp }
     }
 
     private var controlsMargin = 0

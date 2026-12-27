@@ -1,6 +1,7 @@
 package com.kepyur.app
 
 import kotlin.math.PI
+import kotlin.math.roundToInt
 import kotlin.math.tan
 
 // Where the HUD (Hud) puts its pieces, and the words in them. In units: a sheet of 1440 x 1080. On the Quest it is the
@@ -120,6 +121,18 @@ fun sysStats(s: RadioStatus): List<Pair<String, String>> = listOf(
 /** The latency's stages; not their total, which the readout shows. */
 fun stageStats(s: RadioStatus): List<Pair<String, String>> =
     s.latency.filterKeys { it != "total" }.map { it.key to "${Math.round(it.value)} ms" }
+
+/** The battery in the phone's top right corner: its icon, as high as the box, and a figure of up to "100%". In units. */
+fun batteryBox(fit: Fit): Box {
+    val r = fit.visible.r - 20; val t = fit.visible.t + 14   // clear of the screen's round corner
+    return Box(r - (34 + 4 * 14.4f) * fit.hud, t + 5 * fit.hud, r, t + 19 * fit.hud)   // (IBM Plex Mono: 0.6 of its size wide)
+}
+
+/** Where the record button goes, level with the battery and left of it: the space right of it and above it, px. [dp]: px in one. */
+fun pillAt(fit: Fit, dp: Float): Pair<Int, Int> {
+    val b = batteryBox(fit); val v = fit.visible
+    return ((v.r - b.l) * fit.px + 6 * dp).roundToInt() to (((b.t + b.b) / 2 - v.t) * fit.px - PILL_MIDDLE * dp).roundToInt()
+}
 
 /** The device's battery, %. */
 fun batteryTone(pct: Int): Tone = if (pct <= 10) Tone.CRITICAL else if (pct <= 20) Tone.CAUTION else Tone.TEXT

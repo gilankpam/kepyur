@@ -11,6 +11,8 @@ private const val REC = 0xFFFF4B3E.toInt()
 private const val REC_FILL = 0xFFD8352A.toInt()   // white on it: 4.7 : 1
 private const val GROUND = 0xD6040608.toInt()     // as the status pill's
 const val PILL_TOUCH = 48f   // dp, both ways at least
+const val PILL_MIDDLE = 19f  // dp: what is drawn, from the top of that
+const val PILL_H = 26f       // dp: as high as it is drawn
 
 /** The record button: a small pill in the top right corner, left of the battery. Dark with a red dot, or red with the
  *  time; for a while after an end, what became of it. What takes a tap is larger than what is drawn. */
@@ -23,7 +25,7 @@ class RecordPill(ctx: Context, onTap: () -> Unit) : View(ctx) {
         set(v) { if (v != field) { field = v; requestLayout(); invalidate() } }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Fonts.mono(ctx, 600); textSize = ctx.dp(14f) }
-    private val h = ctx.dp(26f); private val top = ctx.dp(6f); private val side = ctx.dp(11f); private val dot = ctx.dp(11f); private val gap = ctx.dp(7f)
+    private val h = ctx.dp(PILL_H); private val top = ctx.dp(PILL_MIDDLE - PILL_H / 2); private val side = ctx.dp(11f); private val dot = ctx.dp(11f); private val gap = ctx.dp(7f)
 
     init {
         isClickable = true; isFocusable = true

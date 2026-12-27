@@ -113,4 +113,13 @@ class HudLayoutTest {
         for (wide in listOf(false, true)) for (b in glowSides(pictureBox(wide), GLOW_QUEST))   // not cut off at the sheet's edge
             assertTrue(b.l >= 0 && b.t >= 0 && b.r <= SHEET_W && b.b <= SHEET_H)
     }
+    @Test fun the_record_button_is_level_with_the_battery_and_clear_of_it() {   // (px; the first is a vivo V2413)
+        for ((w, h, dp) in listOf(Triple(2800f, 1260f, 3f), Triple(1688f, 780f, 2f), Triple(1280f, 720f, 2f), Triple(2340f, 1080f, 2.625f), Triple(2560f, 1600f, 2f)))
+            for (wide in listOf(false, true)) {
+                val f = phoneFit(w, h, wide); val b = batteryBox(f); val (end, top) = pillAt(f, dp); val at = "$w x $h $dp $wide"
+                assertEquals(at, ((b.t + b.b) / 2 - f.visible.t) * f.px, top + PILL_MIDDLE * dp, 1f)
+                assertEquals(at, 6 * dp, (b.l - f.visible.l) * f.px - (w - end), 1f)
+                assertTrue(at, top + (PILL_MIDDLE - PILL_H / 2) * dp >= 0)
+            }
+    }
 }
