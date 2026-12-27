@@ -755,14 +755,17 @@ The same engine and the same screens, in other places:
 - Around the start of the first recording the decoder dropped 3 blocks, once; four later starts dropped none. Why is not known.
 - Enhancing: 0.6 s for each second of video with the headset asleep on its charger (`scripts/phone.sh enhance`, 8 s clips), 1.2 s with it worn and the app open.
   With the headset taken off and put down, on its battery, it goes on: 313 s of video in 304 s, the last 2.5 minutes of them asleep. After that the headset left the Wi-Fi.
+- The adapter pulled while it recorded and put back 12 s later: the video was whole (24 s), a second one began 2 s after the adapter was back.
+  The headset taken off for about 10 s: it did not sleep, and the recording went on.
 - Compare, PAL, 1×: 593 pairs, 1 left out, longest stall 42 ms.
 
 **Limits, and what was not tried**
 
 - One headset, one camera (PAL), one place, on a desk. Not tried: a flight, NTSC live, passthrough off, a recording over 5 minutes, the Quest 3.
-- Tested as rules only, not on the headset: the headset taken off or the adapter pulled while it records, another channel or a scan, a kill.
-- Whether Horizon offers anything to share a video with was not noted.
-- The menu window's size is Horizon's; if it is large enough to judge a picture by is for a pilot to say.
+- Tested as rules only, not on the headset: the headset asleep while it records, another channel or a scan, a kill.
+- Share offers what Horizon has: a chat and its gallery, on this one.
+- The picture rests as long as the Recordings window exists. If Horizon can cover or minimise it without closing it, the picture would stand still
+  behind it with no warning: not looked at.
 
 ## Scan screen and spectrum
 
