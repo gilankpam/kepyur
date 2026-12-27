@@ -360,11 +360,10 @@ AnalogDecoder::AnalogDecoder(double fs, double shift_hz, FrameSink sink, const O
     : _i(std::make_unique<Impl>(fs, shift_hz, std::move(sink), o, p)) {}
 AnalogDecoder::~AnalogDecoder() = default;
 
-void AnalogDecoder::demod(const cf *x, size_t n, Block &out, const Missing &ahead, bool combined) {
-  fd::IqSamples in(x, n);
-  in.adapter_lines = !combined;
-  _i->demod(in, out, ahead);
-}
+// (Our combiner takes the DC off each antenna, and what is left is taken off here once more, against fpvDROID's advice for
+// its own (IqBlock::adapter_lines): on the weakest take of rec/, far-5770, 22 % of the lines were locked with that and 14 %
+// without (14 starts, the difference 8.2 +- 2.4); on five other takes it was the same.)
+void AnalogDecoder::demod(const cf *x, size_t n, Block &out, const Missing &ahead) { _i->demod({x, n}, out, ahead); }
 
 void AnalogDecoder::demod_halves(const uint16_t *r, const uint16_t *q, size_t n, Block &out, const Missing &ahead) {
   fd::IqSamples in(nullptr, n);

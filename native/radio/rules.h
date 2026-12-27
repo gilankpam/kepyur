@@ -157,7 +157,7 @@ std::pair<double, double> seen_span(double lo_hz, double hi_hz, double chip_hz, 
 // level. Upside down the tip is the high end. The carrier (0) is always in it, as in seen_span.
 std::pair<double, double> level_swing(double tip, double blank, double sign, bool pal);
 
-// Levels a placement may go by: locked, and the sync as clean as an ok picture (Radio::kOkSyncSnr). A weak signal's
+// Levels a placement may go by: locked, and the sync as clean as an ok picture (kOkSyncSnr). A weak signal's
 // levels shrink together and would read the swing narrow.
 bool levels_trusted(bool acquiring, float lock_recent, float sync_snr);
 

@@ -34,7 +34,7 @@ class AnalogDecoder {
 public:
   struct Opts {
     bool boost = false;    // Weak signal boost (what of it is the picture's is PictureOpts': hold_torn, noise_filter)
-    double centre_hz = 0;  // where the adapter is tuned (0: not known): the line its clock leaves in one antenna's stream is by that
+    double centre_hz = 0;  // where the adapter is tuned (0: not known): the line its clock leaves in the stream is by that
     bool half_floats = true;  // 16-bit floats on an arm64 core that has them (DecoderOpts::half_floats)
   };
   // What demod() hands to decode(), which may be on another thread. (Give it back to demod() for its storage.)
@@ -54,9 +54,8 @@ public:
   AnalogDecoder(double fs, double shift_hz, FrameSink sink, const Opts &o, const PictureOpts &p = {});
   ~AnalogDecoder();
 
-  // The two halves, each on one thread. x: in ADC steps. ahead: missing ahead of x. combined: the antennas are, and the
-  // adapter's own lines (its DC, its clock) taken off each of them already.
-  void demod(const cf *x, size_t n, Block &out, const Missing &ahead = {}, bool combined = false);
+  // The two halves, each on one thread. x: in ADC steps, one antenna or two combined. ahead: missing ahead of x.
+  void demod(const cf *x, size_t n, Block &out, const Missing &ahead = {});
   // The same of combined samples in 16-bit floats (their bits), every I and every Q: only where takes_halves() says so.
   void demod_halves(const uint16_t *r, const uint16_t *q, size_t n, Block &out, const Missing &ahead = {});
   bool takes_halves() const;  // demod()'s thread

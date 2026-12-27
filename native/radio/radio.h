@@ -117,11 +117,6 @@ public:
   // Analog: the adapter's DC filter undone on the watched stream (Blind spot repair: blind_spot_repair.h), on by
   // default. Debug: off to see the picture without it. Takes effect with the next samples.
   void set_blind_spot_repair(bool on) { _repair.set_wanted(on); }
-  // The picture grade's lines (picture_grade.h: poor under the first, ok again over the second), by the sync's
-  // depth over its noise (DecoderStats::sync_snr).
-  // Set on recordings by where the picture turns hard to fly on (docs/DEVELOPMENT.md, "Picture grade").
-  // shortcut: first guess from recordings, confirm in the air
-  static constexpr float kPoorSyncSnr = 7.f, kOkSyncSnr = 9.f;
   // What a watch does with the adapter's two antennas, from the next watch on (the scan listens on A).
   // One (the default): antenna A. Combine: both added in phase (dsp/combine.h), through fades one antenna does not
   // ride out, for more CPU. Best: one at a time, the cleaner one (dsp/combine.h), for about what one antenna costs; the status then says which is receiving ("ant_active": 0 = A, 1 = B).

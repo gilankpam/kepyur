@@ -1,21 +1,17 @@
 // kp_replay: run kepyur's scanner DSP and video decoder over a recording (.cs16 + .json from wsdr_probe,
 // or .sigmf-data + .sigmf-meta) and print lock numbers. The bench for lock robustness.
 //
-//   kp_replay REC.cs16 [--offset HZ] [--start S] [--seconds S] [--cnr DB] [--frames] [--woven] [--stabilize] [-v]
-//       [--no-levels] [--no-flywheel] [--no-hold] [--no-coast] [--no-filter] [--ridge] [--clicks] [--hold-torn] [--noise-filter] [--follow]
-//       --hold-torn, --noise-filter: the picture switches of video.h (PictureOpts). --follow: the carrier followed while
-//       the signal is weak (DecoderOpts::follow_carrier; with --ridge: the ridge under where it has a picture).
-//       --clicks: black and white dots taken out (dsp/clicks.h). As the app with Weak signal boost on:
-//       --undc --ridge --follow --clicks --hold-torn --noise-filter.
+//   kp_replay REC.cs16 [--offset HZ] [--start S] [--seconds S] [--cnr DB] [--dip S:LONG] [--boost] [--frames] [--stabilize] [-v]
+//       The decoder the apps have (layered/analog_decoder.h). --boost: with Weak signal boost, as the app has it on
+//       (with --undc). --old: the decoder before that one, kepyur's own (dsp/video.h), to compare.
+//       --hold-torn, --noise-filter: these two of the boost's picture switches alone (PictureOpts).
 //       --brightness N, --contrast N, --saturation N: the picture adjusted, -100 to 100 each (PictureOpts::look).
-//       --no-half: 32-bit floats throughout, on a core that has 16-bit ones (DecoderOpts::half_floats).
-//       --ridge: the ridge demodulator while the signal is weak (dsp/ridge.h). The five --no-... before it:
-//       what the decoder does to keep a weak signal's picture, each off to see the others by themselves (DecoderOpts)
+//       --no-half: 32-bit floats throughout, on a core that has 16-bit ones.
+//       --dip: from S seconds on, for LONG of them, the signal 26 dB down, in noise 15 dB under what it was: a fade.
 //   kp_replay REC.cs16 --b REC-b.cs16 [--only-b] [--select] [--skew N]
 //       the second antenna's recording beside it (kepyur's own two-antenna recordings): both are combined
 //       (dsp/combine.h) and decoded. --undc (with or without --b): the adapter's DC filter undone first
-//       (dsp/dc_restore.h), as the radio does on a watch.
-//       (dsp/combine.h) and decoded. --only-b: antenna B alone, to compare. --select: the cleaner antenna alone
+//       (dsp/dc_restore.h), as the radio does on a watch. --only-b: antenna B alone, to compare. --select: the cleaner antenna alone
 //       instead of the two combined (Diversity: Best). --skew: samples B leads A, instead of the built-in value;
 //       what the recording itself shows is printed first.
 //   kp_replay REC.cs16 --record DIR [--mbit N]   (on a phone or a Quest: scripts/phone.sh dvr)
@@ -34,10 +30,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <functional>
+#include <memory>
 #include <random>
 #include <string>
 #include <vector>
 
+#include "../radio/picture_grade.h"
+#include "analog_decoder.h"
 #include "combine.h"
 #include "dc_restore.h"
 #include "log.h"
@@ -183,12 +183,13 @@ int main(int argc, char **argv) {
   double fade_hz = 0, fade_k = 2;
   unsigned fade_seed = 1;
   double offset = NAN, start = 0, seconds = 0, cnr = NAN, fs = 40e6, mix = 0;
-  bool frames = false, woven = false, as20 = false, stabilize = false, only_b = false, select = false, undc = false;
+  double dip_at = 0, dip_long = 0;
+  bool boost = false, old = false, half_floats = true;
+  bool frames = false, as20 = false, stabilize = false, only_b = false, select = false, undc = false;
   PictureOpts pic;
   int skew = -1;
   int burst = 0, burst_keep = 1, burst_seed = 1;
   std::string burst_as;
-  DecoderOpts o;
   for (int i = 1; i < argc; i++) {
     const std::string k = argv[i];
     auto v = [&] { return i + 1 < argc ? argv[++i] : (std::fprintf(stderr, "missing value\n"), std::exit(2), ""); };
@@ -200,15 +201,12 @@ int main(int argc, char **argv) {
     else if (k == "--mix") mix = std::atof(v());
     else if (k == "--as20") as20 = true;  // emulate the adapter at 20 MS/s: ~18.4 MHz filter, decimate by 2  // shift the recording by HZ (scanner edge tests)
     else if (k == "--frames") frames = true;
-    else if (k == "--woven") woven = true;
     else if (k == "--stabilize") stabilize = true;  // the picture steadied (dsp/stabilize.h), as Settings' Stabilize
-    else if (k == "--no-levels") o.follow_levels = false;
-    else if (k == "--no-flywheel") o.flywheel = false;
-    else if (k == "--no-hold") o.hold = false;
-    else if (k == "--no-coast") o.coast = false;
-    else if (k == "--no-filter") o.channel_filter = false;
-    else if (k == "--ridge") o.ridge = true;  // the ridge demodulator while the signal is weak (dsp/ridge.h)
-    else if (k == "--clicks") o.clicks = true;  // clicks taken out (dsp/clicks.h)
+    else if (k == "--boost") boost = pic.hold_torn = pic.noise_filter = true;
+    else if (k == "--old") old = true;
+    else if (k == "--dip") {
+      if (std::sscanf(v(), "%lf:%lf", &dip_at, &dip_long) != 2) return std::fprintf(stderr, "--dip S:LONG\n"), 2;
+    }
     else if (k == "--hold-torn") pic.hold_torn = true;  // Hold torn lines (dsp/torn_lines.h)
     else if (k == "--noise-filter") pic.noise_filter = true;  // Noise filter (dsp/noise_filter.h)
     else if (k == "--notes") pic.notes = true;  // what the decoder knows of each part of a field (dsp/field_notes.h)
@@ -226,10 +224,9 @@ int main(int argc, char **argv) {
     else if (k == "--brightness") pic.brightness = percent(v());
     else if (k == "--contrast") pic.contrast = percent(v());
     else if (k == "--saturation") pic.saturation = percent(v());
-    else if (k == "--no-half") o.half_floats = false;  // 32-bit floats throughout (DecoderOpts::half_floats)
-    else if (k == "--follow") o.follow_carrier = true;  // Weak signal recovery (dsp/carrier_track.h)
+    else if (k == "--no-half") half_floats = false;  // 32-bit floats throughout
     // banks of 8192 samples lost, BURST of them with KEEP kept after each, once a second at a place by SEED: cut out,
-    // as zeros (gaps the radio filled in, to 2026-12), or cut out and the front end told (FrontEnd::missing)
+    // as zeros (gaps the radio filled in, to 2026-12), or cut out and the decoder told (Missing)
     else if (k == "--burst") burst = std::atoi(v()), burst_keep = std::atoi(v()), burst_seed = std::atoi(v()), burst_as = v();
     else if (k == "--b") file_b = v();
     else if (k == "--only-b") only_b = true;
@@ -239,8 +236,7 @@ int main(int argc, char **argv) {
     else if (k == "-v") set_log_debug(true);
     else if (k[0] != '-') file = k;
     else {
-      std::fprintf(stderr, "usage: kp_replay REC.cs16 [--offset HZ] [--start S] [--seconds S] [--cnr DB] [--frames] [--woven] [-v]\n"
-                           "       [--no-levels] [--no-flywheel] [--no-hold] [--no-coast] [--no-filter]\n"
+      std::fprintf(stderr, "usage: kp_replay REC.cs16 [--offset HZ] [--start S] [--seconds S] [--cnr DB] [--dip S:LONG] [--boost] [--old] [--frames] [-v]\n"
                            "       [--brightness N] [--contrast N] [--saturation N]\n");
       return 2;
     }
@@ -381,7 +377,6 @@ int main(int argc, char **argv) {
     return o;
   };
   const double fs_dec = as20 ? fs / 2 : fs;
-  o.fields = !woven;
   int fw = 0, fh = 0;
   WrongRows bright;
   double bright_s = 0;
@@ -399,7 +394,7 @@ int main(int argc, char **argv) {
 #else
   if (!record.empty()) recording = std::make_unique<Recording>(record);
 #endif
-  FrontEnd fe(fs_dec, offset, [&](const Frame &fr) {
+  const auto on_frame = [&](const Frame &fr) {
     if (recording) recording->push(fr);
     fw = fr.width;
     fh = fr.height;
@@ -416,18 +411,57 @@ int main(int argc, char **argv) {
       steady_px = std::max({steady_px, std::fabs(c.x), std::fabs(c.y)}), steady_roll = std::max(steady_roll, std::fabs(c.roll));
     }
     if (frames) std::fwrite(px, 1, static_cast<size_t>(fr.width) * fr.height * 4, stdout);
-  }, o, pic);
+  };
+  // Either decoder: the two halves, on blocks of n samples (in 16-bit floats: every I, then every Q), so many seconds
+  // of the stream missing ahead.
+  std::function<void(size_t n, const cf *x, const uint16_t *half, double missing)> demod;
+  std::function<void()> decode;
+  std::function<DecoderStats()> stats;
+  [[maybe_unused]] bool takes_halves = false;  // (arm64)
+  const bool both = fb && !only_b;
+  std::unique_ptr<AnalogDecoder> now;
+  AnalogDecoder::Block block;
+  std::unique_ptr<FrontEnd> before;
+  std::vector<float> dbuf;
+  std::vector<uint8_t> noisy;
+  if (old) {
+    DecoderOpts o;
+    o.ridge = o.clicks = boost, o.follow_carrier = boost && fs_dec >= 20e6, o.half_floats = half_floats;
+    before = std::make_unique<FrontEnd>(fs_dec, offset, on_frame, o, pic);
+    takes_halves = before->takes_halves();
+    demod = [&](size_t n, const cf *xs, const uint16_t *half, double missing) {
+      if (missing > 0) before->missing(missing);
+      if (half) before->demod_halves(half, half + n, n, dbuf, &noisy);
+      else before->demod(xs, n, dbuf, &noisy);
+    };
+    decode = [&] {
+      before->cut_at(before->cuts());
+      before->read(before->readings());
+      before->decode(dbuf, 0, noisy.empty() ? nullptr : noisy.data(), before->hole());
+    };
+    stats = [&] { return before->stats(); };
+  } else {
+    now = std::make_unique<AnalogDecoder>(fs_dec, offset, on_frame, AnalogDecoder::Opts{boost, std::isnan(centre) ? 0 : centre, half_floats}, pic);
+    takes_halves = now->takes_halves();
+    demod = [&](size_t n, const cf *xs, const uint16_t *half, double missing) {
+      if (half) now->demod_halves(half, half + n, n, block, {.seconds = missing});
+      else now->demod(xs, n, block, {.seconds = missing});
+    };
+    decode = [&] { now->decode(block); };
+    stats = [&] { return now->stats(); };
+  }
   std::mt19937 rng(1);
   std::normal_distribution<float> nd(0.f, 1.f);
-  float noise_sd = 0;
-  if (!std::isnan(cnr)) {  // add white noise for this carrier-to-noise ratio in an 18 MHz video channel
+  float noise_sd = 0, dip_sd = 0;
+  if (!std::isnan(cnr) || dip_long > 0) {  // add white noise for this carrier-to-noise ratio in an 18 MHz video channel
     double p = 0;
     const size_t n = read_block(1 << 16);
     for (size_t i = 0; i < n; i++) p += std::norm(x[i]);
     p /= std::max<size_t>(1, n);
     // p is ~all signal (the recordings are ~30 dB above the floor); noise spreads over the whole fs
-    const double noise_total = p / std::pow(10, cnr / 10) * (fs / 18e6);
-    noise_sd = static_cast<float>(std::sqrt(noise_total / 2));
+    const auto sd_at = [&](double db) { return static_cast<float>(std::sqrt(p / std::pow(10, db / 10) * (fs / 18e6) / 2)); };
+    if (!std::isnan(cnr)) noise_sd = sd_at(cnr);
+    dip_sd = sd_at(15);
     seek(static_cast<long>(start * fs) * 4);
     std::fprintf(stderr, "adding noise: sd %.1f per component (input power %.1f)\n", noise_sd, p);
   }
@@ -449,9 +483,6 @@ int main(int argc, char **argv) {
   };
   Combiner combiner(skew >= 0 ? skew : Combiner::skew_for(fs_dec), select, fs_dec, offset);
   DcRestore dc(fs), dc_b(fs);
-  const bool both = fb && !only_b;
-  std::vector<float> dbuf;
-  std::vector<uint8_t> noisy;  // the carrier follower's marks of dbuf (FrontEnd::demod)
   // The antennas combined into 16-bit floats and demodulated from them where the radio would (Radio::watch_analog;
   // --no-half: never): x16, the ADC's integers again, which is not timed (the radio has them from the bank's words)
   std::vector<int16_t> x16[4];
@@ -464,6 +495,10 @@ int main(int argc, char **argv) {
   std::mt19937 burst_rng(burst_seed);
   double burst_at = 0.5 + 0.1 * (burst_rng() % 1000) / 1000, hole = 0;
   int burst_i = 0;
+  double poor_until = 0;  // when the lock was last poor
+  PictureGrade grade(kPoorSyncSnr, kOkSyncSnr);  // as Radio::decode_analog_loop has them
+  TornGrade torn;
+  int graded = 0, graded_poor = 0;
   while (done < total) {
     const size_t n = read_block(std::min<size_t>(8192, total - done));  // (a bank, as the radio has them: the combiner goes by the block)
     if (!n) break;
@@ -481,10 +516,13 @@ int main(int argc, char **argv) {
       const std::complex<double> from = fade(a, static_cast<double>(done) / fs), to = fade(a, static_cast<double>(done + n) / fs);
       for (size_t i = 0; i < n; i++) (a ? xb : x)[i] *= cf(from + (to - from) * (static_cast<double>(i) / static_cast<double>(n)));
     }
-    if (noise_sd > 0)
-      for (size_t i = 0; i < n; i++) x[i] += cf(noise_sd * nd(rng), noise_sd * nd(rng));
-    if (noise_sd > 0 && fb)  // (its own noise: what two antennas are for)
-      for (size_t i = 0; i < n; i++) xb[i] += cf(noise_sd * nd(rng), noise_sd * nd(rng));
+    const bool dip = dip_long > 0 && done / fs >= dip_at && done / fs < dip_at + dip_long;
+    const float sd = dip ? dip_sd : noise_sd;
+    for (std::vector<cf> *to : {&x, &xb}) {  // (each its own noise: what two antennas are for)
+      if (to == &xb && !fb) break;
+      for (size_t i = 0; dip && i < n; i++) (*to)[i] *= 0.05f;
+      for (size_t i = 0; sd > 0 && i < n; i++) (*to)[i] += cf(sd * nd(rng), sd * nd(rng));
+    }
     if (undc) {
       dc.run(x.data(), n);
       if (fb) dc_b.run(xb.data(), n);
@@ -497,7 +535,7 @@ int main(int argc, char **argv) {
     }
     bool half = false;
 #if defined(__aarch64__)
-    half = both && !undc && !as20 && noise_sd == 0 && mix == 0 && fs_dec >= 40e6 && fe.takes_halves() && combiner.halves(nn);
+    half = both && !undc && !as20 && sd == 0 && mix == 0 && fs_dec >= 40e6 && takes_halves && combiner.halves(nn);
     if (half) {
       for (int t = 0; t < 4; t++) {
         x16[t].resize(nn);
@@ -518,32 +556,36 @@ int main(int argc, char **argv) {
     if (both) combiner.process(x.data(), xb.data(), nn);
     const auto ta = std::chrono::steady_clock::now();
     t_combine += std::chrono::duration<double>(ta - tc).count();
-    noisy.clear();
-    if (hole > 0 && burst_as == "told") fe.missing(hole);
+    demod(nn, x.data(), half ? h16.data() : nullptr, burst_as == "told" ? hole : 0);
     hole = 0;
-    if (half) fe.demod_halves(h16.data(), h16.data() + nn, nn, dbuf, &noisy);
-    else fe.demod(x.data(), nn, dbuf, &noisy);
     const auto tb = std::chrono::steady_clock::now();
-    fe.cut_at(fe.cuts());
-    fe.read(fe.readings());
-    fe.decode(dbuf, 0, noisy.empty() ? nullptr : noisy.data(), fe.hole());
+    decode();
     t_demod += std::chrono::duration<double>(tb - ta).count();
     t_decode += std::chrono::duration<double>(std::chrono::steady_clock::now() - tb).count();
     done += n;
+    {
+      const auto s = stats();
+      const auto ms = static_cast<int64_t>(static_cast<double>(done) / fs * 1e3);
+      if (s.acquiring || s.lock_recent < 0.8f) poor_until = static_cast<double>(done) / fs;
+      if (ms / 100 > graded) {
+        if (s.sync_snr > 0) grade.add(s.sync_snr, 1, ms);
+        torn.add(s.rows_torn, s.rows_drawn, s.acquisitions, ms);
+        graded++, graded_poor += grade.poor() || torn.poor();
+      }
+    }
 #if defined(__ANDROID__)
     if (recording) recording->pace(static_cast<double>(done) / fs);
 #endif
     if (done >= next_report) {
       next_report += static_cast<size_t>(fs);
-      const auto s = fe.stats();
-      std::fprintf(stderr, "t=%5.1fs %s %s lock(recent) %.2f lines %llu/%llu fields %llu frames +%llu acq %llu lost %llu tip %.2f blank %.2f sync snr %.1f torn %.0f%% filter %.0f MHz%s%s peak %.0f colour %s (burst err %.2f)\n",
+      const auto s = stats();
+      std::fprintf(stderr, "t=%5.1fs %s %s lock(recent) %.2f lines %llu/%llu fields %llu frames +%llu acq %llu lost %llu tip %.2f blank %.2f sync snr %.1f torn %.0f%% filter %.0f MHz%s colour %s (burst err %.2f)\n",
                    done / fs, s.acquiring ? "ACQ " : "LOCK", s.std_name, s.lock_recent, (unsigned long long)s.lines_locked,
                    (unsigned long long)s.lines, (unsigned long long)s.fields, (unsigned long long)(s.frames - last_frames),
                    (unsigned long long)s.acquisitions, (unsigned long long)s.losses, s.tip, s.blank, s.sync_snr,
                    100.0 * (s.rows_torn - last_torn) / std::max<uint64_t>(1, s.rows_drawn - last_drawn), s.filter_mhz,
-                   s.holding ? " held" : "", s.ridge ? " ridge" : "", s.ridge_peak, s.colour ? "on" : "off", s.burst_err);
+                   s.holding ? " held" : "", s.colour ? "on" : "off", s.burst_err);
       if (both) std::fprintf(stderr, "         antennas: a %.1f dB, b %.1f dB\n", combiner.snr_db(0), combiner.snr_db(1));
-      if (o.ridge && o.follow_carrier) std::fprintf(stderr, "         the follower reads %.1f dB\n", s.carrier_db);
       last_frames = s.frames, last_drawn = s.rows_drawn, last_torn = s.rows_torn;
     }
   }
@@ -551,15 +593,15 @@ int main(int argc, char **argv) {
   if (recording) recording->report();
 #endif
   const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-  const auto s = fe.stats();
+  const auto s = stats();
   std::fprintf(stderr, "done: %.2f s of IQ in %.2f s (%.1fx realtime), offset %+.3f MHz, frames %llu (%dx%d), "
                "acquisitions %llu, losses %llu, re-phases %llu, level jumps %llu, fields coasted %llu put right %llu, holds %llu, "
-               "filter changes %llu, lines locked %.1f%%, rows in a wrong brightness %.2f%%\n",
+               "filter changes %llu, lines locked %.1f%%, rows in a wrong brightness %.2f%%, graded poor %.0f%%, lock last poor at %.2f s\n",
                done / fs, dt, done / fs / dt, offset / 1e6, (unsigned long long)s.frames, fw, fh,
                (unsigned long long)s.acquisitions, (unsigned long long)s.losses, (unsigned long long)s.rephases,
                (unsigned long long)s.level_jumps, (unsigned long long)s.fields_coasted, (unsigned long long)s.starts_put_right,
                (unsigned long long)s.holds, (unsigned long long)s.filter_changes,
-               s.lines ? 100.0 * s.lines_locked / s.lines : 0.0, bright.rows ? 100.0 * bright.wrong / bright.rows : 0.0);
+               s.lines ? 100.0 * s.lines_locked / s.lines : 0.0, bright.rows ? 100.0 * bright.wrong / bright.rows : 0.0, 100.0 * graded_poor / std::max(1, graded), poor_until);
   if (both && select) std::fprintf(stderr, "select: %lu switches (%.0f a second)\n", combiner.switches(), combiner.switches() / (done / fs));
   if (stabilize && steady_n)
     std::fprintf(stderr, "stabilize: %.2f ms a field, %d of %d fields with nothing to measure, corrections up to %.1f px and %.2f degrees\n",

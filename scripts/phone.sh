@@ -18,7 +18,7 @@
 #                                            two-antenna take (default rec/ab-still.cs16), one antenna and both, on
 #                                            a fastest core and on one of the next class. BENCH_SKIP=SECONDS starts
 #                                            that far into the take (its weak part), BENCH_FLAGS adds kp_replay options:
-#                                            BENCH_SKIP=11 BENCH_FLAGS="--follow --ridge" scripts/phone.sh bench rec/indoor-night.cs16
+#                                            BENCH_SKIP=11 BENCH_FLAGS="--boost" scripts/phone.sh bench rec/indoor-night.cs16
 #   scripts/phone.sh dvr REC.cs16            a recording as the app makes it (its video chip), of a take, in real time and
 #                                            without an adapter: fields dropped, the time it takes from the decoder, the
 #                                            videos in logs/dvr-NAME. DVR_START=S DVR_SECS=S (8) DVR_MBIT="5 8 16"

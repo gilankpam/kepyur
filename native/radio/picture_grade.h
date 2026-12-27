@@ -6,6 +6,12 @@
 
 namespace kp {
 
+// The picture grade's lines (PictureGrade: poor under the first, ok again over the second), by the sync's depth over its
+// noise (DecoderStats::sync_snr).
+// Set on recordings by where the picture turns hard to fly on (docs/DEVELOPMENT.md, "Picture grade").
+// shortcut: first guess from recordings, confirm in the air
+constexpr float kPoorSyncSnr = 7.f, kOkSyncSnr = 9.f;
+
 class PictureGrade {
  public:
   static constexpr int64_t kWindowMs = 500;
