@@ -3,14 +3,9 @@
 #pragma once
 #include <functional>
 
-#ifdef KP_LAYERED  // the same tests of fpvDROID's decoder with ours on top (layered/front_end.h)
-#include "../../third_party/fpvDROID/native/tests/decoder_tests.h"
-#include "../layered/front_end.h"
-using kepyur::BlockReadings, kepyur::RowNote;
-#else
 #include "decoder_tests.h"
 #include "field_notes.h"
-#endif
+#include "../layered/analog_decoder.h"  // KP_LAYERED: the same tests of the apps' decoder
 
 namespace {
 
@@ -76,26 +71,23 @@ struct Seen {
 #ifdef KP_LAYERED
 Seen watch(const std::vector<cf> &x, const Mode &m, Opts, PictureOpts p, size_t holes = 0) {
   Seen seen;
-  kepyur::Layered *dec = nullptr;
-  kepyur::Layered fe(m.fs, kAbove * 1e6, [&](const Frame &f) {
+  AnalogDecoder fe(m.fs, kAbove * 1e6, [&](const Frame &f) {
     if (!f.finished()) return;
     seen.pics.emplace_back(f.data, f.data + static_cast<size_t>(f.width) * f.height * 4);
     seen.notes.emplace_back();
-    const kepyur::FieldNotes *n = dec->notes();
-    if (!n) return;
-    CHECK(n->count == f.height / 2);
-    seen.notes.back().assign(n->rows, n->rows + n->count);
-    seen.parity.push_back(n->parity), seen.at.push_back(n->at_s);
-    seen.mends = n->mends;
-  }, m.boost, p);
-  dec = &fe;
-  kepyur::Layered::Block b;
+    if (!f.notes) return;
+    CHECK(f.notes->count == f.height / 2);
+    seen.notes.back().assign(f.notes->rows, f.notes->rows + f.notes->count);
+    seen.parity.push_back(f.notes->parity), seen.at.push_back(f.notes->at_s);
+    seen.mends = f.notes->mends;
+  }, {.boost = m.boost}, p);
+  AnalogDecoder::Block b;
   int blocks = 0;
   for (size_t at = 0; at + 4096 <= x.size(); at += 4096) {
-    StreamCut cut;
-    if (holes && ++blocks % 10 == 0 && (at += holes) + 4096 <= x.size()) cut.lost = static_cast<uint64_t>(static_cast<double>(holes) * kFs / m.fs);
+    Missing ahead;
+    if (holes && ++blocks % 10 == 0 && (at += holes) + 4096 <= x.size()) ahead.seconds = static_cast<double>(holes) / m.fs;
     if (at + 4096 > x.size()) break;
-    fe.demod(x.data() + at, 4096, b, cut);
+    fe.demod(x.data() + at, 4096, b, ahead);
     fe.decode(b);
   }
   return seen;
@@ -132,11 +124,7 @@ Seen watch(const std::vector<cf> &x, const Mode &m, DecoderOpts o, PictureOpts p
 PictureOpts picture(const Mode &m, bool notes, bool strips = false) {
   PictureOpts p;
   p.hold_torn = p.noise_filter = m.boost, p.strips = strips;
-#ifdef KP_LAYERED
-  p.comb = true, p.facts = notes;
-#else
   p.notes = notes;
-#endif
   return p;
 }
 

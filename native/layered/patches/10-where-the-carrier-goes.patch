@@ -1,0 +1,37 @@
+Where the carrier goes, told to whoever places the stream's centre
+
+diff --git a/native/dsp/front_end.cpp b/native/dsp/front_end.cpp
+index 5ead043..79a9d35 100644
+--- a/native/dsp/front_end.cpp
++++ b/native/dsp/front_end.cpp
+@@ -43,6 +43,8 @@ DecoderStats FrontEnd::stats() const {
+   return s;
+ }
+ 
++CarrierSpan::Span FrontEnd::span() const { return _chan ? _chan->span() : CarrierSpan::Span{}; }
++
+ void FrontEnd::decode(const Demodulated &b) {
+   assert(b.noisy.empty() || b.noisy.size() * Demodulated::kMark >= b.d.size());
+   if (b.cut.torn()) _dec->restarted();
+diff --git a/native/dsp/video.h b/native/dsp/video.h
+index 86ea672..7c7f1b8 100644
+--- a/native/dsp/video.h
++++ b/native/dsp/video.h
+@@ -15,6 +15,7 @@
+ #include <cstring>
+ #include <vector>
+ 
++#include "carrier_span.h"
+ #include "demodulated.h"
+ #include "iq_block.h"
+ #include "picture_layer.h"
+@@ -311,6 +312,9 @@ public:
+   // picture torn meanwhile.) So through the holes in the block itself. But not over a cut that tears the picture
+   // (StreamCut::torn).
+   void decode(const Demodulated &b);
++  // Where the carrier goes, as the stream's spectrum shows it (MHz of discriminator output: ChannelFilter::span). Not found
++  // without the channel filter, nor in a folded stream. Any thread.
++  CarrierSpan::Span span() const;
+   // How many samples of discriminator output n samples of the stream make.
+   size_t outputs(size_t n) const;
+   // How much later than the stream its output is, s, where that is worth counting (the unfolder's half a millisecond).

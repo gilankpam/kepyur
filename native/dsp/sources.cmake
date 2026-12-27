@@ -4,3 +4,4 @@ foreach(f video demod clicks acquire antenna_weights half_demod torn_lines noise
           line_hold line_separator picture_filters ridge sync_levels vert_sync spectrum snapshot combine dc_restore stabilize log)
   list(APPEND KEPYUR_DSP_SOURCES ${CMAKE_CURRENT_LIST_DIR}/${f}.cpp)
 endforeach()
+list(APPEND KEPYUR_DSP_SOURCES ${CMAKE_CURRENT_LIST_DIR}/../layered/analog_decoder.cpp)  # (with layered/module.cmake)

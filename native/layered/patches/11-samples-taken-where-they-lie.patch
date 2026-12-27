@@ -1,0 +1,35 @@
+A block of samples taken where it lies, whoever keeps it
+
+diff --git a/native/dsp/front_end.cpp b/native/dsp/front_end.cpp
+index 79a9d35..902dd53 100644
+--- a/native/dsp/front_end.cpp
++++ b/native/dsp/front_end.cpp
+@@ -86,11 +86,10 @@ SignalLines FrontEnd::follow() const {
+ }
+ 
+ void FrontEnd::demod(const cf *x, size_t n, Demodulated &out, const StreamCut &cut) {
+-  _demod->measure_power(_picture.load(std::memory_order_relaxed).facts);
+-  _demod->demod({x, n}, out, cut, follow());
++  demod(IqSamples(x, n), out, cut);
+ }
+ 
+-void FrontEnd::demod(const IqBlock &x, Demodulated &out, const StreamCut &cut) {
++void FrontEnd::demod(const IqSamples &x, Demodulated &out, const StreamCut &cut) {
+   _demod->measure_power(_picture.load(std::memory_order_relaxed).facts);
+   _demod->demod(x, out, cut, follow());
+ }
+diff --git a/native/dsp/video.h b/native/dsp/video.h
+index 7c7f1b8..2f7fe2a 100644
+--- a/native/dsp/video.h
++++ b/native/dsp/video.h
+@@ -305,7 +305,9 @@ public:
+   void demod(const cf *x, size_t n, Demodulated &out, const StreamCut &cut = {});
+   // The same of a block in either kind of floats: in 16-bit ones only where takes_halves() says so. The adapter's DC line
+   // is taken off where the block says that it is in it still.
+-  void demod(const IqBlock &x, Demodulated &out, const StreamCut &cut = {});
++  void demod(const IqBlock &x, Demodulated &out, const StreamCut &cut = {}) { demod(IqSamples(x), out, cut); }
++  // ... wherever they are kept
++  void demod(const IqSamples &x, Demodulated &out, const StreamCut &cut = {});
+   // After a cut (Demodulated::cut) the line grid runs on over the samples lost at its period and the fields at their
+   // rhythm, and the lines they cut into are not drawn: their rows keep the picture before. (The stream joined over them
+   // instead, the grid moves by their length less whole lines, and the decoder finds it again a few lines later, the

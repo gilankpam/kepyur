@@ -36,7 +36,7 @@ jobs:
       - name: Submodules
         if: github.event.action != 'closed'
         run: |
-          git submodule update --init third_party/libusb third_party/wifi-sdr
+          git submodule update --init third_party/libusb third_party/wifi-sdr third_party/fpvDROID
           git -C third_party/wifi-sdr submodule update --init external/devourer
 
       - uses: cachix/install-nix-action@v32

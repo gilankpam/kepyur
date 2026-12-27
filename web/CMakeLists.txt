@@ -19,8 +19,10 @@ add_subdirectory(${ROOT}/third_party/wifi-sdr wifi-sdr EXCLUDE_FROM_ALL)
 target_compile_definitions(wsdrcore PRIVATE WSDR_JS_BULKIN)
 
 include(${ROOT}/native/dsp/sources.cmake)
+include(${ROOT}/native/layered/module.cmake)
 add_library(kepyur_dsp STATIC ${KEPYUR_DSP_SOURCES})
-target_include_directories(kepyur_dsp PUBLIC ${ROOT}/native/dsp)
+target_include_directories(kepyur_dsp PUBLIC ${ROOT}/native/dsp ${ROOT}/native/layered PRIVATE ${KEPYUR_FPVDROID_DIR})
+target_link_libraries(kepyur_dsp PRIVATE $<LINK_ONLY:fpvdroid_dsp>)
 target_compile_options(kepyur_dsp PRIVATE -O3 -ffast-math)
 
 set(LIBUSB_PREFIX "" CACHE PATH "where web/libusb installed libusb-1.0.a")

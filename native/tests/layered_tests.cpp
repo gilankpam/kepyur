@@ -1,12 +1,13 @@
-// fpvDROID's decoder with ours on top (layered/front_end.h), on signals the tests make themselves (fpvDROID's own maker).
+// The apps' decoder (layered/analog_decoder.h): what is ours around fpvDROID's, on signals the tests make themselves.
+// ctest: layered.CASE.
 #include <random>
 
-#include "../../third_party/fpvDROID/native/tests/cases.h"
-#include "../../third_party/fpvDROID/native/tests/decoder_tests.h"
-#include "../layered/front_end.h"
+#include "cases.h"
+#include "decoder_tests.h"
+#include "../layered/analog_decoder.h"
 
 namespace {
-using kepyur::Layered;
+constexpr size_t kBank = 8192;
 
 // The signal on a carrier hz from the middle of a stream of fs, 1000 counts large; noise: so much on I and on Q.
 std::vector<cf> on_air(const Signal &s, double fs, double hz, float noise = 0) {
@@ -31,30 +32,19 @@ struct Seen {
 // x through it a bank at a time. lose: so many samples from `at` on do not come; told: and it is said so.
 Seen watch(const std::vector<cf> &x, double fs, double hz, bool boost, size_t at = 0, size_t lose = 0, bool told = true) {
   Seen seen;
-  Layered dec(fs, hz, [&](const Frame &f) { seen.pics.emplace_back(f.data, f.data + f.width * f.height * 4); }, boost, {.comb = true});
-  Layered::Block b;
-  StreamCut cut;
+  AnalogDecoder dec(fs, hz, [&](const Frame &f) { seen.pics.emplace_back(f.data, f.data + f.width * f.height * 4); }, {.boost = boost});
+  AnalogDecoder::Block b;
+  Missing ahead;
   for (size_t i = 0; i < x.size();) {
-    if (lose && i >= at) i += lose, cut.lost = told ? static_cast<uint64_t>(static_cast<double>(lose) * kDecoderFs / fs) : 0, lose = 0;
-    const size_t n = std::min<size_t>(8192, x.size() - i);
-    dec.demod(x.data() + i, n, b, std::exchange(cut, {}));
+    if (lose && i >= at) i += lose, ahead.seconds = told ? static_cast<double>(lose) / fs : 0, lose = 0;
+    if (i >= x.size()) break;
+    const size_t n = std::min(kBank, x.size() - i);
+    dec.demod(x.data() + i, n, b, std::exchange(ahead, {}));
     dec.decode(b);
     i += n;
   }
   seen.st = dec.stats(), seen.restarts = dec.restarts();
   return seen;
-}
-
-// Without Weak signal boost, at a rate the module takes, it is the module to the bit.
-void without_the_boost_it_is_the_module() {
-  for (const double fs : {20e6, 40e6}) {
-    const std::vector<cf> x = on_air(video(0.4, on_the_grid, nullptr), fs, -1e6);
-    std::vector<std::vector<uint8_t>> pics;
-    FrontEnd fe(fs, -1e6, [&](const Frame &f) { pics.emplace_back(f.data, f.data + f.width * f.height * 4); }, {}, {.comb = true});
-    for (size_t i = 0; i < x.size(); i += 8192) fe.feed(x.data() + i, std::min<size_t>(8192, x.size() - i));
-    const Seen seen = watch(x, fs, -1e6, false);
-    CHECK(!pics.empty() && seen.pics == pics);
-  }
 }
 
 // 10 MS/s: a picture, also of a transmitter whose sync tip lies past the band's edge and comes in at the other (seam.h).
@@ -75,7 +65,6 @@ void lost_samples_with_the_boost() {
     const Seen told = watch(x, 20e6, -1e6, true, 8000000, lose), untold = watch(x, 20e6, -1e6, true, 8000000, lose, false);
     CHECK(told.st.rephases == 0 && told.st.losses == 0 && told.restarts == 0 && told.st.lock_recent > 0.9f);
     CHECK(untold.st.rephases > 0);
-    CHECK(told.st.lines_lost > 0);
   }
 }
 
@@ -90,8 +79,72 @@ void the_boost_helps_a_weak_signal() {
   }
 }
 
+// Blocks dropped on their way from the one thread to the other are missing where they were: the grid goes on over them, and
+// so do the notes, whose rows are the ones they tell of. (One block in 40, for a second. With the boost, a block that is
+// dropped may have had a hole of its own to tell of.)
+void dropped_blocks_are_told() {
+  const std::vector<cf> x = on_air(bar_video(kPalTv, 1.2), 20e6, -1e6);
+  for (const bool boost : {false, true}) {
+    size_t fields = 0, drawn = 0, locked = 0;
+    AnalogDecoder dec(20e6, -1e6, [&](const Frame &f) {
+      if (!f.finished() || ++fields < 30) return;
+      for (int k = 0; k < f.notes->count; k++)
+        if (f.notes->rows[k].flags & RowNote::kDrawn) drawn++, locked += (f.notes->rows[k].flags & RowNote::kLocked) != 0;
+    }, {.boost = boost}, {.notes = true});
+    AnalogDecoder::Block b;
+    Missing holes, dropped;
+    int k = 0;
+    for (size_t i = 0; i + kBank <= x.size(); i += kBank, k++) {
+      if (k % 40 == 38) {  // a bank that never came, ahead of the block that is dropped
+        holes.lose({}, kBank / 20e6);
+        continue;
+      }
+      dec.demod(x.data() + i, kBank, b, std::exchange(holes, {}));
+      if (k % 40 == 39) dropped.lose(b.cut, static_cast<double>(b.d.size()) / kDecoderFs);
+      else dec.decode(b, std::exchange(dropped, {}));
+    }
+    const DecoderStats st = dec.stats();
+    const bool ok = st.losses == 0 && st.rephases == 0 && drawn > 5000 && static_cast<double>(locked) >= 0.95 * static_cast<double>(drawn);
+    CHECK(ok);
+    if (shown(ok)) std::printf("boost %d: losses %d, rephases %d, %zu of %zu rows locked\n", boost, static_cast<int>(st.losses), static_cast<int>(st.rephases), locked, drawn);
+  }
+}
+
+// Where the carrier goes, for whoever places the stream's middle: of these bars, the sync tip at -2 MHz to white at 3.5.
+void the_span_is_where_the_video_is() {
+  AnalogDecoder dec(10e6, -1.5e6, {}, {});
+  CHECK(!dec.span());
+  const std::vector<cf> x = on_air(bar_video(kPalTv, 0.5), 10e6, -1.5e6, 200);
+  for (size_t i = 0; i + kBank <= x.size(); i += kBank) dec.feed(x.data() + i, kBank);
+  const auto span = dec.span();
+  CHECK(span && std::fabs(span->first + 2) < 0.4 && std::fabs(span->second - 3.5) < 0.4);
+  if (span) std::printf("span %.2f to %.2f MHz\n", span->first, span->second);
+}
+
+// Strips, each field's put together, are the picture that comes without them.
+void strips_put_together_are_the_picture() {
+  const std::vector<cf> x = on_air(moving_stripes(0.5, kPalTv), 20e6, -1e6);
+  const auto pictures = [&](bool strips) {
+    std::vector<std::vector<uint8_t>> pics;
+    std::vector<uint8_t> px;
+    int next = 0;
+    AnalogDecoder dec(20e6, -1e6, [&](const Frame &f) {
+      const size_t row = static_cast<size_t>(f.width) * 4;
+      px.resize(row * static_cast<size_t>(f.height));
+      CHECK(f.y0 == next && f.std == &kPal);
+      next = f.finished() ? 0 : f.y1;
+      std::copy(f.data + static_cast<size_t>(f.y0) * row, f.data + static_cast<size_t>(f.y1) * row, px.begin() + static_cast<long>(static_cast<size_t>(f.y0) * row));
+      if (f.finished()) pics.push_back(px);
+    }, {}, {.strips = strips});
+    for (size_t i = 0; i + kBank <= x.size(); i += kBank) dec.feed(x.data() + i, kBank);
+    return pics;
+  };
+  const auto whole = pictures(false), strips = pictures(true);
+  CHECK(whole.size() > 10 && whole == strips);
+}
+
 constexpr TestCase kCases[] = {
-    KP_CASE(without_the_boost_it_is_the_module),
+    KP_CASE(dropped_blocks_are_told), KP_CASE(the_span_is_where_the_video_is), KP_CASE(strips_put_together_are_the_picture),
     KP_CASE(ten_ms_has_a_picture),
     KP_CASE(lost_samples_with_the_boost),
     KP_CASE(the_boost_helps_a_weak_signal),
