@@ -14,7 +14,8 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
                      private val onChanged: (key: String) -> Unit, private val onUsbTest: () -> Unit,
                      private val onCopyLog: () -> Unit,
                      onBack: () -> Unit, quest: Boolean, private val statsOn: Boolean, private val onStats: (Boolean) -> Unit,
-                     private val free: (() -> Long)? = null, private val rateInUse: () -> Double = { 0.0 }) : LinearLayout(ctx) {
+                     private val free: (() -> Long)? = null, private val onRecordings: (() -> Unit)? = null,
+                     private val rateInUse: () -> Double = { 0.0 }) : LinearLayout(ctx) {
     private val d = { v: Float -> ctx.dpi(v) }
     private val adapterText = label(ctx, adapter(), 13f, 400, K.TEXT2)
     private val ready = LinearLayout(ctx).apply {
@@ -185,6 +186,7 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
         }
         rowLine(row("Original", null, "Applies to recordings enhanced from now on. A deleted original can't be brought back.", null)
             .apply { addView(original, LayoutParams(d(300f), -2).apply { marginStart = d(16f) }) })
+        onRecordings?.let { open -> rowLine(row("Recordings", null, "Play, enhance, compare and delete them.", secondaryButton(context, "Open") { open() })) }
     }
 
     private fun about(version: String) = page("About", null).apply {

@@ -292,4 +292,14 @@ class SignalTest {
         assertTrue(panelHeldFor(Sheet.PANEL, false, true))
         assertFalse(panelHeldFor(Sheet.NONE, false, false))
     }
+
+    @Test fun at_rest_nothing_warns() {
+        val t = SignalTracker()
+        t.tuned(0); t.update(st(), 500, false)
+        val v = t.update(st(locked = false), 3000, false)
+        assertEquals("Signal lost", v.pill?.title)
+        atRest(v).run {
+            assertEquals(Tone.NONE, edge); assertFalse(pulse); assertNull(pill); assertFalse(showStatic); assertTrue(antennas.isEmpty()); assertEquals(v.channel, channel)
+        }
+    }
 }

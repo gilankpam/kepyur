@@ -172,7 +172,7 @@ class QuestActivity : MainActivity() {
 
     override fun showPanel(show: Boolean) {
         panelShown = show
-        if (!show) QuestMenuActivity.close()
+        if (!show) { if (panelMayClose(QuestMenuActivity.shownPage)) QuestMenuActivity.close() }
         // already on Channels (its Scan): the page stays as it is, not made again
         else if (QuestMenuActivity.shownPage != QuestMenuActivity.Page.CHANNELS && panelMayTake(QuestMenuActivity.shownPage))
             menu(QuestMenuActivity.Page.CHANNELS)
@@ -197,6 +197,12 @@ class QuestActivity : MainActivity() {
 
     // A state change closes the phone's Settings; the window's stays open (it is left by its Back).
     override fun closeSettings() {}
+
+    private var galleryFrom: QuestMenuActivity.Page? = null   // the page the recordings were opened from
+    override val menusOpenRecordings get() = true
+    override fun openGallery() { galleryFrom = QuestMenuActivity.shownPage; menu(QuestMenuActivity.Page.RECORDINGS) }
+    override fun galleryBack() = QuestMenuActivity.page(pageAfterRecordings(galleryFrom, state == AppState.RUNNING))
+    override fun closeGallery() {}   // as Settings
 
     override fun settingsBack() {
         pageAfterSettings(state == AppState.RUNNING, cardButtons())?.let { QuestMenuActivity.page(it) } ?: QuestMenuActivity.close()

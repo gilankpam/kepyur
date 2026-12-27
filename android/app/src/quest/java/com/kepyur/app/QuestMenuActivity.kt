@@ -17,7 +17,7 @@ import android.widget.LinearLayout
  * Everything static here is touched on the main thread only.
  */
 class QuestMenuActivity : Activity() {
-    enum class Page { CHANNELS, TUNE, SETTINGS, CARD }
+    enum class Page { CHANNELS, TUNE, SETTINGS, CARD, RECORDINGS }
 
     companion object {
         private var wanted: Page? = null
@@ -80,6 +80,16 @@ class QuestMenuActivity : Activity() {
         super.onDestroy()
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        val q = QuestActivity.live
+        when {
+            q?.recordingsBack() == true -> {}
+            q != null && page == Page.RECORDINGS -> q.galleryBack()
+            else -> @Suppress("DEPRECATION") super.onBackPressed()
+        }
+    }
+
     private fun show(p: Page) {
         val q = QuestActivity.live ?: return finish()
         leave(q)
@@ -92,6 +102,7 @@ class QuestMenuActivity : Activity() {
             Page.TUNE -> q.newTune(this).also { q.tune = it }
             Page.SETTINGS -> q.newSettings(this, quest = true)
                 .also { q.settings = it; it.refresh(q.state == AppState.RUNNING, null) }
+            Page.RECORDINGS -> q.newGallery(this, q.dvr ?: return finish())
             Page.CARD -> StatusCard(this).also { c ->
                 // and Settings, which the Quest needs with no radio (the link status, Copy log)
                 val settings = secondaryButton(this, "Settings", R.drawable.ic_gear) { wanted = Page.SETTINGS; show(Page.SETTINGS) }
@@ -110,6 +121,7 @@ class QuestMenuActivity : Activity() {
         if (q.spectrum.parent === v) q.spectrum = q.baseSpectrum
         if (q.tune === v) q.tune = null
         if (q.settings === v) q.settings = null
+        if (q.gallery === v) q.dropGallery()   // (and the player over it: the video chip is free)
         view = null
     }
 }

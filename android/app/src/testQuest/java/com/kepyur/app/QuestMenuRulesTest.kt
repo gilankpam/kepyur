@@ -23,4 +23,16 @@ class QuestMenuRulesTest {
         assertEquals(false, panelMayTake(Page.SETTINGS))
         assertEquals(false, panelMayTake(Page.TUNE))
     }
+
+    @Test fun recordings_go_back_to_where_they_were_opened() {
+        assertEquals(Page.CHANNELS, pageAfterRecordings(Page.CHANNELS, running = true))
+        assertEquals(Page.SETTINGS, pageAfterRecordings(Page.SETTINGS, running = true))
+        assertEquals(Page.SETTINGS, pageAfterRecordings(Page.CHANNELS, running = false))   // the adapter went meanwhile
+        assertEquals(Page.SETTINGS, pageAfterRecordings(null, running = false))
+    }
+
+    @Test fun recordings_stay_open_when_the_radio_goes_or_wants_its_list() {
+        assertEquals(false, panelMayTake(Page.RECORDINGS)); assertEquals(false, panelMayClose(Page.RECORDINGS))
+        for (p in listOf(null, Page.CHANNELS, Page.TUNE, Page.SETTINGS, Page.CARD)) assertEquals("$p", true, panelMayClose(p))   // as before
+    }
 }

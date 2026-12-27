@@ -12,5 +12,11 @@ fun pageOnMenuAsk(running: Boolean, cardButtons: Boolean): Page =
 fun pageAfterSettings(running: Boolean, cardButtons: Boolean): Page? =
     if (running) Page.CHANNELS else if (cardButtons) Page.CARD else null
 
-/** The channel list wanted by a status (the start screen) takes the window only if the user is not in Settings or Tune. */
-fun panelMayTake(shown: Page?): Boolean = shown != Page.SETTINGS && shown != Page.TUNE
+/** The channel list wanted by a status (the start screen) takes the window only if the user is not in Settings, Tune or the recordings. */
+fun panelMayTake(shown: Page?): Boolean = shown != Page.SETTINGS && shown != Page.TUNE && shown != Page.RECORDINGS
+
+/** The channel list is not wanted any more (a pick, the adapter pulled out): the window closes, but not over the recordings. */
+fun panelMayClose(shown: Page?): Boolean = shown != Page.RECORDINGS
+
+/** Recordings' Back: the page they were opened [from], as long as there is a radio for the channel list. */
+fun pageAfterRecordings(from: Page?, running: Boolean): Page = if (from == Page.CHANNELS && running) Page.CHANNELS else Page.SETTINGS

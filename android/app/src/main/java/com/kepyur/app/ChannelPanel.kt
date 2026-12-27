@@ -54,7 +54,8 @@ fun pilotLabel(p: Pilot, channels: List<Channel>) =
  *  the start screen: held open, Last used on top. */
 class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: () -> Unit, onStop: () -> Unit,
                    private val onTuneManually: () -> Unit, onClose: () -> Unit, private val onLast: (Tuned) -> Unit,
-                   onSettings: () -> Unit, private val snapshot: (Long) -> ByteArray?) : LinearLayout(ctx) {
+                   onSettings: () -> Unit, private val snapshot: (Long) -> ByteArray?,
+                   onRecordings: (() -> Unit)? = null) : LinearLayout(ctx) {
     private class Row(val p: Pilot, val view: LinearLayout, val bar: View, val pic: ImageView, val name: TextView,
                       val bars: SignalBars) { var on: Boolean? = null; var shown: Bitmap? = null }
 
@@ -92,6 +93,12 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
         val header = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16f), dp(6f), dp(6f), dp(4f)) }
         header.addView(label(ctx, "Channels", 18f, 600, K.TEXT))
         header.addView(count, LayoutParams(0, -2, 1f).apply { marginStart = dp(10f) })
+        if (onRecordings != null) header.addView(ImageView(ctx).apply {
+            setImageDrawable(ctx.getDrawable(R.drawable.ic_recordings)!!.mutate().apply { setTint(K.TEXT2) })
+            setPadding(dp(13f), dp(13f), dp(13f), dp(13f))
+            contentDescription = "Recordings"
+            setOnClickListener { onRecordings() }
+        }, LayoutParams(dp(48f), dp(48f)))
         header.addView(ImageView(ctx).apply {
             setImageDrawable(ctx.getDrawable(R.drawable.ic_gear)!!.mutate().apply { setTint(K.TEXT2) })
             setPadding(dp(13f), dp(13f), dp(13f), dp(13f))
