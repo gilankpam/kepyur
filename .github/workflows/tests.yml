@@ -1,0 +1,83 @@
+# The tests, on every PR to main and every push to main. The ruleset "main" requires all four checks of a PR, so there
+# are no path filters: a check that never starts would block the PR for good.
+# Not covered: the radio end to end (ctest `sim`), which needs the recordings in rec/, not in git.
+name: tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# a newer push to a PR replaces its run; each commit on main has a run of its own
+concurrency:
+  group: tests-${{ github.event.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.job }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # android on PRs only: android.yml builds the same APKs on main
+        job: ${{ fromJSON(github.event_name == 'push' && '["decoder","arm","apps"]' || '["decoder","arm","apps","android"]') }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # devourer only: its own submodules are vendor driver trees the build does not use
+      - name: Submodules
+        run: |
+          git submodule update --init third_party/libusb third_party/wifi-sdr third_party/fpvDROID
+          git -C third_party/wifi-sdr submodule update --init external/devourer
+
+      - uses: cachix/install-nix-action@v32
+      # the Nix store between runs: the mipsel cross binutils are not in cache.nixos.org (built from source)
+      - uses: DeterminateSystems/magic-nix-cache-action@v15
+        with:
+          use-flakehub: false
+
+      # read only: android.yml fills it on main; the unit tests alone would save a part of it under the same key
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('android/**/*.kts', 'android/gradle.properties') }}
+          restore-keys: gradle-
+      # the page's npm packages (web/app: Svelte, Vite)
+      - uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: npm-${{ hashFiles('web/app/package-lock.json') }}
+
+      - name: Decoder, recordings, radio rules
+        if: matrix.job == 'decoder'
+        run: |
+          nix-shell --run "cmake -S native -B build/desktop -G Ninja -DKEPYUR_RADIO=ON && ninja -C build/desktop \
+            && ctest --test-dir build/desktop -L kp -E '^half$' -j4 --output-on-failure"
+
+      # called directly, not through ctest: there a missing NDK or emulator is a skip, here it fails (exit 77)
+      - name: 16-bit ARM code
+        if: matrix.job == 'arm'
+        run: |
+          nix-shell --run "cmake -S native -B build/desktop -G Ninja -DKEPYUR_RADIO=OFF && ninja -C build/desktop kp_repair_tests \
+            && scripts/test-half.sh"
+
+      - name: App rules (Kotlin)
+        if: matrix.job == 'apps'
+        run: nix-shell --run "cd android && gradle --no-daemon testPhoneDebugUnitTest testQuestDebugUnitTest"
+
+      # also when the Kotlin tests failed: one run shows all that is broken
+      - name: Web app
+        if: ${{ !cancelled() && matrix.job == 'apps' }}
+        run: nix-shell --run "cd web/app && npm ci --no-audit --no-fund && npm test"
+
+      - name: Phone and Quest APKs
+        if: matrix.job == 'android'
+        run: nix-shell --run "cd android && gradle --no-daemon -q assemblePhoneDebug assembleQuestDebug"
