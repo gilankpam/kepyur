@@ -1,6 +1,6 @@
 // ported from android/app/src/test/java/com/kepyur/app/HudLayoutTest.kt, case for case (no plate here), then the page's own sizes
 import { test, expect } from 'vitest';
-import { SHEET_W, SHEET_H, PIP_HUD, pictureBox, phoneFit, within, hudLayout, batteryTone, heading, valueUnit, sysStats, stageStats } from './hudlayout.js';
+import { SHEET_W, SHEET_H, PIP_HUD, pictureBox, phoneFit, within, hudLayout, batteryTone, heading, valueUnit, readoutShown, sysStats, stageStats } from './hudlayout.js';
 import { parseStatus } from './status.js';
 import { Tone } from './tone.js';
 
@@ -142,4 +142,11 @@ test('stats_make_room_for_the_button_column', () => {
 
 test('no_size_yet_no_fit', () => { // a window before its first layout
   expect(phoneFit(0, 0, false)).toBeNull(); expect(phoneFit(640, 0, true)).toBeNull(); expect(phoneFit(0, 400, true)).toBeNull();
+});
+
+test('no_channel_no_readout', () => { // idle or scanning it would be two dashes and nothing else
+  expect(readoutShown({ channel: 'R1 · 5658 MHz' }, true, false)).toBe(true);
+  expect(readoutShown({ channel: '' }, true, false)).toBe(false);
+  expect(readoutShown({ channel: 'R1 · 5658 MHz' }, false, false)).toBe(false); // turned off
+  expect(readoutShown({ channel: 'R1 · 5658 MHz' }, true, true)).toBe(false); // Focus's strip
 });

@@ -9,7 +9,7 @@
   import StaticView from './StaticView.svelte';
   import Hud from './Hud.svelte';
   import Sliders from './Sliders.svelte';
-  import { hudLayout, phoneFit, pictureBox, PHONE_HUD, PIP_HUD } from '../lib/hudlayout.js';
+  import { hudLayout, phoneFit, pictureBox, readoutShown, PHONE_HUD, PIP_HUD } from '../lib/hudlayout.js';
   import { watchBattery } from '../lib/battery.js';
   import { AppState } from '../lib/signal.js';
 
@@ -24,6 +24,7 @@
   const picture = $derived(pictureBox(set.wide));
   const pw = $derived(fit ? (picture.r - picture.l) * fit.px : 0);
   const ph = $derived(fit ? (picture.b - picture.t) * fit.px : 0);
+  const readout = $derived(app.video != null && readoutShown(app.video, set.readout, inStrip));
   const running = $derived(app.state === AppState.RUNNING || app.unplugged);
 
   // the worker draws the frames on this canvas: it is handed over once, sized by CSS here
@@ -42,11 +43,11 @@
   {#if running && app.video && fit}
     <Glow tone={app.video.edge} pulse={app.video.pulse} px={fit.px} />
     <!-- pillMin: under the window's number and channel (Window.svelte's tag) -->
-    <Hud video={app.video} {pill} {fit} pos={set.readoutPos} wide={set.wide} readout={set.readout && !inStrip}
+    <Hud video={app.video} {pill} {fit} pos={set.readoutPos} wide={set.wide} {readout}
       stats={app.statsOn && !inStrip ? app.status : null} battery={single ? battery : null} {aside} pillMin={single ? 0 : 46} state={app.state} onpos={(pos) => onset('readoutPos', pos)} />
     {#if sliders}
       <Sliders {fit} pos={set.readoutPos} settings={set} {onset} {onclose}
-        readout={set.readout ? hudLayout(set.readoutPos, app.video.antennas.length, set.wide, fit).readout : null} />
+        readout={readout ? hudLayout(set.readoutPos, app.video.antennas.length, set.wide, fit).readout : null} />
     {/if}
   {/if}
 </div>

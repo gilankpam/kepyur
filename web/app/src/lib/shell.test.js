@@ -10,9 +10,9 @@ const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ??
 const busy = { ok: false, text: 'claim failed (adapter busy?)' };
 
 // replies[i], silent[i]: the i-th worker's; order: every worker's commands as "i cmd"
-function setup({ devices = 2, replies = [], silent = [], throwAt = -1 } = {}) {
+function setup({ devices = 2, replies = [], silent = [], throwAt = -1, storage = memory() } = {}) {
   const usb = fakeUsb(devices);
-  const prefs = makePrefs(memory());
+  const prefs = makePrefs(storage);
   const workers = [], terminated = [], order = [];
   const shell = createShell({ usb, prefs, now: () => 0, makeRadio: () => {
     const i = workers.length;
@@ -381,4 +381,18 @@ test('a_setting_goes_to_every_window', async () => {
   s.shell.setPref('saturation', 30);
   await vi.waitFor(() => expect(s.workers.map((w) => w.sent)).toEqual([['look 0 0 30'], ['look 0 0 30']]));
   expect(s.prefs.saturation).toBe(30);
+});
+
+test('with_storage_blocked_a_window_added_later_has_the_choices_too', async () => {
+  const boom = () => { throw new Error('SecurityError'); };
+  for (const storage of [{ getItem: boom, setItem: boom, removeItem: boom }, null]) {
+    const s = setup({ storage });
+    await s.shell.addWindow(false);
+    s.shell.setPref('readoutPos', 'right'); s.shell.setPref('brightness', 40); s.shell.setPref('readout', false);
+    await s.shell.addWindow(false);
+    const { readoutPos, brightness, readout } = s.shell.windows[1].app.settings;
+    expect([readoutPos, brightness, readout]).toEqual(['right', 40, false]);
+    expect(s.workers[1].sent).toContain('look 40 0 0');
+    expect(s.prefs.readout).toBe(false); // what Settings shows
+  }
 });

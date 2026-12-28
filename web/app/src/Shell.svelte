@@ -32,7 +32,7 @@
   });
   const grid = $derived(gridLayout(Math.max(count, 1), shell.free, focusIndex));
   const tuneWin = $derived(byId(tuneId));
-  const running = $derived(shell.windows.some((w) => w.app.state === AppState.RUNNING));
+  const running = $derived(shell.windows.some((w) => w.app.state === AppState.RUNNING || w.app.unplugged)); // (the last frame, with its HUD)
   const dialogOpen = $derived(tuneWin != null || settingsPage != null || shell.scanId != null);
 
   // Tune goes when its window stops running: hidden but still open, it would hold F and S and come back after a replug

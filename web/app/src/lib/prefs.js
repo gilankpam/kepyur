@@ -29,7 +29,9 @@ export function browserStorage(g = globalThis) {
 export const LOOK = ['brightness', 'contrast', 'saturation'];
 
 export function makePrefs(storage) {
+  const unsaved = new Map(); // what the storage would not take: it holds for this page
   const read = (k) => {
+    if (unsaved.has(k)) return unsaved.get(k);
     try {
       const v = storage?.getItem(`kepyur.${k}`);
       return v == null ? undefined : JSON.parse(v);
@@ -39,8 +41,11 @@ export function makePrefs(storage) {
   };
   const write = (k, v) => {
     try {
-      storage?.setItem(`kepyur.${k}`, JSON.stringify(v));
-    } catch {}
+      storage.setItem(`kepyur.${k}`, JSON.stringify(v));
+      unsaved.delete(k);
+    } catch {
+      unsaved.set(k, v);
+    }
   };
   const bool = (k, d) => (typeof read(k) === 'boolean' ? read(k) : d);
   const look = (k) => { const v = read(k); return typeof v === 'number' ? Math.round(Math.min(Math.max(v, -100), 100)) : 0; };

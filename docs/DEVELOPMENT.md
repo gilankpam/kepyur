@@ -94,6 +94,7 @@ to the HUD, the glow or the sliders goes in both.** What is different there:
   1.4 % with the red pulse; the readout and stripes before it 0.7, 0.7 and 1.1 %. While the HUD is dragged it was 27 %.
 - The battery is the browser's (Chrome and Edge tell it). A full one on its charger is not shown: a PC without a battery
   says exactly that.
+- In a small window (four at 1000 x 640) with the HUD at the bottom, the sliders lie over the message at the top.
 - With no adapter the start card stays: a browser needs a click before it may use one.
 
 Tried in headless Chrome on Linux with the simulated adapter (`?fake`, `?fake=4`), at 1920 x 1080 and 1280 x 800, and at 2 pixels a CSS px, by mouse, keyboard and

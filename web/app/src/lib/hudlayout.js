@@ -71,6 +71,9 @@ export function hudLayout(pos, bars, wide, fit, aside = 0) {
   };
 }
 
+/** Whether the readout shows (on: the setting). Without a channel, idle or scanning, it has nothing to say. */
+export const readoutShown = (video, on, inStrip) => on && !inStrip && video.channel !== '';
+
 /** "31 dB" -> "31", "dB"; "lost" -> "lost", "". */
 export function valueUnit(text) {
   const i = text.indexOf(' ');
