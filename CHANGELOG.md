@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **The web app has the phone's HUD**: antenna bars beside the picture with the dB at their end, larger channel, fps and
+  latency. Drag it to any of the picture's four sides, or move it with the arrow keys once it has the focus. On most
+  computer screens it lies partly over the video. With several windows each has its own and they move together; the
+  small ones beside a focused window have none. With one window open the computer's battery is in the top right corner.
+  Settings → Link status → Position is gone; the HUD starts where that was set. The Stats button is now HUD (key H);
+  Stats moved to Settings → About → Developer tools (key S still works). Tried with a simulated adapter only.
+- **A soft warning glow in the web app** in place of the stripes: it comes in from the window's edges, over the video. Yellow
+  (a poor picture) pulses as red does. Tried with a simulated adapter only.
+- **Brightness, contrast, saturation and 16:9 in the web app**: Picture, among the buttons, opens sliders over the video. Drag one
+  sideways: only that one shows while you do. Click beside them, or press Esc, to close them. They are kept for
+  the next start and count for all windows. Not yet tried on a live picture.
+
 ## v0.3.0 — 2026-12-28
 
 - **Record your flights** (phone): tap REC at the top of the live picture; it shows for how long it has been going. Menu →

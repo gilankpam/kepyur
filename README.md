@@ -21,7 +21,7 @@ eye on your own quad, with no goggles and no receiver module.
 - **Built for spectating.** Your last-used channels on the start screen, a manual tune grid, signal and
   latency at a glance, a warning glow at the edges when the signal fades, and the last frame kept on screen after a
   signal loss, so you can see where the drone went down.
-- **Your picture.** Brightness, contrast, saturation and 4:3 or 16:9, set over the live video (phone and Quest).
+- **Your picture.** Brightness, contrast, saturation and 4:3 or 16:9, set over the live video.
 - **Low latency.** Measured and shown on screen.
 - **Record your flights** (phone and Quest). REC at the top of the live picture starts and ends it, on the Quest the red dot in the strip by the
   picture; Recordings, in the menu, plays, shares and deletes them. They are plain MP4 files in DCIM/Kepyur, 5, 8 or 16 Mbit/s (Settings → DVR). No sound. New.
@@ -80,12 +80,12 @@ usual.
 **https://gilankpam.github.io/kepyur/**: plug the adapter into your computer, click Connect, and use your
 monitor as the video receiver. Works in Chrome and Edge (Firefox and Safari have no WebUSB). It is the phone
 app in a browser window: both antennas, the channel panel, manual tune,
-Settings and the readout.
+Settings, the HUD and the picture's sliders.
 
 - **At the field without internet:** open the page once at home. After that it loads offline, and Chrome or
   Edge can install it as an app (the install icon in the address bar).
-- **Keys:** `C` the channel list, `S` stats, `F` full screen, `Esc` closes. Move the mouse over the picture for
-  Tune, Stats and Settings.
+- **Keys:** `H` the HUD, `S` stats, `F` full screen, `Esc` closes. Move the mouse over the picture for Tune, Scan,
+  Settings and Picture, and drag the HUD to another side of the picture.
 - **Windows:** swap the adapter's driver for WinUSB once with [Zadig](https://zadig.akeo.ie/) (Options → List All
   Devices → the adapter, e.g. "802.11ac NIC" with USB ID 2357 0115 → WinUSB → Replace Driver). The page walks
   you through it under "First time on Windows?". Untested so far: reports welcome (see

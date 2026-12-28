@@ -76,13 +76,29 @@ scripts/phone.sh record2    # while watching: record 5 s of both antennas into r
 
 Stats: Settings › About › Developer tools (not saved).
 
-`Hud`, `Glow`, `HudLayout` and the sliders' rows (`SliderRows`) are the phone's and the Quest's. They are laid out on one
+`Hud`, `Glow`, `HudLayout` and the sliders' rows (`SliderRows`) are the phone's and the Quest's (the web's: below). They are laid out on one
 sheet of 1440 x 1080 units with the picture in its middle; `Fit` says how the sheet lies on a view. The Quest shows all
 of it. On the phone (`phoneFit`) the sheet's picture is the video's size, so a screen shows only the part round it: a
 piece that would leave the screen is pushed back in, over the video if need be. The glow (`GLOW_PHONE`,
 `GLOW_QUEST`) comes in from the screen's edges on the phone and goes out from the picture on the Quest. The phone's fingers are `HudDrag` (a drag to another side; `sideAt` is
 `side_at` of `strip_hands.cpp`) and `PictureSliders`; both count the first finger alone. Changing the ratio changes the
 video's surface size, so the front buffer is set up again. Not yet tried on a phone.
+
+The web has its own copy, in the same units and numbers: `web/app/src/lib/hudlayout.js`, `huddrag.js`, `sliders.js` and
+`edgefade.svelte.js` with the Kotlin's tests, drawn by `stage/huddraw.js` (`Hud.svelte`), `Glow.svelte` and `Sliders.svelte`. **A change
+to the HUD, the glow or the sliders goes in both.** What is different there:
+- A computer's screen has narrower black bars than a phone's (16:9 leaves 90 units a side, the HUD is 133), so a HUD at a
+  side lies partly over the video. The sliders make room for it: they shift, and shrink to 0.8 or more (`rowsAt`).
+- The glow animates opacity alone, which the browser's compositor does without the page. In headless Chrome (software
+  drawing, 1920 x 1080, a simulated adapter, 8 s each) the page's main thread was busy 1.4 % at rest, 1.2 % with the yellow and
+  1.4 % with the red pulse; the readout and stripes before it 0.7, 0.7 and 1.1 %. While the HUD is dragged it was 27 %.
+- The battery is the browser's (Chrome and Edge tell it). A full one on its charger is not shown: a PC without a battery
+  says exactly that.
+- With no adapter the start card stays: a browser needs a click before it may use one.
+
+Tried in headless Chrome on Linux with the simulated adapter (`?fake`, `?fake=4`), at 1920 x 1080 and 1280 x 800, and at 2 pixels a CSS px, by mouse, keyboard and
+simulated touch. Not tried: a real adapter (so neither the sliders on a live picture, nor whether the glow or a drag costs
+dropped data at 40 MS/s), Windows, macOS, a real touch screen.
 
 ## On the Quest 3 / 3S
 
