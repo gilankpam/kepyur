@@ -87,8 +87,10 @@ video's surface size, so the front buffer is set up again. Not yet tried on a ph
 The web has its own copy, in the same units and numbers: `web/app/src/lib/hudlayout.js`, `huddrag.js`, `sliders.js` and
 `edgefade.svelte.js` with the Kotlin's tests, drawn by `stage/huddraw.js` (`Hud.svelte`), `Glow.svelte` and `Sliders.svelte`. **A change
 to the HUD, the glow or the sliders goes in both.** What is different there:
-- A computer's screen has narrower black bars than a phone's (16:9 leaves 90 units a side, the HUD is 133), so a HUD at a
-  side lies partly over the video. The sliders make room for it: they shift, and shrink to 0.8 or more (`rowsAt`).
+- The HUD, with the pill, the Stats and the battery, is half the phone's size (`pageHud`: 0.3 for 0.6). In a small window it is as much
+  larger, up to the phone's, as its smallest words need to be 9 CSS px: four windows on 1920 x 1080 have 0.42, on 1280 x 800 0.57.
+- A HUD at a side is in the black bar on a 16:9 screen with a 4:3 picture. On 16:10, in small windows and with 16:9 it lies partly over
+  the video. The sliders make room for it: they shift, and shrink to 0.8 or more (`rowsAt`).
 - The glow animates opacity alone, which the browser's compositor does without the page. In headless Chrome (software
   drawing, 1920 x 1080, a simulated adapter, 8 s each) the page's main thread was busy 1.4 % at rest, 1.2 % with the yellow and
   1.4 % with the red pulse; the readout and stripes before it 0.7, 0.7 and 1.1 %. While the HUD is dragged it was 27 %.

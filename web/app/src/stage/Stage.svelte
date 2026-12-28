@@ -9,7 +9,7 @@
   import StaticView from './StaticView.svelte';
   import Hud from './Hud.svelte';
   import Sliders from './Sliders.svelte';
-  import { hudLayout, phoneFit, pictureBox, readoutShown, PHONE_HUD, PIP_HUD } from '../lib/hudlayout.js';
+  import { hudLayout, phoneFit, pictureBox, readoutShown, PIP_HUD } from '../lib/hudlayout.js';
   import { watchBattery } from '../lib/battery.js';
   import { AppState } from '../lib/signal.js';
 
@@ -20,7 +20,7 @@
   $effect(() => watchBattery((v) => (battery = v)));
 
   const set = $derived(app.settings);
-  const fit = $derived(phoneFit(w, h, set.wide, inStrip ? PIP_HUD : PHONE_HUD));
+  const fit = $derived(phoneFit(w, h, set.wide, inStrip ? PIP_HUD : null));
   const picture = $derived(pictureBox(set.wide));
   const pw = $derived(fit ? (picture.r - picture.l) * fit.px : 0);
   const ph = $derived(fit ? (picture.b - picture.t) * fit.px : 0);

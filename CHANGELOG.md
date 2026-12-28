@@ -3,8 +3,8 @@
 ## Unreleased
 
 - **The web app has the phone's HUD**: antenna bars beside the picture with the dB at their end, larger channel, fps and
-  latency. Drag it to any of the picture's four sides, or move it with the arrow keys once it has the focus. On most
-  computer screens it lies partly over the video. With several windows each has its own and they move together; the
+  latency. Drag it to any of the picture's four sides, or move it with the arrow keys once it has the focus. It is
+  half the phone's size, larger in small windows so that it can be read; there it lies partly over the video. With several windows each has its own and they move together; the
   small ones beside a focused window have none. With one window open the computer's battery is in the top right corner.
   Settings → Link status → Position is gone; the HUD starts where that was set. The Stats button is now HUD (key H);
   Stats moved to Settings → About → Developer tools (key S still works). Tried with a simulated adapter only.

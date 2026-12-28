@@ -84,7 +84,7 @@ const SCREENS = [[880, 400], [800, 360], [640, 360], [1280, 800], [640, 480]];
 test('phone_picture_is_the_sheets', () => { // 880 x 400: 4:3 fills the height
   const f = phoneFit(880, 400, false), p = pictureBox(false);
   near(h(p) * f.px, 400, 0.5); near(f.visible.t, p.t, 0.5); near(f.visible.b, p.b, 0.5);
-  near(w(f.visible) * f.px, 880, 0.5); expect(f.hud).toBe(0.6);
+  near(w(f.visible) * f.px, 880, 0.5);
   near(h(pictureBox(true)) * phoneFit(640, 480, true).px, 360, 0.5); // 16:9 on 4:3: as wide as fits
 });
 
@@ -149,4 +149,20 @@ test('no_channel_no_readout', () => { // idle or scanning it would be two dashes
   expect(readoutShown({ channel: '' }, true, false)).toBe(false);
   expect(readoutShown({ channel: 'R1 · 5658 MHz' }, false, false)).toBe(false); // turned off
   expect(readoutShown({ channel: 'R1 · 5658 MHz' }, true, true)).toBe(false); // Focus's strip
+});
+
+test('the_hud_is_half_the_phones_and_can_be_read', () => {
+  for (const [sw, sh] of [[1920, 1080], [1280, 800], [2560, 1440]]) expect(phoneFit(sw, sh, false).hud).toBe(0.3);
+  for (const [sw, sh] of WINDOWS) for (const wide of [false, true]) {
+    const f = phoneFit(sw, sh, wide), at = `${sw} x ${sh} ${wide}`;
+    expect(f.hud, at).toBeLessThanOrEqual(0.6);
+    if (f.hud < 0.6) expect(16 * f.hud * f.px, at).toBeGreaterThan(8.99); // "dB", px
+  }
+  expect(phoneFit(320, 180, false).hud).toBe(0.6); // no larger than the phone's, however small the window
+});
+
+test('on_a_16_9_screen_it_is_beside_the_picture', () => {
+  const f = phoneFit(1920, 1080, false), p = pictureBox(false);
+  expect(hudLayout('left', 2, false, f).readout.r).toBeLessThan(p.l);
+  expect(hudLayout('right', 2, false, f).readout.l).toBeGreaterThan(p.r);
 });

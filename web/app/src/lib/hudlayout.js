@@ -7,7 +7,9 @@ export const SHEET_W = 1440, SHEET_H = 1080;
 const FOCAL = 879;
 const PICTURE_DEG = 34; // the picture's width on the sheet at 4:3
 
-export const PHONE_HUD = 0.6; // the HUD's scale against the canvas it was drawn on, at every window size
+// The HUD's scale against the canvas it was drawn on: half the phone's 0.6, whose screen is small and far more of it is the
+// HUD's; in a small window as much more, up to the phone's, as its smallest words (16 units) need to be 9 px.
+const pageHud = (px) => Math.min(0.6, Math.max(0.3, 9 / (16 * px)));
 export const PIP_HUD = 1.4; // the pill alone, in a small window (Focus's strip)
 /** How far the glow comes in from a window's edges, units: at the sides, at the top and bottom. */
 export const GLOW = { x: 110, y: 56 };
@@ -20,13 +22,14 @@ export function pictureBox(wide) {
 }
 
 /** How the sheet lies on a window of w x h px, the picture as large as fits. px: a unit's size; visible: the part of the
- *  sheet in the window (it can be larger than the sheet); hud: the HUD's scale. null: the window has no size yet. */
-export function phoneFit(w, h, wide, hud = PHONE_HUD) {
+ *  sheet in the window (it can be larger than the sheet); hud: the HUD's scale (null: the page's own). null: the window
+ *  has no size yet. */
+export function phoneFit(w, h, wide, hud = null) {
   if (!(w > 0 && h > 0)) return null;
   const p = pictureBox(wide);
   const px = Math.min(w / (p.r - p.l), h / (p.b - p.t));
   const halfW = w / px / 2, halfH = h / px / 2;
-  return { px, visible: { l: SHEET_W / 2 - halfW, t: SHEET_H / 2 - halfH, r: SHEET_W / 2 + halfW, b: SHEET_H / 2 + halfH }, hud };
+  return { px, visible: { l: SHEET_W / 2 - halfW, t: SHEET_H / 2 - halfH, r: SHEET_W / 2 + halfW, b: SHEET_H / 2 + halfH }, hud: hud ?? pageHud(px) };
 }
 
 /** Moved, never resized, to lie in v with a margin (its outline is drawn up to 8 outside it); one larger than that starts
