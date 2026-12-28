@@ -1,11 +1,11 @@
-# The tests, on every PR to main and every push to main. The ruleset "main" requires all four checks of a PR, so there
-# are no path filters: a check that never starts would block the PR for good.
+# The tests, on every PR and every push to main. The ruleset "main" requires all four checks of a PR, so there are no
+# filters: a check that never starts would block the PR for good. (Not by base branch either: a PR stacked on another
+# starts nothing when GitHub moves it to main.)
 # Not covered: the radio end to end (ctest `sim`), which needs the recordings in rec/, not in git.
 name: tests
 
 on:
   pull_request:
-    branches: [main]
   push:
     branches: [main]
 

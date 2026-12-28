@@ -18,7 +18,7 @@ The web version is the app's own decoder compiled to WebAssembly, talking to the
 (what WebUSB can carry); CI (`.github/workflows/pages.yml`) rebuilds it on every push to `main`.
 
 Tests: CI (`.github/workflows/tests.yml`) runs `ctest -L kp`, the 16-bit ARM code in an emulator, the Kotlin tests and the web
-app's on every PR to `main` and every push to it, and builds both APKs on a PR. A failure on `main` only shows: the rolling
+app's on every PR and every push to `main`, and builds both APKs on a PR. A failure on `main` only shows: the rolling
 APKs, the site and a tagged release go out all the same. It has no recordings, so ctest `sim` (the scan and the watch end to
 end) is skipped there and nothing checks the picture on a real signal: before a release run `ctest --test-dir build/desktop -L kp`
 on a machine that has `rec/`.
