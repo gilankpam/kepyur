@@ -8,7 +8,7 @@
   const channel = $derived(app.watched ? labelAt(app.channels, app.watched.hz) : '');
 </script>
 
-<div class="col" class:up={!idle} class:left={app.settings.readoutPos === 'right'} inert={idle} aria-hidden={idle}>
+<div class="col controls" class:up={!idle} class:left={app.settings.readoutPos === 'right'} inert={idle} aria-hidden={idle}>
   <button class="item tall" aria-label="Tune{channel ? `, now ${channel}` : ''}" onclick={ontune}>
     <Icon name="grid" /><span class="two"><span class="small">Tune</span><span class="ch">{channel || '—'}</span></span>
   </button>

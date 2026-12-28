@@ -33,6 +33,8 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--void); color: var(--text); font-family: var(--sans); overflow: hidden; }
 button { font: inherit; color: inherit; }
+/* the buttons make way for a HUD in the hand (stage/Hud.svelte) */
+body:has(.handle.held) .controls { opacity: 0 !important; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; }
 }

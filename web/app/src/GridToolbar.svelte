@@ -10,7 +10,7 @@
   const corner = $derived(used === 3 && shell.free === 0);
 </script>
 
-<div class="bar" class:up={!idle} class:column class:corner inert={idle} aria-hidden={idle}>
+<div class="bar controls" class:up={!idle} class:column class:corner inert={idle} aria-hidden={idle}>
   <button onclick={onsettings}><Icon name="gear" />Settings</button>
   {#if used < MAX_WINDOWS}<button class="add" onclick={onadd}><Icon name="plus" />Add window</button>{/if}
   <span class="rule"></span>

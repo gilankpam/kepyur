@@ -14,12 +14,11 @@
   let dev = $state(false);
   const PAGES = [['video', 'Video'], ['link', 'Link status'], ['windows', 'Windows'], ['about', 'About']];
   const modes = ['combine', 'best'];
-  const positions = ['left', 'right', 'top', 'bottom'];
   const rates = ['10', '20', '40', 'auto'];
   // prefs are not reactive: the dialog keeps what it shows
   const s = $state(stored());
   function stored(p = shell.prefs) {
-    return { stabilize: p.stabilize, ridge: p.ridge, analogRate: p.analogRate, diversity: p.diversity, readout: p.readout, readoutPos: p.readoutPos,
+    return { stabilize: p.stabilize, ridge: p.ridge, analogRate: p.analogRate, diversity: p.diversity, readout: p.readout,
       layout: p.layout, startWindows: p.startWindows };
   }
 
@@ -106,14 +105,8 @@
       {:else if page === 'link'}
         <h2>Link status</h2><p class="sub">Channel · frequency, signal A and B, FPS and latency.</p>
         <div class="row">
-          <div class="col"><div class="head"><b>Show on video</b></div><p>Shown on the video view at all times.</p></div>
+          <div class="col"><div class="head"><b>Show on video</b></div><p>Shown on the video view at all times. To move it, drag it to another side of the picture.</p></div>
           <Toggle label="Show link status on video" checked={s.readout} onchange={(v) => set('readout', v)} />
-        </div>
-        <div class="row">
-          <div class="col"><div class="head"><b>Position</b></div>
-            <p>Left and right sit in the black bars beside a 4:3 picture, stacked. Top and bottom run along the screen edge in one line.</p></div>
-          <div class="w300"><Segmented options={['Left', 'Right', 'Top', 'Bottom']} selected={Math.max(positions.indexOf(s.readoutPos), 0)}
-            label="Position" onselect={(i) => set('readoutPos', positions[i])} /></div>
         </div>
       {:else if page === 'windows'}
         <h2>Windows</h2><p class="sub">One window per adapter. Plug in another adapter to add a window.</p>
@@ -230,7 +223,6 @@
   .w200 { width: 200px; flex: none; }
   .w220 { width: 220px; flex: none; }
   .w240 { width: 240px; flex: none; }
-  .w300 { width: 300px; flex: none; }
   .now { font-weight: 600; }
   .cards { display: flex; gap: 8px; flex: none; }
   .card { width: 112px; padding: 8px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line); color: var(--text); cursor: pointer;

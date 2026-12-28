@@ -55,7 +55,7 @@
 <div class="box" class:hover class:identify={win.identify} class:lost role="group" aria-label="Window {n}"
   onpointermove={(e) => e.pointerType === 'mouse' && wake()} onpointerdown={down} onpointerleave={() => (shown = false)}
   ondblclick={(e) => !e.target.closest('button') && toggleFocus()}>
-  <Stage {app} {pill} {single} {inStrip} {aside} />
+  <Stage {app} {pill} {single} {inStrip} {aside} onpos={(pos) => shell.setPref('readoutPos', pos)} />
 
   {#if scanning}
     <div class="dim"><span class="say"><Icon name="spectrum" size={18} />Scanning</span></div>
@@ -101,7 +101,7 @@
     </div>
   {:else if hover && running && !scanning}
     <div class="center">
-      <div class="btns">
+      <div class="btns controls">
         <button aria-label="Tune window {n}{app.watched ? `, now ${label(app.watched.hz)}` : ''}" onclick={ontune}><Icon name="grid" /><span>Tune</span></button>
         <button aria-label="Scan with window {n}" onclick={onscan}><Icon name="spectrum" /><span>Scan</span></button>
         <button aria-label="Stats for window {n}, {app.statsOn ? 'on' : 'off'}" onclick={() => (app.statsOn = !app.statsOn)}>
