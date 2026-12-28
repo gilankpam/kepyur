@@ -5,6 +5,7 @@ export function keyAction(e, { dialogOpen, running }) {
   if (dialogOpen) return null;
   const key = e.key.toLowerCase();
   if (key === 'f') return 'fullscreen';
+  if (key === 'h' && running) return 'hud';
   if (key === 's' && running) return 'stats';
   return null;
 }

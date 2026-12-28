@@ -1,6 +1,6 @@
 <script>
   // The windows: one fills the page with its button column; 2+ in a grid (gridLayout) with the toolbar, or Focus.
-  // Opens Tune (per window), Scan (per window, shell.openScan) and Settings; keys: Esc, F, S.
+  // Opens Tune (per window), Scan (per window, shell.openScan) and Settings; keys: Esc, F, H, S.
   import Window from './Window.svelte';
   import SideColumn from './SideColumn.svelte';
   import GridToolbar from './GridToolbar.svelte';
@@ -70,11 +70,15 @@
     else if (shell.scanId != null) shell.closeScan(null);
   }
 
+  // one setting for all windows, so any window's has it
+  const toggleHud = () => shell.setPref('readout', !shell.windows[0].app.settings.readout);
+
   function keydown(e) {
     if (e.target.closest?.('input, textarea')) return;
     const a = keyAction(e, { dialogOpen, running });
     if (a === 'close') closeTop();
     else if (a === 'fullscreen') toggleFullscreen();
+    else if (a === 'hud') toggleHud();
     else if (a === 'stats') {
       const w = byId(hoverId) ?? (count === 1 ? shell.windows[0] : null);
       if (w) w.app.statsOn = !w.app.statsOn;
@@ -120,7 +124,7 @@
 
 {#if count === 1}
   <SideColumn {shell} app={shell.windows[0].app} {idle} ontune={() => openTune(shell.windows[0].id)}
-    onscan={() => openScan(shell.windows[0].id)} onsettings={() => openSettings()} onadd={add} />
+    onscan={() => openScan(shell.windows[0].id)} onhud={toggleHud} onsettings={() => openSettings()} onadd={add} />
 {:else if count >= 2 && focusIndex == null}
   <GridToolbar {shell} {idle} onsettings={() => openSettings()} onadd={add} onwindows={() => openSettings('windows')} />
 {/if}

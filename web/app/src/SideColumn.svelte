@@ -1,9 +1,9 @@
 <script>
-  // One window: Tune (with the channel), Scan, Stats, Settings, then Add window, in the
+  // One window: Tune (with the channel), Scan, HUD, Settings, then Add window, in the
   // letterbox opposite the HUD. Hidden on idle; a mouse move or a tap brings it back (Shell).
   import Icon from './widgets/Icon.svelte';
   import { labelAt } from './lib/channels.js';
-  let { shell, app, idle, ontune, onscan, onsettings, onadd } = $props();
+  let { shell, app, idle, ontune, onscan, onhud, onsettings, onadd } = $props();
 
   const channel = $derived(app.watched ? labelAt(app.channels, app.watched.hz) : '');
 </script>
@@ -13,8 +13,8 @@
     <Icon name="grid" /><span class="two"><span class="small">Tune</span><span class="ch">{channel || '—'}</span></span>
   </button>
   <button class="item" onclick={onscan}><Icon name="spectrum" /><span class="word">Scan</span></button>
-  <button class="item" aria-label="Stats, {app.statsOn ? 'on' : 'off'}" onclick={() => (app.statsOn = !app.statsOn)}>
-    <Icon name={app.statsOn ? 'eye' : 'eye_off'} /><span class="word">Stats</span>
+  <button class="item" aria-label="HUD, {app.settings.readout ? 'on' : 'off'}" onclick={onhud}>
+    <Icon name={app.settings.readout ? 'eye' : 'eye_off'} /><span class="word">HUD</span>
   </button>
   <button class="item" onclick={onsettings}><Icon name="gear" /><span class="word">Settings</span></button>
   <div class="rule"></div>

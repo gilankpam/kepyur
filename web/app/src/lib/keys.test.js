@@ -31,3 +31,10 @@ test('keys_in_a_dialog_do_nothing_but_escape', () => {
   expect(keyAction(k('f'), { dialogOpen: true, running: true })).toBeNull();
   expect(keyAction(k('c'), { dialogOpen: true, running: true })).toBeNull();
 });
+
+test('h_is_the_hud_only_running_without_a_dialog', () => {
+  expect(keyAction(k('h'), { dialogOpen: false, running: true })).toBe('hud');
+  expect(keyAction(k('H'), { dialogOpen: false, running: true })).toBe('hud');
+  expect(keyAction(k('h'), { dialogOpen: true, running: true })).toBeNull();
+  expect(keyAction(k('h'), { dialogOpen: false, running: false })).toBeNull();
+});

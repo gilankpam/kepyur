@@ -26,7 +26,7 @@
   const many = $derived(count >= 2);
   const rc = $derived(rateControl(s.analogRate, count));
   const rateNow = $derived(many ? '' : analogRateLabel(s.analogRate, shell.windows[0]?.app.status?.watchMsps ?? 0));
-  // About's per-window parts (adapter, log, USB test): the picked window, else the first
+  // About's per-window parts (adapter, log, USB test, Stats): the picked window, else the first
   let pickId = $state(null);
   const pickN = $derived(Math.max(0, shell.windows.findIndex((w) => w.id === pickId)));
   const app = $derived(shell.windows[pickN]?.app);
@@ -154,7 +154,7 @@
         <div class="row"><div class="col"><div class="head"><b>Kepyur</b></div><p>Version</p></div><span class="mono">{build}</span></div>
         {#if many}
           <div class="row">
-            <div class="col"><div class="head"><b>Window</b></div><p>The adapter, log and USB test below are this window's.</p></div>
+            <div class="col"><div class="head"><b>Window</b></div><p>The adapter, log, USB test and Stats below are this window's.</p></div>
             <div class="w200"><Segmented options={shell.windows.map((_, i) => String(i + 1))} selected={pickN} label="Window"
               onselect={(i) => (pickId = shell.windows[i].id)} /></div>
           </div>
@@ -177,6 +177,10 @@
                 <p>Measures adapter throughput for bug reports. For developers.{many ? ' One window only.' : ''}</p>
                 {#if app?.testLine}<p class="mono2">{app.testLine}</p>{/if}</div>
               <Button label="Run test" small disabled={many || !app || app.testLine != null} onclick={() => app.startUsbTest()} />
+            </div>
+            <div class="row">
+              <div class="col"><div class="head"><b>Stats</b></div><p>Radio and decoder figures beside the picture. Not saved.</p></div>
+              <Toggle label="Stats" checked={app?.statsOn ?? false} onchange={(v) => { if (app) app.statsOn = v; }} />
             </div>
           </div>
         {/if}

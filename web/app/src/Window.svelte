@@ -1,6 +1,6 @@
 <script>
   // One window: its Stage, the number + channel tag, what it says (lost, unplugged, scanning, no channel, an error)
-  // and, with 2+ windows, on hover or tap: a border, Tune / Scan / Stats / Focus and Close. The box's transform makes
+  // and, with 2+ windows, on hover or tap: a border, Tune / Scan / Focus and Close. The box's transform makes
   // it the containing block of Stage's position: fixed parts, so they lay out inside the window.
   import Stage from './stage/Stage.svelte';
   import Icon from './widgets/Icon.svelte';
@@ -104,8 +104,6 @@
       <div class="btns controls">
         <button aria-label="Tune window {n}{app.watched ? `, now ${label(app.watched.hz)}` : ''}" onclick={ontune}><Icon name="grid" /><span>Tune</span></button>
         <button aria-label="Scan with window {n}" onclick={onscan}><Icon name="spectrum" /><span>Scan</span></button>
-        <button aria-label="Stats for window {n}, {app.statsOn ? 'on' : 'off'}" onclick={() => (app.statsOn = !app.statsOn)}>
-          <Icon name={app.statsOn ? 'eye' : 'eye_off'} /><span>Stats</span></button>
         <button aria-label={focused ? 'Back to grid' : `Focus window ${n}: make it big, others in a strip`} onclick={toggleFocus}>
           <Icon name="focus" /><span>Focus</span></button>
       </div>
