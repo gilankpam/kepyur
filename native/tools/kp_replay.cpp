@@ -6,6 +6,7 @@
 //       (with --undc).
 //       --hold-torn, --noise-filter: these two of the boost's picture switches alone (PictureOpts).
 //       --brightness N, --contrast N, --saturation N: the picture adjusted, -100 to 100 each (PictureOpts::look).
+//       --no-auto-levels: black and white where the standard has them, not the camera, to compare pictures.
 //       --no-half: 32-bit floats throughout, on a core that has 16-bit ones.
 //       --dip: from S seconds on, for LONG of them, the signal 26 dB down, in noise 15 dB under what it was: a fade.
 //   kp_replay REC.cs16 --b REC-b.cs16 [--only-b] [--select] [--skew N]
@@ -183,7 +184,7 @@ int main(int argc, char **argv) {
   unsigned fade_seed = 1;
   double offset = NAN, start = 0, seconds = 0, cnr = NAN, fs = 40e6, mix = 0;
   double dip_at = 0, dip_long = 0;
-  bool boost = false, half_floats = true;
+  bool boost = false, half_floats = true, auto_levels = true;
   bool frames = false, as20 = false, stabilize = false, only_b = false, select = false, undc = false;
   PictureOpts pic;
   int skew = -1;
@@ -222,6 +223,7 @@ int main(int argc, char **argv) {
     else if (k == "--brightness") pic.brightness = percent(v());
     else if (k == "--contrast") pic.contrast = percent(v());
     else if (k == "--saturation") pic.saturation = percent(v());
+    else if (k == "--no-auto-levels") auto_levels = false;
     else if (k == "--no-half") half_floats = false;  // 32-bit floats throughout
     // banks of 8192 samples lost, BURST of them with KEEP kept after each, once a second at a place by SEED: cut out,
     // as zeros (gaps the radio filled in, to 2026-12), or cut out and the decoder told (Missing)
@@ -411,7 +413,7 @@ int main(int argc, char **argv) {
     if (frames) std::fwrite(px, 1, static_cast<size_t>(fr.width) * fr.height * 4, stdout);
   };
   const bool both = fb && !only_b;
-  AnalogDecoder dec(fs_dec, offset, on_frame, {boost, std::isnan(centre) ? 0 : centre, half_floats}, pic);
+  AnalogDecoder dec(fs_dec, offset, on_frame, {boost, std::isnan(centre) ? 0 : centre, half_floats, auto_levels}, pic);
   AnalogDecoder::Block block;
   std::mt19937 rng(1);
   std::normal_distribution<float> nd(0.f, 1.f);

@@ -22,7 +22,7 @@ clip() {
   take=${1%:*} start=${1##*:} boost=$2
   file=$take; [ -f "$file.cs16" ] || file=rec/$take
   name=$(basename "$take")-$boost
-  flags="--start $start --seconds 4"
+  flags="--start $start --seconds 4 --no-auto-levels"  # (learned of the weak take they are others than of the clean one)
   if [ -f "$file-b.cs16" ]; then flags="$flags --b $file-b.cs16 --undc"; fi
   if [ "$boost" = on ]; then flags="$flags --boost"; fi
   replay() { mkdir -p "$OUT/$1"; "$REPLAY" "$file.cs16" $flags --record "$OUT/$1" "${@:2}" 2> "$OUT/$1/log"; }

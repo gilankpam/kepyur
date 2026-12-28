@@ -13,6 +13,10 @@
 #include <arm_neon.h>
 #endif
 
+#define kp fpvdroid  // theirs
+#include "fpvdroid/dsp/deinterlace.h"
+#undef kp
+
 namespace kp {
 
 namespace {
@@ -911,8 +915,7 @@ RepairField field_of(const uint8_t *nv12, int height, StoredField notes) {
   f.i420.resize(static_cast<size_t>(kW * rows + 2 * kCW * small));
   f.notes = std::move(notes);
   uint8_t *o = f.i420.data();
-  for (int y = 0; y < rows; y++)
-    for (int x = 0; x < kW; x++) *o++ = static_cast<uint8_t>((nv12[2 * y * kW + x] + nv12[(2 * y + 1) * kW + x] + 1) >> 1);
+  for (int y = 0; y < rows; y++) o = std::copy_n(nv12 + (2 * y + (f.notes.parity == 0)) * kW, kW, o);
   // (the picture's colour rows are the field's rows, one each)
   const uint8_t *c = nv12 + kW * height;
   for (int e = 0; e < 2; e++)
@@ -921,9 +924,26 @@ RepairField field_of(const uint8_t *nv12, int height, StoredField notes) {
   return f;
 }
 
-void picture_of(const uint8_t *i420, int height, uint8_t *nv12) {
+struct Pictures::Work {
+  fpvdroid::Deinterlacer lines;
+  std::vector<uint8_t> drawn;
+  std::vector<uint32_t> field, frame;  // the brightness four times over: it takes pixels
+};
+Pictures::Pictures() : _w(std::make_unique<Work>()) {}
+Pictures::~Pictures() = default;
+
+void Pictures::picture_of(const uint8_t *i420, int height, int parity, uint8_t *nv12) {
   const int rows = height / 2, small = rows / 2;
+  // (the first and last rows are black in every field, and no part of the picture: as the decoder has it)
+  const auto &window = (rows == fpvdroid::kPal.window.lines ? fpvdroid::kPal : fpvdroid::kNtsc).window;
+  const int top = window.lit_from, lit = std::min(window.lit_to, rows) - top;
   for (int y = 0; y < height; y++) std::memcpy(nv12 + y * kW, i420 + y / 2 * kW, kW);
+  const auto size = static_cast<size_t>(kW * lit);
+  _w->drawn.assign(static_cast<size_t>(lit), 1), _w->field.resize(size), _w->frame.resize(2 * size);
+  for (size_t i = 0; i < size; i++) _w->field[i] = i420[static_cast<size_t>(top * kW) + i] * 0x01010101u;
+  _w->lines.smooth(reinterpret_cast<const uint8_t *>(_w->field.data()), _w->drawn.data(), parity == 1, kW, lit,
+                   reinterpret_cast<uint8_t *>(_w->frame.data()), 0, 2 * lit);
+  for (size_t i = 0; i < 2 * size; i++) nv12[static_cast<size_t>(2 * top * kW) + i] = static_cast<uint8_t>(_w->frame[i]);
   uint8_t *c = nv12 + kW * height;
   for (int e = 0; e < 2; e++) {
     const uint8_t *p = i420 + kW * rows + e * kCW * small;

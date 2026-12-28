@@ -432,6 +432,30 @@ static void the_margins_stand_still() {
   }
 }
 
+// A picture that stands still, sent as fields: every picture made of them is that picture, whichever field it is of, and not
+// one a line higher and one a line lower by turns; and the field is found in it again as it was, not mixed with what was made up.
+static void the_pictures_stand_still() {
+  for (const int h : {484, 576}) {
+    const auto still = [](int x, int y) { return static_cast<uint8_t>(126 + 80 * std::sin(x / 23.0) * std::sin(y / 5.0)); };
+    Pictures pictures;
+    std::vector<uint8_t> nv12(static_cast<size_t>(kW * h * 3 / 2));
+    for (int t = 0; t < 6; t++) {
+      RepairField f;
+      f.notes.parity = t & 1;
+      f.i420.assign(static_cast<size_t>(kW * (h / 2) + 2 * (kW / 2) * (h / 4)), 128);
+      for (int row = 0; row < h / 2; row++)
+        for (int x = 0; x < kW; x++) f.i420[static_cast<size_t>(row * kW + x)] = still(x, 2 * row + (t & 1 ? 0 : 1));
+      pictures.picture_of(f.i420.data(), h, f.notes.parity, nv12.data());
+      int off = 0;
+      for (int y = 20; y < h - 20; y++)
+        for (int x = 0; x < kW; x++) off = std::max(off, std::abs(nv12[static_cast<size_t>(y * kW + x)] - still(x, y)));
+      check(off <= 8, "a still picture's lines", off);
+      const RepairField again = field_of(nv12.data(), h, f.notes);
+      check(std::equal(again.i420.begin() + 8 * kW, again.i420.begin() + (h / 2 - 8) * kW, f.i420.begin() + 8 * kW), "the field in it again");
+    }
+  }
+}
+
 static void ntsc_and_pal() {
   for (const int h : {484, 576}) {
     std::vector<uint8_t> nv12(static_cast<size_t>(kW * h * 3 / 2));
@@ -444,9 +468,10 @@ static void ntsc_and_pal() {
     const RepairField f = field_of(nv12.data(), h, notes);
     check(f.i420.size() == static_cast<size_t>(kW * (h / 2) + 2 * (kW / 2) * (h / 4)), "a field's size", static_cast<double>(f.i420.size()));
     std::vector<uint8_t> back(nv12.size() + 64, 77);
-    picture_of(f.i420.data(), h, back.data());
+    Pictures().picture_of(f.i420.data(), h, notes.parity, back.data());
     int most = 0;
-    for (size_t i = 0; i < nv12.size(); i++) most = std::max(most, std::abs(back[i] - nv12[i]));
+    for (size_t i = 0; i < nv12.size(); i++)  // (its own lines, and the colours: the lines between are made up)
+      if (i >= static_cast<size_t>(kW * h) || i / kW % 2 == 1) most = std::max(most, std::abs(back[i] - nv12[i]));
     check(most <= 1, "to a field and back", most);
     check(std::all_of(back.begin() + static_cast<long>(nv12.size()), back.end(), [](uint8_t v) { return v == 77; }), "nothing written behind it");
     // ... and a field with nothing beside it
@@ -472,7 +497,7 @@ int main(int argc, char **argv) {
       KP_CASE(a_clean_picture_is_left_alone), KP_CASE(noise_goes_down), KP_CASE(colours_are_repaired_too), KP_CASE(motion_is_found), KP_CASE(a_bad_field_is_made_from_its_neighbours),
       KP_CASE(a_dip_the_notes_do_not_know), KP_CASE(a_cut_does_not_blend), KP_CASE(text_stays_sharp), KP_CASE(streaks_are_no_motion), KP_CASE(black_streaks_stay_away), KP_CASE(stripes_follow_the_picture), KP_CASE(stripes_stay_straight), KP_CASE(a_gap_is_no_neighbour),
       KP_CASE(a_lost_field_is_passed_on), KP_CASE(the_split_does_not_matter), KP_CASE(stop_stops), KP_CASE(rows_in_another_brightness),
-      KP_CASE(the_black_rows_stay_black), KP_CASE(the_margins_stand_still), KP_CASE(ntsc_and_pal)};
+      KP_CASE(the_black_rows_stay_black), KP_CASE(the_margins_stand_still), KP_CASE(the_pictures_stand_still), KP_CASE(ntsc_and_pal)};
   run_cases(kCases, argc, argv);
   std::printf("%d checks, %d failed\n", g_checks, g_failed);
   return g_failed != 0;

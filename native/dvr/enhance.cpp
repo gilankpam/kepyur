@@ -263,6 +263,7 @@ struct Enhance::Work {
   bool make(State &next, bool &last) {
     if (!placed && !place()) return false;
     std::unique_ptr<VideoEncoder> encoder;
+    Pictures pictures;  // (a piece knows nothing of the one before: made again it is the same)
     std::vector<Picture> fresh, before;  // repaired just now; and the ones that are being encoded
     config = false, due.clear();
     size_t made = 0;
@@ -289,7 +290,7 @@ struct Enhance::Work {
           p.pts = hand[i].notes.pts;
           if (hand[i].lost) return p.nv12.swap(as_was[i]);
           p.nv12.resize(static_cast<size_t>(shape.width * shape.height * 3 / 2));
-          picture_of(i420, shape.height, p.nv12.data());
+          pictures.picture_of(i420, shape.height, hand[i].notes.parity, p.nv12.data());
         }, stop);
       }
       if (!whole || !why.empty()) return false;

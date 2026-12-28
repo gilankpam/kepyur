@@ -36,6 +36,7 @@ public:
     bool boost = false;    // Weak signal boost (what of it is the picture's is PictureOpts': hold_torn, noise_filter)
     double centre_hz = 0;  // where the adapter is tuned (0: not known): the line its clock leaves in the stream is by that
     bool half_floats = true;  // 16-bit floats on an arm64 core that has them
+    bool auto_levels = true;  // black and white at the camera's own range, as learned. Off to compare pictures: it takes half a second to come in
   };
   // What demod() hands to decode(), which may be on another thread. (Give it back to demod() for its storage.)
   struct Block {

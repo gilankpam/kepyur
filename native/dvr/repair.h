@@ -35,13 +35,25 @@ struct RepairField {
   bool lost = false;  // static and nothing else: given out as it came, and not looked at by others (lost_fields.h)
 };
 
-// A recorded picture (720 wide, each line of the field twice) to its field, and back.
+// A recorded picture (720 wide) to its field: every other line of it, the even ones for the upper field (notes.parity 1). The
+// lines between are made up of those (or, in recordings from before 2026-12-28, are the same ones again).
 RepairField field_of(const uint8_t *nv12, int height, StoredField notes);
-void picture_of(const uint8_t *i420, int height, uint8_t *nv12);
+
+// Fields, one after the other, to pictures: the lines between made up as the decoder makes them (fpvDROID's Smooth lines).
+class Pictures {
+public:
+  Pictures();
+  ~Pictures();
+  void picture_of(const uint8_t *i420, int height, int parity, uint8_t *nv12);
+
+private:
+  struct Work;
+  std::unique_ptr<Work> _w;
+};
 
 class Repair {
 public:
-  static constexpr int kVersion = 2;  // raised with every change that makes another picture: pieces of two do not match
+  static constexpr int kVersion = 3;  // raised with every change that makes another picture: pieces of two do not match
   static constexpr int kLeastRows = 160;  // of a field: with less there is no room for the motion's patches
   static constexpr int kReach = 9;    // a repaired field depends on so many either side
 

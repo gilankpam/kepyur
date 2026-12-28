@@ -34,9 +34,11 @@ struct Seen {
   int restarts = 0;
 };
 // x through it a bank at a time. lose: so many samples from `at` on do not come; told: and it is said so.
-Seen watch(const std::vector<cf> &x, double fs, double hz, bool boost, size_t at = 0, size_t lose = 0, bool told = true) {
+Seen watch(const std::vector<cf> &x, double fs, double hz, bool boost, size_t at = 0, size_t lose = 0, bool told = true,
+           bool auto_levels = true) {
   Seen seen;
-  AnalogDecoder dec(fs, hz, [&](const Frame &f) { seen.pics.emplace_back(f.data, f.data + f.width * f.height * 4); }, {.boost = boost});
+  AnalogDecoder dec(fs, hz, [&](const Frame &f) { seen.pics.emplace_back(f.data, f.data + f.width * f.height * 4); },
+                    {.boost = boost, .auto_levels = auto_levels});
   AnalogDecoder::Block b;
   Missing ahead;
   for (size_t i = 0; i < x.size();) {
@@ -249,7 +251,8 @@ void a_restart_is_told() {
     for (const int lines : {55, 130, 205}) {
       const auto pictures = [&](bool jump, bool told) {  // jump: those after it alone
         std::vector<std::vector<uint8_t>> pics;
-        AnalogDecoder dec(20e6, -1e6, [&](const Frame &f) { pics.emplace_back(f.data, f.data + f.width * f.height * 4); }, {.boost = boost});
+        AnalogDecoder dec(20e6, -1e6, [&](const Frame &f) { pics.emplace_back(f.data, f.data + f.width * f.height * 4); },
+                          {.boost = boost, .auto_levels = false});
         AnalogDecoder::Block b;
         for (size_t i = 0; i + kBank <= x.size(); i += kBank) {
           const bool here = jump && i == at;
@@ -464,7 +467,7 @@ void a_weak_picture_has_fewer_clicks() {
       if (std::fmod(static_cast<double>(i) / 20e6, 0.047) < 0.004) x[i] = weak[i];
     const auto dots = [&](bool boost) {
       size_t n = 0;
-      for (const auto &p : watch(x, 20e6, 1.5e6, boost).pics)
+      for (const auto &p : watch(x, 20e6, 1.5e6, boost, 0, 0, true, false).pics)
         for (size_t y = 100; y < 380; y++)
           for (size_t c = 100; c < 620; c++) n += bright(&p[4 * (y * 720 + c)]) < 20;
       return n;
@@ -473,6 +476,56 @@ void a_weak_picture_has_fewer_clicks() {
     const bool ok = without > 300 && with * 10 < without;
     CHECK(ok);
     if (shown(ok)) std::fprintf(stderr, "  %s: %zu black pixels in a level bright field with the boost, %zu without\n", tv->std.name, with, without);
+  }
+}
+
+// A camera whose black and white are not the standard's (a dull one, and one far over white) is drawn from its own black to
+// its own white.
+void a_camera_has_its_own_levels() {
+  for (const Tv *tv : kBothTv)
+    for (const auto &[low, high] : {std::pair{0.2, 0.85}, std::pair{0.0, 1.35}}) {
+      const double unit = (tv->v_switch ? 2.33 : 2.5) * (kBlank - kTip), b = low * unit, w = high * unit;
+      std::vector<cf> x = on_air(video(1.6, on_the_grid, [&](Signal &s, int64_t line, double start) {
+        const double down = static_cast<double>(line % (2 * tv->std.field_lines + 1)) / (2 * tv->std.field_lines + 1);
+        for (double us = tv->pic0; us < tv->pic1; us += 0.5) {
+          const double in = 0.5 + 0.5 * std::sin(us / 6) * std::sin(down * 90);
+          s.put(start + us * kUs, start + (us + 0.5) * kUs, static_cast<float>(b + (w - b) * in));
+        }
+      }, *tv), 20e6, 1.5e6);
+      const auto range = [&](const std::vector<uint8_t> &p) {
+        std::vector<int> v;
+        for (size_t y = 40; y < 440; y++)
+          for (size_t c = 40; c < 680; c++) v.push_back(bright(&p[4 * (y * 720 + c)]));
+        std::ranges::sort(v);
+        return std::pair{v[v.size() / 50], v[v.size() - v.size() / 50 - 1]};
+      };
+      const auto [lo, hi] = range(watch(x, 20e6, 1.5e6, false).pics.back());
+      const auto [was_lo, was_hi] = range(watch(x, 20e6, 1.5e6, false, 0, 0, true, false).pics.back());
+      const bool ok = lo < 20 && hi > 235 && hi < 255 && (low > 0 ? was_lo > 40 && was_hi < 225 : was_hi == 255);
+      CHECK(ok);
+      if (shown(ok)) std::fprintf(stderr, "  %s, %.2f to %.2f: drawn %d to %d, by the standard %d to %d\n", tv->std.name, low, high, lo, hi, was_lo, was_hi);
+    }
+}
+
+// A picture that stands still does so on the screen: its fields are not drawn a line higher and a line lower by turns.
+void a_still_picture_stands_still() {
+  for (const Tv *tv : kBothTv) {
+    const Signal s = video(0.6, on_the_grid, [&](Signal &s, int64_t line, double start) {
+      const int64_t frame = 2 * tv->std.field_lines + 1, k = line % frame, half = tv->std.field_lines;  // (its line, from the top)
+      const double y = static_cast<double>(k > half ? 2 * (k - half) - 1 : 2 * k);
+      s.put(start + tv->pic0 * kUs, start + tv->pic1 * kUs, static_cast<float>(2 + 1.5 * std::sin(y / 6)));
+    }, *tv);
+    const Seen seen = watch(on_air(s, 20e6, 1.5e6), 20e6, 1.5e6, false, 0, 0, true, false);
+    const std::vector<uint8_t> &a = seen.pics[seen.pics.size() - 2], &b = seen.pics.back();
+    double up = 0, all = 0;  // how far b is above a, by the slopes
+    for (size_t y = 40; y < 440; y++) {
+      const auto at = [&](const std::vector<uint8_t> &p, size_t line) { return static_cast<double>(bright(&p[4 * (line * 720 + 360)])); };
+      const double slope = (at(a, y + 1) - at(a, y - 1) + at(b, y + 1) - at(b, y - 1)) / 4;
+      up += slope * (at(b, y) - at(a, y)), all += slope * slope;
+    }
+    const bool ok = all > 0 && std::fabs(up / all) < 0.15;
+    CHECK(ok);
+    if (shown(ok)) std::fprintf(stderr, "  %s: a picture %.2f lines from the one before\n", tv->std.name, up / all);
   }
 }
 
@@ -521,7 +574,8 @@ void a_hole_tears_no_line() {
     for (const bool boost : {false, true})
       for (const auto &[ahead, behind] : {std::pair{1, 0}, std::pair{0, 1}, std::pair{2, 1}, std::pair{2, 2}}) {
         std::vector<std::vector<uint8_t>> pics;
-        AnalogDecoder dec(20e6, 1.5e6, [&](const Frame &f) { pics.emplace_back(f.data, f.data + f.width * f.height * 4); }, {.boost = boost});
+        AnalogDecoder dec(20e6, 1.5e6, [&](const Frame &f) { pics.emplace_back(f.data, f.data + f.width * f.height * 4); },
+                          {.boost = boost, .auto_levels = false});
         AnalogDecoder::Block b;
         Missing missing, dropped;
         size_t before = 0;  // pictures ahead of the first hole
@@ -594,7 +648,7 @@ constexpr TestCase kCases[] = {
     KP_CASE(the_boost_helps_a_weak_signal),
     KP_CASE(ten_msps_decodes_as_twenty), KP_CASE(a_tip_past_the_edge_of_ten_msps),
     KP_CASE(a_bright_picture_keeps_its_tip_at_ten_msps), KP_CASE(a_burst_cut_by_the_ten_msps_channel_keeps_the_colour),
-    KP_CASE(clicks_go_and_posts_stay), KP_CASE(a_weak_picture_has_fewer_clicks), KP_CASE(the_marks_wait_for_the_clicks_repair),
+    KP_CASE(clicks_go_and_posts_stay), KP_CASE(a_weak_picture_has_fewer_clicks), KP_CASE(a_camera_has_its_own_levels), KP_CASE(a_still_picture_stands_still), KP_CASE(the_marks_wait_for_the_clicks_repair),
     KP_CASE(a_hole_tears_no_line), KP_CASE(sliders_moved_while_it_runs),
 };
 }  // namespace

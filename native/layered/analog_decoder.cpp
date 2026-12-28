@@ -42,8 +42,8 @@ fd::StreamCut cut_of(const Missing &m) {
   return {.lost = static_cast<uint64_t>(std::llround(std::max(0.0, m.seconds) * kDecoderFs)), .gap = m.gap};
 }
 
-fd::PictureOpts theirs(const PictureOpts &p, bool boost) {
-  return {.comb = true, .strips = p.strips, .hold_torn = p.hold_torn, .noise_filter = p.noise_filter,
+fd::PictureOpts theirs(const PictureOpts &p, bool boost, bool auto_levels) {
+  return {.comb = true, .smooth_lines = true, .strips = p.strips, .hold_torn = p.hold_torn, .auto_levels = auto_levels, .noise_filter = p.noise_filter,
           .follow_carrier = boost, .facts = p.notes, .brightness = p.brightness, .contrast = p.contrast, .saturation = p.saturation};
 }
 
@@ -196,7 +196,7 @@ struct AnalogDecoder::Impl {
   PictureOpts picture() const { return _picture.load(std::memory_order_relaxed); }
 
   const double _fs, _shift;  // _fs: as the module is given it
-  const bool _boost;
+  const bool _boost, _auto_levels;
   const fd::DecoderOpts _opts;
   FrameSink _sink;
   std::atomic<PictureOpts> _picture;
@@ -223,7 +223,7 @@ struct AnalogDecoder::Impl {
 
 // (at 10 MS/s the clock's line is not where that says: the stream is brought up. The boost follows the carrier there too)
 AnalogDecoder::Impl::Impl(double fs, double shift, FrameSink sink, const Opts &o, const PictureOpts &p)
-    : _fs(std::max(fs, 20e6)), _shift(shift), _boost(o.boost),
+    : _fs(std::max(fs, 20e6)), _shift(shift), _boost(o.boost), _auto_levels(o.auto_levels),
       _opts{.clock_hz = fs < 20e6 || o.centre_hz == 0 ? 0 : fd::AdapterLines::clock_from(o.centre_hz), 
             .chip_mhz = fs < 20e6 ? std::optional(static_cast<float>(-shift / 1e6)) : std::nullopt, .half_floats = o.half_floats},
       _sink(std::move(sink)), _picture(p) {
@@ -242,7 +242,7 @@ std::shared_ptr<fd::FrontEnd> AnalogDecoder::Impl::make() {
     if (f.facts && f.finished()) o.notes = _noting.of(*f.facts, *o.std, _boost);
     _sink(o);
   };
-  return std::make_shared<fd::FrontEnd>(_fs, _shift, sink, _opts, theirs(picture(), _boost));
+  return std::make_shared<fd::FrontEnd>(_fs, _shift, sink, _opts, theirs(picture(), _boost, _auto_levels));
 }
 
 // Block::readings.over of the block just made, `late` samples back in the stream as the block then is.
@@ -285,7 +285,7 @@ void AnalogDecoder::Impl::demod(fd::IqSamples x, Block &out, const Missing &ahea
     _parts->plain.demod(x, _parts->out);
     _parts->stuck.feed(_parts->out.d.data(), _parts->out.d.size());
   }
-  _fe->set_picture(theirs(picture(), _boost));
+  _fe->set_picture(theirs(picture(), _boost, _auto_levels));
   std::swap(_made.d, out.d), std::swap(_made.noisy, out.noisy);  // (their storage)
   const fd::StreamCut missing = cut_of(ahead);
   _fe->demod(x, _made, missing);

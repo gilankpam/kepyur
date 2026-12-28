@@ -192,6 +192,20 @@ b/200` and `U', V' = U, V (1 + c/100) (1 + s/100)`, in black-to-white units, whe
 cut to white, so less contrast shows what was brighter than white. `AnalogDecoder::set_picture` changes them within a line,
 with the lock as it was. `kp_replay --brightness N --contrast N --saturation N`; in the apps, the Quest's sliders alone set them.
 
+**Smooth lines and Auto levels** (fpvDROID's, both always on since 2026-12-28; `theirs()` in `layered/analog_decoder.cpp`). A field's
+lines go in their own place and those between are made up along the edges, where each line used to be shown twice, half a line off
+its place. Black and white are the camera's own, learnt from the picture while the sync is clean (snr 36 or more; `picture_levels.h`), eased in over half
+a second; the range only widens, stretches by 1/0.6 at most, and starts over with a new front end.
+Measured on every analog recording (three starts each, boost on and off, two antennas where there are, 1.3 s; 207 places with a picture):
+- The lock is the same in all of them. A picture lies 0.01 lines from the next where the signal is clean, 0.94 before.
+- Clean PAL (one camera, sent 17 % over white outdoors): 0.3 to 0.9 % of the pixels white for 17 %, 0.7 to 1.1 % black for 6 to 7 (medians).
+  NTSC used 16 to 213 of 255, now 8 to 252.
+- `dir4` and most of `omni45-parallel` stay as they were: their sync reads under 40 and nothing, or too little, is learnt.
+- `decode` on a PC, one core, five takes: smooth lines 24 to 38 % more, auto levels 1 %. On a Quest and a phone not measured.
+- No take has an OSD. A chip that puts the same rows in both fields stood still with the lines doubled and may now move by a line (issue #62
+  has the opposite case, which this mends). Not tried live.
+ctest `layered.a_still_picture_stands_still`, `layered.a_camera_has_its_own_levels`. To compare pictures: `kp_replay --no-auto-levels`.
+
 **The chip's blind spot, and Settings' Analog at 40 MS/s.** The chip takes out what lies at its own centre (its
 DC, `dc_restore.h`), and it tunes on a 5 MHz grid: with the centre nearest the channel that hole is in the video's
 swing, on one brightness. On a strong signal the repair puts it back; on a weak one the repair is off, and that
@@ -347,8 +361,7 @@ picture alone, for a camera fixed to a wing or a ground vehicle. Analog video ca
 - **Redraw.** One shift, roll and zoom of the field, each pixel from the four around where it comes from.
 
 It needs whole fields: no strips while it is on (the latency's `field` stage is 7.9 / 9.4 ms again) and its own time
-is in `decode`. Fields are shown with each line twice, so two fields sit a frame line apart: the stabilizer measures
-that too and takes most of it out.
+is in `decode`.
 
 On this PC (Ryzen 9 7900, one core): 1.5 ms a field, about 0.6 ms of it the measure and 0.9 ms the redraw.
 `kp_replay REC.cs16 --stabilize` prints it for a recording, with how often nothing could be measured and the largest
@@ -362,7 +375,7 @@ corrections; `--frames` then writes the steadied pictures. `kp_live --stabilize`
 | `edge-near` (snowy at first, a hand moving) | 1 of 295 | 2.5 px, 0.20° |
 | `rec-164411` (a flat floor, torn lines) | 1 of 175 | 3.8 px, 0.72° |
 
-(About 1 px of each is the two fields' line apart; the first field's is the rest in a clean one.)
+(From before Smooth lines, when two fields lay a line apart: about 1 px of each. With it `r4-g15-20` needs 0.0 px for 0.5, `edge-near` 0.2 for 1.8.)
 
 Not known (2026-12-20): everything on a real wing or rover. No recording of one exists; the tests' shake is made up
 (`native/tests/stabilize_tests.cpp`: bumps ringing at 8 Hz, a roll wobble at 2.5 Hz, steering, a steady turn, a
@@ -446,6 +459,10 @@ blended with their neighbours, by noise and by how well they fit. Good spots are
 A camera's dark borders at the sides do not move: a block that lies in one is made from the same place of the other fields (since 2026-12-27; before,
 where the picture beside it had moved to counted, which is mostly outside, and it was left as it was). **Static** for half a second or
 more (`dvr/lost_fields.h`) is passed on as it was recorded: it shows when the picture was lost.
+Of a recorded picture only the field's own lines are read (`field_of`), and the lines between are made up anew by the decoder's own Smooth
+lines (`Pictures`; each piece begins without the picture before). Against the recorder and the repair from before, 36 clips of `scripts/dvr-score.sh`:
+enhanced 0.0 dB (-0.4 to +0.3), the cleanest 40 % +0.1, SSIM +0.007. With the pair of lines averaged as before, those are 0.7 dB worse
+(up to 2.9; 12 clips), the worst quarter 0.2 better. A recording from before Smooth lines loses 0.1 dB to that and comes out with smooth lines.
 
 **Pieces** (`dvr/enhance.h`). 500 fields at a time, each with an encoder of its own, appended to the video. `enhanced.state`
 says what is safely on the disk; going on cuts the video back to that. So a kill costs one piece, and the file comes out the

@@ -40,8 +40,9 @@ def main():
         off = round((at[i] - t_at[j]) / line)
         if abs(off) > 6 or t_of[j] != of[i]:
             continue
+        own = 0 if of[i] else 1  # (the upper field's lines are the even ones)
         here = lambda p, by: p[max(0, by) : min(len(p), len(p) + by)]
-        split = lambda p, by: tuple(here(q.astype(np.float32), by) for q in (p[: w * h].reshape(h, w)[::2], p[w * h :].reshape(h // 2, w)))
+        split = lambda p, by: tuple(here(q.astype(np.float32), by) for q in (p[: w * h].reshape(h, w)[own::2], p[w * h :].reshape(h // 2, w)))
         (ty, tc), row = split(pictures[0][j], off), []
         for p in pictures[1:]:
             y, c = split(p[i], -off)

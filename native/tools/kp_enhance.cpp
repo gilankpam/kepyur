@@ -107,6 +107,7 @@ int main(int argc, char **argv) {
   std::vector<RepairField> hand;  // fields [at, at + hand.size())
   size_t at = 0;
   std::vector<uint8_t> picture(size);
+  Pictures pictures;
   const std::atomic<bool> stop = false;
   bool ok = fields > 0;
   const auto t0 = std::chrono::steady_clock::now();
@@ -121,8 +122,8 @@ int main(int argc, char **argv) {
       hand.push_back(field_of(picture.data(), height, std::move(n[i])));
       hand.back().lost = lost[have + i];
     }
-    ok = ok && repair.run(hand, first - at, count, [&](size_t, const uint8_t *i420) {
-      picture_of(i420, height, picture.data());
+    ok = ok && repair.run(hand, first - at, count, [&](size_t i, const uint8_t *i420) {
+      pictures.picture_of(i420, height, hand[i].notes.parity, picture.data());
       ok = std::fwrite(picture.data(), 1, size, out) == size && ok;
     }, stop);
   }
