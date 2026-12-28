@@ -131,7 +131,7 @@ struct Noting {
   static constexpr size_t kMask = (size_t{1} << 19) - 1;
   std::vector<uint8_t> over = std::vector<uint8_t>(kMask + 1, RowNote::kUnknown);
   std::deque<uint64_t> clicks;
-  uint64_t n = 0;
+  uint64_t n = 0, before = 0;  // before: the samples of the front ends before this one
   std::vector<RowNote> rows;
   Look look;
   FieldNotes notes{};
@@ -155,7 +155,7 @@ struct Noting {
     rows.assign(f.rows.size(), {});
     for (size_t k = 0; k < rows.size(); k++) row(f.rows[k], std, rows[k]);
     look = Look{f.look.gain, f.look.offset, f.look.colour};
-    notes = {f.field, mends, f.start / kDecoderFs, &look, rows.data(), static_cast<int>(rows.size())};
+    notes = {f.field, mends, (static_cast<double>(before) + f.start) / kDecoderFs, &look, rows.data(), static_cast<int>(rows.size())};
     return &notes;
   }
 
@@ -321,7 +321,7 @@ void AnalogDecoder::Impl::decode(Block &b, const Missing &ahead) {
     _before = stats();
     _before.losses += !_before.acquiring;
     _now = std::static_pointer_cast<fd::FrontEnd>(b.of);
-    _noting.n = 0, _noting.clicks.clear();
+    _noting.before += _noting.n, _noting.n = 0, _noting.clicks.clear();
   }
   const size_t n = b.d.size();
   const auto put = [&](size_t from, size_t to, const fd::StreamCut &cut) {  // _part, which is [from, to) of b

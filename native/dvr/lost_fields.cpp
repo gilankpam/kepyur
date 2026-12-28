@@ -9,13 +9,15 @@ namespace kp {
 
 namespace {
 
-// Where only noise is, the carrier's reading (RowNote::over, as the file has it) is 2.4 to 3.8 on average over a field, and
-// up to 2 % of the rows are taken for having a sync: measured on two takes whose signal goes away (20 and 40 MS/s) and on
-// four faded into noise (10, 20, 40 MS/s), two antennas, Weak signal boost on and off. From 4 to 4.6 on the repair gets a
-// faint picture out of what looks like static, so the line is no higher: static that is not found becomes a softer grey,
-// no harm, and that happens with one antenna at 40 MS/s (4.6, made up) and often at 10 (the reading is missing or too high
-// where the channel takes the noise beside the signal that it goes by).
-constexpr double kNoise = 4, kSyncs = 0.03;
+// Where only noise is, the carrier's reading (RowNote::over, as the file has it) is 2.4 to 3.8 on average over a field:
+// measured on two takes whose signal goes away (20 and 40 MS/s) and on four faded into noise (10, 20, 40 MS/s), two antennas,
+// Weak signal boost on and off. From 4 to 4.6 on the repair gets a faint picture out of what looks like static, so the line is
+// no higher: static that is not found becomes a softer grey, no harm, and that happens with one antenna at 40 MS/s (4.6, made
+// up) and often at 10 (the reading is missing or too high where the channel takes the noise beside the signal that it goes by).
+// And few of its rows are taken for having a sync (2026-12-28, 13 takes faded into noise): 2.7 % at most where a signal went
+// away by itself, up to 3.7 on most of the made ones, now and then more, which is then not found. The one faint picture seen
+// under that reading (rec/far-5765, with the boost) has 6 to 9 %.
+constexpr double kNoise = 4, kSyncs = 0.045;
 constexpr int kAround = 2;           // looked at over so many fields either side, no further away than kNear: single ones waver
 constexpr uint64_t kNear = 9000;     // 0.1 s
 constexpr uint64_t kLeast = 45000;   // half a second: less is a dropout, which the repair fills

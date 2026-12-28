@@ -79,7 +79,7 @@ std::vector<cf> narrowed(const std::vector<cf> &x, double edge = 5.6) {
 // A signal that reaches the antenna by two ways, so that its sync comes in stronger than its picture, fades to 4 dB under
 // the noise and is back. The filter and the levels can be beside it by then, each holding the other there: the front end is
 // made anew (stuck_lock.h), and the picture is back. In a fade that lasts nothing starts over. The counts go on over a new
-// front end: one that began at 0 again had the picture called torn for half a second (TornGrade).
+// front end: one that began at 0 again had the picture called torn for half a second (TornGrade). So do the fields' times.
 void a_fade_leaves_no_lock_beside_the_signal() {
   const std::vector<cf> direct = on_air(bar_video(kPalTv, 2.6), 20e6, 1.5e6);
   std::vector<cf> clean(direct.size());
@@ -96,10 +96,17 @@ void a_fade_leaves_no_lock_beside_the_signal() {
     for (size_t i = static_cast<size_t>(0.4 * 20e6); i < static_cast<size_t>(to * 20e6); i++) x[i] += cf(nd(rng), nd(rng));
     const bool back = to < 1.5;
     if (!back) x.resize(static_cast<size_t>(to * 20e6));
-    AnalogDecoder dec(20e6, 1.5e6, nullptr, {.boost = true}, {.hold_torn = true, .noise_filter = true});
+    double at = -1, worst = 0;  // s: a field's time, and how far the time to the next is off the stream's own
+    size_t fed = 0, fed_at = 0;
+    AnalogDecoder dec(20e6, 1.5e6, [&](const Frame &f) {
+      const double now = f.notes->at_s;
+      if (at >= 0) worst = std::max(worst, std::fabs(now - at - static_cast<double>(fed - fed_at) / 20e6));
+      at = now, fed_at = fed;
+    }, {.boost = true}, {.hold_torn = true, .noise_filter = true, .notes = true});
     DecoderStats was;
     bool down = false;
     for (size_t i = 0; i + kBank <= x.size(); i += kBank) {
+      fed = i;
       dec.feed(x.data() + i, kBank);
       const DecoderStats s = dec.stats();
       down |= s.frames < was.frames || s.fields < was.fields || s.acquisitions < was.acquisitions || s.losses < was.losses ||
@@ -108,9 +115,9 @@ void a_fade_leaves_no_lock_beside_the_signal() {
       was = s;
     }
     restarts += dec.restarts();
-    const bool ok = !down && (back ? was.lock_recent > 0.9f : dec.restarts() == 0);
+    const bool ok = !down && worst < 0.03 && (back ? was.lock_recent > 0.9f : dec.restarts() == 0);
     CHECK(ok);
-    if (shown(ok)) std::fprintf(stderr, "  back at %.2f s: lock %.2f, %d new front ends%s\n", to, was.lock_recent, dec.restarts(), down ? ", a count went down" : "");
+    if (shown(ok)) std::fprintf(stderr, "  back at %.2f s: lock %.2f, %d new front ends, times off by %.3f s%s\n", to, was.lock_recent, dec.restarts(), worst, down ? ", a count went down" : "");
   }
   CHECK(restarts > 0);
 }
