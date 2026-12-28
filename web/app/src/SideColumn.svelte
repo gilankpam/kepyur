@@ -1,16 +1,14 @@
 <script>
   // One window: Tune (with the channel), Scan, Stats, Settings, then Add window, in the
-  // letterbox opposite the readout. Hidden on idle; a mouse move or a tap brings it back (Shell).
+  // letterbox opposite the HUD. Hidden on idle; a mouse move or a tap brings it back (Shell).
   import Icon from './widgets/Icon.svelte';
-  import { controlsSide, Side } from './lib/readout.js';
   import { labelAt } from './lib/channels.js';
   let { shell, app, idle, ontune, onscan, onsettings, onadd } = $props();
 
-  const side = $derived(controlsSide(app.placement));
   const channel = $derived(app.watched ? labelAt(app.channels, app.watched.hz) : '');
 </script>
 
-<div class="col" class:up={!idle} class:left={side === Side.LEFT} inert={idle} aria-hidden={idle}>
+<div class="col" class:up={!idle} class:left={app.settings.readoutPos === 'right'} inert={idle} aria-hidden={idle}>
   <button class="item tall" aria-label="Tune{channel ? `, now ${channel}` : ''}" onclick={ontune}>
     <Icon name="grid" /><span class="two"><span class="small">Tune</span><span class="ch">{channel || '—'}</span></span>
   </button>

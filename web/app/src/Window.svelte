@@ -7,7 +7,7 @@
   import Button from './widgets/Button.svelte';
   import { AppState, Tone } from './lib/signal.js';
   import { labelAt } from './lib/channels.js';
-  let { shell, win, n, focused = false, inStrip = false, ontune, onscan } = $props();
+  let { shell, win, n, focused = false, inStrip = false, aside = 0, ontune, onscan } = $props();
 
   const app = $derived(win.app);
   const single = $derived(shell.windows.length === 1);
@@ -20,9 +20,11 @@
   let lockedAt = 0; // when the last status had a picture
   $effect(() => { if (app.status?.watch?.locked) lockedAt = Date.now(); });
   const ago = $derived((app.status, Math.round((Date.now() - lockedAt) / 1000))); // a status every 250 ms
-  const pill = $derived(scanning ? null
+  const said = $derived(scanning ? null
     : app.video?.lost && !app.unplugged ? { title: lockedAt ? `Signal lost · last frame ${ago} s ago` : 'Signal lost', detail: '', tone: Tone.CRITICAL }
       : app.video?.pill);
+  // a small window has room for a few words
+  const pill = $derived(said && inStrip ? { ...said, title: said.title.split(' · ')[0], detail: '' } : said);
 
   // not running and not the unplugged video view: the window's own card
   const card = $derived.by(() => {
@@ -53,7 +55,7 @@
 <div class="box" class:hover class:identify={win.identify} class:lost role="group" aria-label="Window {n}"
   onpointermove={(e) => e.pointerType === 'mouse' && wake()} onpointerdown={down} onpointerleave={() => (shown = false)}
   ondblclick={(e) => !e.target.closest('button') && toggleFocus()}>
-  <Stage {app} {pill} compact={!single} readout={!inStrip} />
+  <Stage {app} {pill} {single} {inStrip} {aside} />
 
   {#if scanning}
     <div class="dim"><span class="say"><Icon name="spectrum" size={18} />Scanning</span></div>
@@ -80,7 +82,8 @@
     </div>
   {:else if app.unplugged}
     <!-- the shell does not reopen it by itself: Retry once it is back in -->
-    <div class="center low"><div class="row">
+    <!-- low, but not over the HUD or the pill, which is at the bottom when the HUD is at the top -->
+    <div class="center" class:low={['left', 'right'].includes(app.settings.readoutPos)}><div class="row">
       <Button label="Retry" icon="refresh" small onclick={() => app.retry()} />
       {#if !single}<Button label="Close" small onclick={() => shell.closeWindow(win.id)} />{/if}
     </div></div>

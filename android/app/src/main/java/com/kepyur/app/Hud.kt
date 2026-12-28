@@ -23,7 +23,7 @@ private const val PLATE = 0xD6040608.toInt()   // Void at 84 %, as the phone's p
 
 /** Around the picture: the edge meters (antenna bars with the dB at their end, channel, fps, latency and the device's
  *  battery), the Stats beside it, and the status pill. The user's canvas "Kepyur Quest stats HUD", A.1. Each piece
- *  is drawn in the canvas's sizes, scaled into its box (Fit.hud). The web has a copy, web/app/src/stage/Hud.svelte: a
+ *  is drawn in the canvas's sizes, scaled into its box (Fit.hud). The web has a copy, web/app/src/stage/huddraw.js: a
  *  change goes in both. */
 class Hud(ctx: Context) : View(ctx) {
     private var s: HudState? = null

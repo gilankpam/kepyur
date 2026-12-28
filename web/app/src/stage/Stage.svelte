@@ -1,33 +1,30 @@
 <script>
-  // MainActivity's video view: the 4:3 picture as large as fits (AspectFrame), centred; over it the static and the
-  // pill; over the whole window the edge stripes, the readout and the stats. It fills the nearest box that makes a
-  // containing block (a window's transform). pill: what the window says (Window.svelte); compact: a window of several
-  // (the readout along the bottom, the stats under the window's tag); readout false: hidden (Focus's strip).
+  // MainActivity's video view: the picture as large as fits (AspectFrame), centred; over it the static; over the whole
+  // window the glow and the HUD. It fills the nearest box that makes a containing block (a window's transform). pill: what
+  // the window says (Window.svelte); single: the only window; inStrip: a small one beside Focus's big one, which has the
+  // glow and the pill alone; aside: px the buttons take at the Stats' side.
   import { onMount } from 'svelte';
   import Glow from './Glow.svelte';
   import StaticView from './StaticView.svelte';
-  import VideoChrome from './VideoChrome.svelte';
-  import Readout from './Readout.svelte';
-  import Stats from './Stats.svelte';
-  import { phoneFit } from '../lib/hudlayout.js';
-  import { placeReadout, Placement } from '../lib/readout.js';
+  import Hud from './Hud.svelte';
+  import { phoneFit, pictureBox, PHONE_HUD, PIP_HUD } from '../lib/hudlayout.js';
+  import { watchBattery } from '../lib/battery.js';
   import { AppState } from '../lib/signal.js';
 
-  let { app, pill, compact = false, readout = true } = $props();
+  let { app, pill, single = true, inStrip = false, aside = 0 } = $props();
   let w = $state(0), h = $state(0);
   let canvas;
-  let readoutH = $state(0);
+  let battery = $state(null);
+  $effect(() => watchBattery((v) => (battery = v)));
 
-  const pw = $derived(Math.min(w, h * app.aspect));
-  const ph = $derived(pw / app.aspect);
-  const fit = $derived(phoneFit(w, h, false));
-  const letterbox = $derived((w - pw) / 2);
-  const placement = $derived(compact ? Placement.BOTTOM_LINE : placeReadout(app.settings.readoutPos, letterbox));
+  const set = $derived(app.settings);
+  const fit = $derived(phoneFit(w, h, set.wide, inStrip ? PIP_HUD : PHONE_HUD));
+  const picture = $derived(pictureBox(set.wide));
+  const pw = $derived(fit ? (picture.r - picture.l) * fit.px : 0);
+  const ph = $derived(fit ? (picture.b - picture.t) * fit.px : 0);
   const running = $derived(app.state === AppState.RUNNING || app.unplugged);
-  const showReadout = $derived(running && readout && app.settings.readout && app.video != null);
-  $effect(() => { app.placement = placement; });
 
-  // the worker draws the frames on this canvas (Task 12): it is handed over once, sized by CSS here
+  // the worker draws the frames on this canvas: it is handed over once, sized by CSS here
   onMount(() => {
     if (canvas.transferControlToOffscreen) app.attachCanvas(canvas);
   });
@@ -37,21 +34,14 @@
   <div class="layer">
     <canvas bind:this={canvas} width="720" height="480" class="video" style:width="{pw}px" style:height="{ph}px"></canvas>
     <div class="picture" style:width="{pw}px" style:height="{ph}px">
-      {#if running && app.video?.showStatic}<StaticView width={pw} height={ph} />{/if}
-      {#if running}<VideoChrome {pill} gap={compact ? 40 : showReadout && placement === Placement.TOP_LINE ? 28 : 0} />{/if}
+      {#if running && fit && app.video?.showStatic}<StaticView width={pw} height={ph} />{/if}
     </div>
   </div>
   {#if running && app.video && fit}
     <Glow tone={app.video.edge} pulse={app.video.pulse} px={fit.px} />
-  {/if}
-  {#if showReadout}
-    <!-- compact: along the picture's bottom edge, clear of the window's letterbox (where the grid toolbar floats) -->
-    <div class="frame" style:width={compact ? `${pw}px` : null} style:height={compact ? `${ph}px` : null}>
-      <Readout video={app.video} {placement} bind:height={readoutH} />
-    </div>
-  {/if}
-  {#if running && app.statsOn && app.status}
-    <Stats status={app.status} top={compact ? 50 : showReadout && placement === Placement.LEFT_STACK ? 14 + readoutH + 8 : 14} />
+    <!-- pillMin: under the window's number and channel (Window.svelte's tag) -->
+    <Hud video={app.video} {pill} {fit} pos={set.readoutPos} wide={set.wide} readout={set.readout && !inStrip}
+      stats={app.statsOn && !inStrip ? app.status : null} battery={single ? battery : null} {aside} pillMin={single ? 0 : 46} />
   {/if}
 </div>
 
@@ -61,5 +51,4 @@
   .layer > * { grid-area: 1 / 1; }
   .video { background: var(--void); display: block; }
   .picture { position: relative; pointer-events: none; }
-  .frame { position: absolute; inset: 0; margin: auto; pointer-events: none; }
 </style>

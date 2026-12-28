@@ -52,8 +52,6 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     settings: { stabilize: prefs.stabilize, ridge: prefs.ridge, analogRate: prefs.analogRate, diversity: prefs.diversity, readout: prefs.readout, readoutPos: prefs.readoutPos,
       brightness: prefs.brightness, contrast: prefs.contrast, saturation: prefs.saturation, wide: prefs.wide },
     recent: prefs.recent, last: prefs.last,
-    placement: null, // set by the video stage
-    aspect: 4 / 3, // the picture's shape
     painted: null, // {n, ms}: frames the worker drew in the last second, and their mean age when drawn (?debug)
     // the video's canvas, handed to the worker once: frames are drawn there, never copied to the page
     attachCanvas: (c) => { const off = c.transferControlToOffscreen(); radio.post({ t: 'canvas', canvas: off }, [off]); },

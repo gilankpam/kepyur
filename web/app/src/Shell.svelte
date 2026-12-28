@@ -13,6 +13,7 @@
   import { AppState } from './lib/signal.js';
   let { shell, debug = false } = $props();
 
+  const COLUMN = 168 + 12; // SideColumn's width and its margin, px: the Stats make room for it
   let tuneId = $state(null); // the TunePanel over this window
   let settingsPage = $state(null); // the SettingsDialog at this page ('video' | 'link' | 'windows' | 'about')
   let hoverId = $state(null); // the window under the mouse: S toggles its stats
@@ -97,6 +98,7 @@
     <div class="cell" style:grid-column={grid.cells[i].col} style:grid-row={grid.cells[i].row}
       onpointerenter={() => (hoverId = win.id)} onpointerleave={() => hoverId === win.id && (hoverId = null)} role="presentation">
       <Window {shell} {win} n={i + 1} focused={focusIndex === i} inStrip={focusIndex != null && focusIndex !== i}
+        aside={count === 1 && !idle ? COLUMN : 0}
         ontune={() => openTune(win.id)} onscan={() => openScan(win.id)} />
       {#if tuneId === win.id && win.app.state === AppState.RUNNING}
         <TunePanel n={i + 1} channels={win.app.channels} recent={shell.prefs.recent} current={win.app.watched} lowBand={shell.prefs.lowBand}
