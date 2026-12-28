@@ -18,9 +18,9 @@
   only. Tried on a Quest 3S at a desk, live for up to 5 minutes, not on a flight.
 - **Smoother, better exposed picture** (phone, Quest and web): slanted edges no longer look like stairs and the picture no longer
   shimmers up and down, and black and white follow your camera: a bright sky keeps its detail, a dull picture gets more
-  contrast. Always on; it takes more processor time. Recordings and Enhance have it too. Tried on recordings, not live, and not with an OSD.
+  contrast. Always on. Recordings and Enhance have it too. Tried on recordings, not live, and not with an OSD.
 - **A new analog decoder** (phone, Quest and web): fpvDROID's, with our changes on top. In a bench
-  on a Quest 3S its decoding took 2 to 13 % less processor time. PAL pictures are 8 to 12 % brighter, and a signal that drops into noise gives dimmer snow. Weak signal boost
+  decoding took 9 to 14 % less processor time than before on a Quest 3S and 6 to 19 % less on one phone, the smoother picture included. PAL pictures are 8 to 12 % brighter, and a signal that drops into noise gives dimmer snow. Weak signal boost
   is fpvDROID's too: on a signal so weak that it used to go soft and grey you now see snow, and at 10 MS/s a weak
   signal is lost earlier and PAL's colours are noisier. Tried live with one PAL camera: a 3.5-minute flight on a Quest 3S,
   and one phone on the ground. Not tried live: NTSC, and the web app.

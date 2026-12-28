@@ -201,7 +201,8 @@ Measured on every analog recording (three starts each, boost on and off, two ant
 - Clean PAL (one camera, sent 17 % over white outdoors): 0.3 to 0.9 % of the pixels white for 17 %, 0.7 to 1.1 % black for 6 to 7 (medians).
   NTSC used 16 to 213 of 255, now 8 to 252.
 - `dir4` and most of `omni45-parallel` stay as they were: their sync reads under 40 and nothing, or too little, is learnt.
-- `decode` on a PC, one core, five takes: smooth lines 24 to 38 % more, auto levels 1 %. On a Quest and a phone not measured.
+- `decode` on a PC, one core, five takes: smooth lines 24 to 38 % more, auto levels 1 %. On a Quest the two take
+  9 to 14 % more, on a phone 8 to 13 % ("The analog decoder").
 - No take has an OSD. A chip that puts the same rows in both fields stood still with the lines doubled and may now move by a line (issue #62
   has the opposite case, which this mends). Not tried live.
 ctest `layered.a_still_picture_stands_still`, `layered.a_camera_has_its_own_levels`. To compare pictures: `kp_replay --no-auto-levels`.
@@ -253,8 +254,8 @@ What of fpvDROID's is outside the decoder, taken on 2026-12-09 (branch `fpvdroid
   chip's 20 MHz receive filter (wifi-sdr #39): until then every 20 MS/s watch had the 40 MHz one and 10 to 20 MHz
   from the centre folded in (fpvDROID measured 2 dB on a weak signal). `set_gain(< 0)` has the chip's control, and
   the folding, back.
-- **The adapter's DC filter undone** (Blind spot repair, 3f57a59 as of fpvDROID 565a8b6): `dsp/dc_restore.*` and
-  `radio/blind_spot_repair.*` as they are, ahead of the combiner; on by default, off with `--ez undc false`
+- **The adapter's DC filter undone** (Blind spot repair, 3f57a59 as of fpvDROID 565a8b6): `DcRestore` of the submodule
+  (`dsp/dc_restore.h` includes it) and `radio/blind_spot_repair.*`, ahead of the combiner; on by default, off with `--ez undc false`
   (phone), `kp_live --no-undc`; `kp_replay --undc` does it on a recording. ctest `dc`.
   On our own recordings (PC, 2026-12-09): `rec/ab-still` (40 MS/s, both antennas, strong) reads 12.6 dB on each
   antenna's constant-envelope estimate as recorded and 25 dB with `--undc`, the same 176 frames and 96.6 % of
@@ -982,10 +983,36 @@ Measured on a PC against ours before it was removed, 1.5 to 2.6 s a run, with We
   | `home-40`, two, boost on, notes | 310 > 288 | 237 > 216 | 659 > 615 |
 
   Less in each of the 12 combinations, 2 to 13 %. At the 1.65 GHz the headset caps that core at, the heaviest thread would
-  have 490 of its 1000 ms at most. Not measured: 10 MS/s on a device, and how long a new front end takes to make
+  have 490 of its 1000 ms at most. All this is from before Smooth lines and Auto levels.
+  Again with them, that evening (headset awake, one core at 1.65 GHz in every run, two antennas at 40 MS/s, 0.8 s of a take, with notes, best of 3
+  runs in turn that lie within 2 % of each other), demod + decode, ms a second of signal (the combiner's 152 to 157 is the same in all):
+
+  | | ours | without the two | with them | with them, now |
+  |---|---|---|---|---|
+  | `ab-still`, boost off | 144 + 263 | 97 + 235 | 97 + 268 | 96 + 262 |
+  | `ab-still`, boost on | 198 + 266 | 147 + 236 | 148 + 269 | 147 + 260 |
+  | `pal-40`, boost off | 145 + 269 | 96 + 239 | 96 + 272 | 96 + 262 |
+  | `pal-40`, boost on | 202 + 310 | 147 + 279 | 147 + 313 | 146 + 303 |
+  | `home-40` from 8 s (weak), boost off | 188 + 305 | 157 + 270 | 156 + 302 | 158 + 291 |
+  | `home-40`, boost on | 377 + 323 | 315 + 291 | 315 + 318 | 316 + 310 |
+
+  9 to 14 % less than ours (with the combiner 7 to 10). "Now": what a recording wants to know of each sample is written a stretch at a time
+  (`Noting::take`), 2 to 4 % of `decode`. Not measured: a long watch, 10 MS/s on a device, and how long a new front end takes to make
   there (4 ms on a PC, on the demod thread, whose queue holds 26 ms at 40 MS/s).
 - **On a phone** (vivo V2413, `kp_replay` on one core, 2026-12-28, 40 MS/s, two antennas, best of 2 to 7 runs that differ a lot): demod and
   decode 9 to 15 % less than ours; on the fastest core with the boost 130 + 292 ms a second of signal for 160 + 331.
+  Again with Smooth lines and Auto levels, that evening (the fastest core, two antennas, 0.8 s of a take, with notes, best of 4 runs
+  in turn, within 3 ms of their median; all of them, ours too, came out over twice as fast as above, why was not looked into: compare within the table), demod + decode, ms a second of signal:
+
+  | | ours | without the two | with them | with them, now |
+  |---|---|---|---|---|
+  | `ab-still`, boost off | 41 + 96 | 25 + 83 | 25 + 94 | 25 + 88 |
+  | `ab-still`, boost on | 60 + 96 | 44 + 84 | 44 + 93 | 44 + 87 |
+  | `pal-40`, boost off | 42 + 99 | 25 + 84 | 25 + 95 | 25 + 89 |
+  | `pal-40`, boost on | 60 + 110 | 44 + 95 | 45 + 105 | 44 + 99 |
+
+  15 to 19 % less than ours; a weak 20 MS/s take, boost off, 6 % less (best of 5). `Noting::take`'s part is
+  3 to 6 % of `decode` here. One phone, short runs: not its heat, nor a long watch.
 - **Live, 2026-12-28, a PAL camera** (no NTSC one was there):
   - Quest 3S, a flight of 3.5 minutes at 20 MS/s, two antennas, the room on: 50 fps, no picture and no block lost, the lock kept down
     to 0 and -9 dB (the two antennas), 19.5 ms; three stretches, 25 s in all, had over 15 % of the rows torn, with the yellow glow. 195 s

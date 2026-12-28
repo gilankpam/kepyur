@@ -84,7 +84,7 @@ struct Source {
     at += field_s();
     notes = {1 - notes.parity, true, at, &look, rows.data(), std.window.lines};
     picture[0]++, rows[0].dots[0]++;
-    return {picture.data(), 720, std.window.frame_lines(), &std, 0, std.window.frame_lines(), {}, &notes};
+    return {picture.data(), 720, std.window.frame_lines(), &std, 0, std.window.frame_lines(), &notes};
   }
 };
 

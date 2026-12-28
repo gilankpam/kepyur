@@ -14,14 +14,6 @@ namespace kp {
 
 using cf = std::complex<float>;
 
-// When the lines of a picture, or of a part of one, were taken: for telling how old they are on screen. On the
-// steady clock, in seconds: when the adapter took the sample that was the decoder's newest as a line was drawn,
-// reckoned from the time given with each block (AnalogDecoder::Block::t_end). 0: not known (no time was given, or none of the
-// lines is drawn). first: the first line drawn of those in the part, last: the last.
-struct LineTimes {
-  double t_first = 0, t_last = 0;
-};
-
 // The picture, 4 bytes per pixel (R, G, B, 0xff), with its lines [y0, y1) new since the frame before. Valid only
 // during the callback.
 // Normally every frame is a finished picture with all of its lines new: [0, height). With low latency
@@ -32,8 +24,7 @@ struct Frame {
   const uint8_t *data;  // the whole picture, line 0 first
   int width, height;    // kPictureWidth x PictureWindow::frame_lines(): 720 x 484 (NTSC) / 720 x 576 (PAL)
   const VideoStd *std;  // the analog standard
-  int y0 = 0, y1 = height;  // the lines that are new with this frame (unless said: all of them) ...
-  LineTimes times{};    // ... and when they were taken
+  int y0 = 0, y1 = height;  // the lines that are new with this frame (unless said: all of them)
   const FieldNotes *notes = nullptr;  // of the field, all there once finished() (null: PictureOpts::notes is off)
   bool finished() const { return y1 >= height; }
 };

@@ -46,7 +46,6 @@ public:
     size_t cut_at = 0;
     Missing cut;
     BlockReadings readings;      // for the notes, of d
-    double t_end = 0;            // for whoever knows it: when the adapter took the last sample (steady clock, s)
     std::shared_ptr<void> of;    // the front end whose block it is
   };
 

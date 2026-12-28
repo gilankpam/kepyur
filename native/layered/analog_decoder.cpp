@@ -142,7 +142,8 @@ struct Noting {
       const size_t step = i / kStep, m = std::min(to, (step + 1) * kStep) - i;
       const uint64_t at = n + (i - from) - static_cast<uint64_t>(r.late);  // (under 0 at first: the ring's end)
       const uint8_t v = step < r.over.size() ? r.over[step] : RowNote::kUnknown;
-      for (size_t k = 0; k < m; k++) over[(at + k) & kMask] = v;
+      const size_t p = at & kMask, first = std::min(m, over.size() - p);  // (the rest: past the ring's end)
+      std::fill_n(over.begin() + static_cast<long>(p), first, v), std::fill_n(over.begin(), m - first, v);
       i += m;
     }
     for (const uint32_t c : r.clicks)
@@ -238,7 +239,7 @@ AnalogDecoder::Impl::Impl(double fs, double shift, FrameSink sink, const Opts &o
 std::shared_ptr<fd::FrontEnd> AnalogDecoder::Impl::make() {
   const auto sink = [this](const fd::Frame &f) {
     if (!_sink) return;
-    Frame o{f.data, f.width, f.height, f.height == kPal.window.frame_lines() ? &kPal : &kNtsc, f.y0, f.y1, {f.times.t_first, f.times.t_last}};
+    Frame o{f.data, f.width, f.height, f.height == kPal.window.frame_lines() ? &kPal : &kNtsc, f.y0, f.y1};
     if (f.facts && f.finished()) o.notes = _noting.of(*f.facts, *o.std, _boost);
     _sink(o);
   };
@@ -290,7 +291,7 @@ void AnalogDecoder::Impl::demod(fd::IqSamples x, Block &out, const Missing &ahea
   const fd::StreamCut missing = cut_of(ahead);
   _fe->demod(x, _made, missing);
   _span.store(_fe->span(), std::memory_order_relaxed);
-  out.of = _fe, out.cut = {}, out.cut_at = 0, out.t_end = 0;
+  out.of = _fe, out.cut = {}, out.cut_at = 0;
   const size_t late = _boost ? static_cast<size_t>(Clicks::kDelay) : 0, made = _made.d.size();
   if (missing.lost || missing.gap) _cuts.emplace_back(late, missing);
   out.readings.clicks.clear();
@@ -326,7 +327,6 @@ void AnalogDecoder::Impl::decode(Block &b, const Missing &ahead) {
   const size_t n = b.d.size();
   const auto put = [&](size_t from, size_t to, const fd::StreamCut &cut) {  // _part, which is [from, to) of b
     _part.cut = cut;
-    _part.t_end = b.t_end > 0 ? b.t_end - static_cast<double>(n - to) / kDecoderFs : 0;
     // (as Decoder::lost has it: not while it acquires, nor over what tears the stream)
     if (cut.lost && !cut.torn() && !_now->stats().acquiring) _noting.n += cut.lost;
     _noting.take(b.readings, from, to);

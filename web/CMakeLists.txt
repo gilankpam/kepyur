@@ -21,7 +21,7 @@ target_compile_definitions(wsdrcore PRIVATE WSDR_JS_BULKIN)
 include(${ROOT}/native/dsp/sources.cmake)
 include(${ROOT}/native/layered/module.cmake)
 add_library(kepyur_dsp STATIC ${KEPYUR_DSP_SOURCES})
-target_include_directories(kepyur_dsp PUBLIC ${ROOT}/native/dsp ${ROOT}/native/layered PRIVATE ${KEPYUR_FPVDROID_DIR})
+target_include_directories(kepyur_dsp PUBLIC ${ROOT}/native/dsp ${ROOT}/native/layered ${KEPYUR_FPVDROID_DIR})
 target_link_libraries(kepyur_dsp PRIVATE $<LINK_ONLY:fpvdroid_dsp>)
 target_compile_options(kepyur_dsp PRIVATE -O3 -ffast-math)
 
