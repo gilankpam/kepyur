@@ -9,7 +9,8 @@ import android.graphics.Shader
 import android.view.View
 
 /** The warning: a soft light from its frame's edge, strongest there. Around the Quest's picture, none of it over it; in
- *  from the edges of a phone's screen. It comes, goes and pulses by EdgeFade. In HudLayout's units. */
+ *  from the edges of a phone's screen. It comes, goes and pulses by EdgeFade. In HudLayout's units.
+ *  The phone's has a copy on the web, web/app/src/stage/Glow.svelte: a change goes in both. */
 class Glow(ctx: Context) : View(ctx) {
     private val fade = EdgeFade(this)
     private val paint = Paint()   // no antialiasing: the parts meet without a seam

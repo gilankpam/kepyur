@@ -10,7 +10,8 @@ import android.view.ViewConfiguration
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Draws the sliders over the picture (LOOK's) and the ratio's row, each by its middle [y], in the sheet's units. */
+/** Draws the sliders over the picture (LOOK's) and the ratio's row, each by its middle [y], in the sheet's units.
+ *  The web has a copy, web/app/src/stage/Sliders.svelte and lib/sliders.js: a change goes in both. */
 class SliderRows(ctx: Context) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Fonts.sans(ctx, 600); textSize = 18f; textAlign = Paint.Align.CENTER }

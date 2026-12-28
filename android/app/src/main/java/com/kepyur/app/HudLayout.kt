@@ -6,6 +6,7 @@ import kotlin.math.tan
 
 // Where the HUD (Hud) puts its pieces, and the words in them. In units: a sheet of 1440 x 1080. On the Quest it is the
 // overlay, FOCAL from the eye (native/quest/view_size.hpp has the same numbers), at the screen's own distance (5 m).
+// The web has a copy, web/app/src/lib/hudlayout.js: a change goes in both.
 
 const val SHEET_W = 1440f
 const val SHEET_H = 1080f

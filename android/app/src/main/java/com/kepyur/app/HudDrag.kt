@@ -37,7 +37,7 @@ fun FirstFinger.on(e: MotionEvent): Triple<Touch, Float, Float> {
 }
 
 /** The side of the picture a point is toward: it stays [was] in the picture's middle and about the corners.
- *  native/quest/strip_hands.cpp has the same rule (side_at). */
+ *  native/quest/strip_hands.cpp has the same rule (side_at), and web/app/src/lib/huddrag.js this and HudDrag. */
 fun sideAt(x: Float, y: Float, was: Pos, wide: Boolean): Pos {
     val p = pictureBox(wide)
     val u = (x - SHEET_W / 2) / (p.w / 2); val v = (y - SHEET_H / 2) / (p.h / 2)
