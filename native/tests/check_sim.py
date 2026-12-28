@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The radio's scan and watch through kp_sim (a recording played back as a tunable adapter, real time), on rec/
-(KEPYUR_REC). Skipped where the recording is not there.
+(KEPYUR_REC). A part is skipped where its recording is not there; exit 77 (ctest: skipped) when none of them ran.
 usage: check_sim.py KP_SIM [scan|watch|rest|weak]   (that part alone)"""
 import glob, json, os, select, subprocess, sys, tempfile, time
 
@@ -224,13 +224,17 @@ def weak_analog(sim):
 
 
 def main():
+    ran = False
     for part, rec, cases in (('scan', 'ab-still', analog_scan), ('watch', 'ab-still', analog), ('rest', 'ab-still', rest), ('weak', 'snow40', weak_analog)):
         if len(sys.argv) > 2 and sys.argv[2] != part:
             continue
         if os.path.exists(os.path.join(AREC, rec + '.cs16')):
             cases(sys.argv[1])
+            ran = True
         else:
             print('skip %s: no %s in %s' % (part, rec, AREC))
+    if not ran:
+        sys.exit(77)
 
 
 if __name__ == '__main__':
