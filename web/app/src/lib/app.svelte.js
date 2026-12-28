@@ -5,7 +5,7 @@ import { parseChannels } from './channels.js';
 import { SignalTracker, AppState, Sheet, sheetFor } from './signal.js';
 import { DIV_BEST, DIV_COMBINE } from './kinds.js';
 import { cutLog, reportText } from './report.js';
-import { rateSel } from './prefs.js';
+import { LOOK, rateSel } from './prefs.js';
 import { parseSpectrum } from './spectrum.js';
 import { SNAP_W, SNAP_H } from './panel.js';
 
@@ -49,7 +49,8 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     channels: [],
     testLine: null, statsOn: false, logTick: 0,
     narrow: false, // every stream at 10 MS/s (2+ windows); the stored rate stays as it is
-    settings: { stabilize: prefs.stabilize, ridge: prefs.ridge, analogRate: prefs.analogRate, diversity: prefs.diversity, readout: prefs.readout, readoutPos: prefs.readoutPos },
+    settings: { stabilize: prefs.stabilize, ridge: prefs.ridge, analogRate: prefs.analogRate, diversity: prefs.diversity, readout: prefs.readout, readoutPos: prefs.readoutPos,
+      brightness: prefs.brightness, contrast: prefs.contrast, saturation: prefs.saturation, wide: prefs.wide },
     recent: prefs.recent, last: prefs.last,
     placement: null, // set by the video stage
     aspect: 4 / 3, // the picture's shape
@@ -228,6 +229,7 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
       await cmd(`diversity ${prefs.diversity === 'best' ? DIV_BEST : DIV_COMBINE}`);
       await cmd(`stabilize ${prefs.stabilize ? 1 : 0}`);
       await cmd(`ridge ${prefs.ridge ? 1 : 0}`);
+      await sendLook();
       await cmd(`watchrate ${rateSel(prefs.analogRate)}`);
       if (stale()) return;
       const ch = await cmd('channels');
@@ -314,9 +316,23 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     if (app.state === AppState.RUNNING) cmd('stop');
   }
 
+  // One look at a time: a slider moves faster than a busy radio answers, and only where it is now matters.
+  let looking = null, lookChanged = false;
+  function sendLook() {
+    lookChanged = true;
+    return (looking ??= (async () => {
+      while (lookChanged) {
+        lookChanged = false;
+        await cmd(`look ${LOOK.map((k) => app.settings[k]).join(' ')}`).catch(() => {});
+      }
+      looking = null;
+    })());
+  }
+
   async function setPref(key, v) {
     prefs[key] = v;
-    app.settings[key] = prefs[key];
+    app.settings[key] = v; // (not read back: blocked storage would undo it)
+    if (LOOK.includes(key)) return sendLook();
     if (key === 'stabilize' || key === 'ridge') return void (await cmd(`${key} ${v ? 1 : 0}`));  // the radio takes it up in a running watch
     if (key === 'diversity') await cmd(`diversity ${v === 'best' ? DIV_BEST : DIV_COMBINE}`);
     else if (key === 'analogRate') await cmd(`watchrate ${rateSel(prefs.analogRate)}`);

@@ -16,6 +16,7 @@
 //   diversity 0|1|2            one / combine / best, from the next watch
 //   stabilize 0|1              the picture steadied (Settings' Stabilize), from the next field
 //   ridge 0|1                  Settings' Weak signal boost (Radio::set_ridge), from the next bank
+//   look B C S                 the picture's brightness, contrast, saturation, -100 to 100 each, from the next block
 //   watchrate 1|2|3|-1         analog watch at 40 / 20 / 10 MS/s or Auto, from the next watch (Settings' Analog rate)
 //   narrow 0|1                 every stream at 10 MS/s, from the next open, watch or scan; an idle stream at once
 //   survey 0|1                 loop the scan as the band picture (1 = the low band, 0 = the main one)
@@ -197,6 +198,11 @@ void run(const std::string &line) {
       if (!args(on)) return;
       g_radio->set_ridge(on != 0);
       reply(op, true, on ? "on" : "off");
+    } else if (op == "look") {
+      int b = 0, c = 0, s = 0;
+      if (!args(b, c, s)) return;
+      g_radio->set_look(b, c, s);
+      reply(op, true, std::to_string(b) + " " + std::to_string(c) + " " + std::to_string(s));
     } else if (op == "watchrate") {
       int r = 1;
       if (!args(r)) return;

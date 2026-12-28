@@ -116,3 +116,18 @@ test('session_rejects_bad_values', () => {
   expect(makePrefs(memory({ 'kepyur.session': '[1,2,3,4,5]' })).session).toEqual([1, 2, 3, 4]);
   expect(makePrefs(memory({ 'kepyur.layout': '"x"', 'kepyur.start_windows': '3' })).layout).toBe('grid');
 });
+
+test('look_and_ratio', () => {
+  const s = memory();
+  const p = makePrefs(s);
+  const all = (q) => [q.brightness, q.contrast, q.saturation, q.wide];
+  expect(all(p)).toEqual([0, 0, 0, false]);
+  p.brightness = 35; p.contrast = -20; p.saturation = 100; p.wide = true;
+  expect(all(makePrefs(s))).toEqual([35, -20, 100, true]);
+});
+
+test('a_bad_look_is_held', () => {
+  const at = (v) => makePrefs(memory({ 'kepyur.brightness': v })).brightness;
+  expect(['"abc"', '500', '-500', '12.6', 'null'].map(at)).toEqual([0, 100, -100, 13, 0]);
+  expect(makePrefs(memory({ 'kepyur.wide': '"yes"' })).wide).toBe(false);
+});

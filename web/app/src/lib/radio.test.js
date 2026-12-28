@@ -10,11 +10,11 @@ afterEach(() => vi.useRealTimers());
 
 const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
 
-function setup({ replies = {}, silent = [], devices = 1, timeoutMs = 15000 } = {}) {
+function setup({ replies = {}, silent = [], devices = 1, timeoutMs = 15000, storage = memory() } = {}) {
   const worker = fakeWorker({ replies, silent });
   const radio = createRadio(worker, { timeoutMs });
   const usb = fakeUsb(devices);
-  const prefs = makePrefs(memory());
+  const prefs = makePrefs(storage);
   const app = createApp({ radio, usb, prefs, now: () => 0 });
   return { worker, radio, usb, prefs, app };
 }
@@ -140,6 +140,76 @@ test('weak_signal_boost_changes_without_a_new_watch', async () => {
   expect([s.prefs.ridge, s.app.settings.ridge]).toEqual([true, true]);
   await s.app.connect(false);
   expect(s.worker.sent).toContain('ridge 1'); // a reconnect sends the stored choice
+});
+
+// ---- the picture's look (the sliders) ----
+
+test('the_look_is_sent_at_connect', async () => {
+  const s = setup();
+  s.app.setPref('brightness', 10); s.app.setPref('contrast', -5);
+  await vi.waitFor(() => expect(s.worker.sent.at(-1)).toBe('look 10 -5 0'));
+  s.worker.sent.length = 0;
+  await s.app.connect(false);
+  expect(s.worker.sent).toContain('look 10 -5 0');
+});
+
+test('the_look_changes_without_a_new_watch', async () => {
+  const s = setup();
+  await s.app.connect(false);
+  s.worker.emit({ ev: 'status', st: { mode: 'watch', watch: { mhz: 5695, name: 'R2', locked: true }, pilots: [] } });
+  s.worker.sent.length = 0;
+  await s.app.setPref('contrast', 20);
+  expect(s.worker.sent).toEqual(['look 0 20 0']);
+});
+
+test('a_fast_slider_sends_the_last_value_and_no_queue', async () => {
+  const silent = [];
+  const s = setup({ silent });
+  await s.app.connect(false);
+  s.worker.sent.length = 0;
+  silent.push('look');
+  for (const v of [5, 10, 15, 20]) s.app.setPref('brightness', v);
+  expect(s.worker.sent).toEqual(['look 5 0 0']);
+  s.worker.emit({ ev: 'reply', cmd: 'look', ok: true, text: '5 0 0' });
+  await vi.waitFor(() => expect(s.worker.sent).toEqual(['look 5 0 0', 'look 20 0 0']));
+  s.worker.emit({ ev: 'reply', cmd: 'look', ok: true, text: '20 0 0' });
+  await new Promise((r) => setTimeout(r, 5));
+  expect(s.worker.sent.length).toBe(2);
+});
+
+test('a_look_never_answered_does_not_stop_the_next', async () => {
+  vi.useFakeTimers();
+  const silent = [];
+  const s = setup({ silent });
+  await s.app.connect(false);
+  s.worker.sent.length = 0;
+  silent.push('look');
+  const first = s.app.setPref('brightness', 5);
+  await vi.advanceTimersByTimeAsync(15000);
+  await first; // not rejected
+  s.app.setPref('brightness', 10);
+  expect(s.worker.sent).toEqual(['look 5 0 0', 'look 10 0 0']);
+});
+
+test('ratio_and_hud_send_nothing', async () => {
+  const s = setup();
+  await s.app.connect(false);
+  s.worker.sent.length = 0;
+  await s.app.setPref('wide', true);
+  await s.app.setPref('readoutPos', 'top');
+  expect(s.worker.sent).toEqual([]);
+  expect([s.app.settings.wide, s.app.settings.readoutPos]).toEqual([true, 'top']);
+});
+
+test('blocked_storage_keeps_the_choice_for_the_session', async () => {
+  const boom = () => { throw new Error('SecurityError'); };
+  const s = setup({ storage: { getItem: boom, setItem: boom, removeItem: boom } });
+  await s.app.connect(false);
+  s.worker.sent.length = 0;
+  await s.app.setPref('brightness', 40);
+  await s.app.setPref('readoutPos', 'right');
+  expect([s.app.settings.brightness, s.app.settings.readoutPos]).toEqual([40, 'right']);
+  expect(s.worker.sent).toEqual(['look 40 0 0']);
 });
 
 // ---- unplug (the radio's rx_state 'lost': the shell reconnects) ----

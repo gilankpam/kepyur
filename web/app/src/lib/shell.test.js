@@ -372,3 +372,13 @@ test('a_closed_window_drops_its_queued_retry', async () => {
   await Promise.all([retried, connected]);
   expect(s.workers[1].sent).toEqual([]);
 });
+
+test('a_setting_goes_to_every_window', async () => {
+  const s = setup();
+  await s.shell.addWindow(false);
+  await s.shell.addWindow(false);
+  for (const w of s.workers) w.sent.length = 0;
+  s.shell.setPref('saturation', 30);
+  await vi.waitFor(() => expect(s.workers.map((w) => w.sent)).toEqual([['look 0 0 30'], ['look 0 0 30']]));
+  expect(s.prefs.saturation).toBe(30);
+});

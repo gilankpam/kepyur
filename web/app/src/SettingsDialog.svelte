@@ -35,11 +35,10 @@
   const build = typeof __BUILD__ === 'string' ? __BUILD__ : 'dev';
   let copied = $state(false);
 
-  /** A video or link status setting: stored once, sent to every window (one window's failure does not stop the rest). */
+  /** A video or link status setting. */
   function set(key, v) {
-    shell.prefs[key] = v;
-    s[key] = shell.prefs[key];
-    for (const w of shell.windows) w.app.setPref(key, v).catch(() => {});
+    shell.setPref(key, v);
+    s[key] = v;
   }
 
   function setLayout(v) {

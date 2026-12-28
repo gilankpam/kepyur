@@ -25,6 +25,9 @@ export function browserStorage(g = globalThis) {
   }
 }
 
+/** The picture's look: a pref each, -100 to 100 (the radio's look command, in this order) */
+export const LOOK = ['brightness', 'contrast', 'saturation'];
+
 export function makePrefs(storage) {
   const read = (k) => {
     try {
@@ -40,6 +43,7 @@ export function makePrefs(storage) {
     } catch {}
   };
   const bool = (k, d) => (typeof read(k) === 'boolean' ? read(k) : d);
+  const look = (k) => { const v = read(k); return typeof v === 'number' ? Math.round(Math.min(Math.max(v, -100), 100)) : 0; };
 
   // the old web page's last channel (MHz, analog), once
   const old = read('lastMhz');
@@ -61,6 +65,15 @@ export function makePrefs(storage) {
     /** "combine" | "best" */
     get diversity() { return diversityFrom(read('diversity') ?? null, null); },
     set diversity(v) { write('diversity', v); },
+    get brightness() { return look('brightness'); },
+    set brightness(v) { write('brightness', v); },
+    get contrast() { return look('contrast'); },
+    set contrast(v) { write('contrast', v); },
+    get saturation() { return look('saturation'); },
+    set saturation(v) { write('saturation', v); },
+    /** the picture's shape: 16:9, not 4:3 (an analog signal does not say which) */
+    get wide() { return bool('wide', false); },
+    set wide(v) { write('wide', !!v); },
     get readout() { return bool('readout', true); },
     set readout(v) { write('readout', !!v); },
     /** "left" | "right" | "top" | "bottom" */

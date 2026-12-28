@@ -23,7 +23,7 @@ export function createShell({ usb, prefs, makeRadio, now }) {
     lastAdd: null, // the app of the add in flight, or of the last one that failed (its state and error say why); null once added
     get prefs() { return prefs; }, // not proxied: a getter
     get free() { return Math.max(0, shell.paired - shell.windows.length); },
-    addWindow, closeWindow, openScan, closeScan, identify, start,
+    addWindow, closeWindow, openScan, closeScan, identify, start, setPref,
   });
 
   const byId = (id) => shell.windows.find((w) => w.id === id);
@@ -172,6 +172,12 @@ export function createShell({ usb, prefs, makeRadio, now }) {
     w.identify = true;
     clearTimeout(identifyTimers.get(id));
     identifyTimers.set(id, setTimeout(() => (w.identify = false), 2000));
+  }
+
+  /** A setting of all windows: stored once, sent to each (one window's failure does not stop the rest). */
+  function setPref(key, v) {
+    prefs[key] = v;
+    for (const w of shell.windows) w.app.setPref(key, v).catch(() => {});
   }
 
   /** 'one': one window, not tuned; 'last': the last session's windows (as many as are paired), each on its channel. */
