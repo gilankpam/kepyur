@@ -45,7 +45,7 @@ double share(const Seen &s, const std::vector<bool> &l, double from, double to) 
 void a_flight(const Mode &m) {
   constexpr double kNone = -60;
   const auto db = [](double t) { return t < 1 ? 20. : t < 2.4 ? kNone : t < 2.7 ? 14. : t < 4 ? kNone : t < 4.8 ? 20. : t < 5.1 ? kNone : t < 5.6 ? 20. : 6.; };
-  const Seen s = watch(on_air(bars(7.2), m.fs, db), m, opts(m), picture(m, true));
+  const Seen s = watch(on_air(bars(7.2), m.fs, db), m, picture(m, true));
   const std::vector<bool> l = lost(s);
   check(share(s, l, 0, 0.98) == 0, "a good picture", m.name, share(s, l, 0, 0.98));
   const bool found = m.fs == 20e6;  // (one antenna at the other rates: it is not, see lost_fields.cpp)

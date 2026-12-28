@@ -2,7 +2,7 @@
 // lets through just past -5 MHz comes in just under +5. A transmitter whose swing is 7 MHz wide does not always fit
 // +-5 MHz at the centres the chip has (a 5 MHz grid): a PAL camera's sync tip at -5.2 MHz read as +4.8, the brightest
 // there is, and the lines were lost. Nothing is lost in the stream, only the cut is in the wrong place: so it goes where
-// the circle is emptiest, between the tip and white, and the x2 (FrontEnd::bring_up) puts each side back where it was.
+// the circle is emptiest, between the tip and white, and the x2 (BringUp in layered/analog_decoder.cpp) puts each side back where it was.
 #pragma once
 #include <algorithm>
 #include <array>

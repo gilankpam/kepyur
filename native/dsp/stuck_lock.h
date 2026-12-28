@@ -1,8 +1,8 @@
-// kepyur: a lock that a fade left in the wrong place, on a signal that is good again (FrontEnd::decode; only with Weak
+// kepyur: a lock that a fade left in the wrong place, on a signal that is good again (only with Weak
 // signal boost).
 //
 // While the signal is weak the channel filter goes where the decoder's levels say, and the levels are what comes through
-// the filter. In a fade both can end up beside the signal, and with the carrier followed (carrier_track.h) that is quiet
+// the filter. In a fade both can end up beside the signal, and with the carrier followed that is quiet
 // enough to go on: each keeps the other where it is, and the picture stays away once the signal is back. (Seen for 43 s
 // on a Quest, 2026-12-25; in half of the fades made on one recording, rec/pal-20. The filter out alone, or the decoder
 // starting over alone, brought back about half of those; both at once all of them, within 0.7 s.)
@@ -18,14 +18,16 @@
 #include <cstddef>
 #include <vector>
 
-#include "acquire.h"
+#define kp fpvdroid
+#include "fpvdroid/dsp/acquire.h"
+#undef kp
 
 namespace kp {
 
 class StuckLock {
 public:
   // fs: of the discriminator's output
-  explicit StuckLock(double fs) : _fs(fs / kStep), _buf(static_cast<size_t>(kAcqS * _fs)) {}
+  explicit StuckLock(double fs) : _fs(fs / kStep), _buf(static_cast<size_t>(fpvdroid::kAcqS * _fs)) {}
 
   // ---- demod()'s side ----
   // A stretch is wanted, and goes in here: the plain discriminator's output, n samples.
@@ -48,7 +50,7 @@ public:
 
   // ---- decode()'s side ----
   // After every block (`seconds` of signal). poor: the decoder has a lock, but misses more lines than on a good signal
-  // (Decoder::wanting: beside it, it can still find two in three). True: the filter is to go out and the decoder to start over.
+  // (beside it, it can still find two in three). True: the filter is to go out and the decoder to start over.
   bool stuck(bool poor, double seconds) {
     // (a filter beside the signal can go to and fro: 0.1 s with the lines, 0.3 s without. So a moment with them takes off
     // no more than it lasted.)
@@ -61,7 +63,7 @@ public:
     float best = 0;
     if (poor) {
       for (const float sign : {1.f, -1.f})
-        if (const auto s = score_pulses(_buf, _buf.size(), _fs, sign)) best = std::max(best, s->score);
+        if (const auto s = fpvdroid::score_pulses(_buf, _buf.size(), _fs, sign)) best = std::max(best, s->score);
       _score = best;
       _for = 0;
     }
@@ -75,7 +77,7 @@ public:
 
 private:
   static constexpr int kStep = 4;
-  static constexpr float kPlain = UpsideDown::kPlain;
+  static constexpr float kPlain = fpvdroid::UpsideDown::kPlain;
   // poor for so long in all, and as long again after each stretch; twice as long after each time it said to start over, up to
   // the most, until the lines have been well for kWellS
   static constexpr double kWaitS = 0.25, kWaitMostS = 4, kWellS = 1;

@@ -1,5 +1,5 @@
 // kepyur: two antennas of one receiver (the RTL8812BU's path A and path B, both in every sample word) -> one
-// stream for FrontEnd::demod. Each antenna's DC out, B delayed to line up with A (no delay on the adapters
+// stream for AnalogDecoder::demod. Each antenna's DC out, B delayed to line up with A (no delay on the adapters
 // measured so far), then the two added in phase, each weighted by how clean it is (maximal-ratio combining).
 //
 // Combining, the weights are AntennaWeights' (antenna_weights.h, fpvDROID's d134c57): the pair with the most signal
@@ -61,7 +61,7 @@ class Combiner {
   static constexpr double kLeadNs = 0;
   static int skew_for(double fs) { return static_cast<int>(std::lround(kLeadNs * 1e-9 * fs)); }
   // fs: the sample rate (what the weak reading's slow decay is timed by); shift_hz: where the carrier is in the
-  // stream (FrontEnd's shift)
+  // stream (AnalogDecoder's shift_hz)
   explicit Combiner(int skew, bool select = false, double fs = 40e6, double shift_hz = 0);
   int selected() const { return _sel; }           // select: the antenna in use (0 = A, 1 = B)
   unsigned long switches() const { return _switches; }

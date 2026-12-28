@@ -150,7 +150,7 @@ struct Carrier {
 };
 std::vector<Carrier> find_carriers(const std::vector<float> &db, double first_hz, double bin_hz);
 
-// Sync check: is there analog video at this offset? Runs a FrontEnd over the samples. The first 90 ms tell; what is
+// Sync check: is there analog video at this offset? Runs an AnalogDecoder over the samples. The first 90 ms tell; what is
 // longer is for the picture (its colour is there ~120 ms in; at 10 MS/s ~180), and video in either is video.
 struct VideoCheck {
   bool video = false;

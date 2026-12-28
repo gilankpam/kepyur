@@ -19,7 +19,7 @@ struct RowNote {
   };
   static constexpr uint8_t kUnknown = 0, kGood = 61;
   uint8_t flags = 0;
-  uint8_t torn_run = 0;       // its longest run of noisy blocks of 4.2 us (torn_lines.h)
+  uint8_t torn_run = 0;       // its longest run of noisy blocks of 4.2 us
   uint8_t over[kCells] = {};  // carrier over the noise in 10 MHz, dB + 11, 1 to 60; kUnknown; kGood: too little noise to
                               // have the channel filter in
   uint8_t dots[kCells] = {};  // samples of clicks mended (clicks.h; FieldNotes::mends: are they looked for)
@@ -36,7 +36,7 @@ struct FieldNotes {
   int count;
 };
 
-// What demod() found in a block besides its output, for decode() to put into the notes (FrontEnd::readings, read).
+// What demod() found in a block besides its output, for decode() to put into the notes.
 struct BlockReadings {
   static constexpr size_t kStep = 32;
   std::vector<uint8_t> over;    // of each kStep samples, as RowNote::over; empty: not known

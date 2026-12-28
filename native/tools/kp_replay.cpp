@@ -3,7 +3,7 @@
 //
 //   kp_replay REC.cs16 [--offset HZ] [--start S] [--seconds S] [--cnr DB] [--dip S:LONG] [--boost] [--frames] [--stabilize] [-v]
 //       The decoder the apps have (layered/analog_decoder.h). --boost: with Weak signal boost, as the app has it on
-//       (with --undc). --old: the decoder before that one, kepyur's own (dsp/video.h), to compare.
+//       (with --undc).
 //       --hold-torn, --noise-filter: these two of the boost's picture switches alone (PictureOpts).
 //       --brightness N, --contrast N, --saturation N: the picture adjusted, -100 to 100 each (PictureOpts::look).
 //       --no-half: 32-bit floats throughout, on a core that has 16-bit ones.
@@ -30,7 +30,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
-#include <functional>
 #include <memory>
 #include <random>
 #include <string>
@@ -184,7 +183,7 @@ int main(int argc, char **argv) {
   unsigned fade_seed = 1;
   double offset = NAN, start = 0, seconds = 0, cnr = NAN, fs = 40e6, mix = 0;
   double dip_at = 0, dip_long = 0;
-  bool boost = false, old = false, half_floats = true;
+  bool boost = false, half_floats = true;
   bool frames = false, as20 = false, stabilize = false, only_b = false, select = false, undc = false;
   PictureOpts pic;
   int skew = -1;
@@ -203,12 +202,11 @@ int main(int argc, char **argv) {
     else if (k == "--frames") frames = true;
     else if (k == "--stabilize") stabilize = true;  // the picture steadied (dsp/stabilize.h), as Settings' Stabilize
     else if (k == "--boost") boost = pic.hold_torn = pic.noise_filter = true;
-    else if (k == "--old") old = true;
     else if (k == "--dip") {
       if (std::sscanf(v(), "%lf:%lf", &dip_at, &dip_long) != 2) return std::fprintf(stderr, "--dip S:LONG\n"), 2;
     }
-    else if (k == "--hold-torn") pic.hold_torn = true;  // Hold torn lines (dsp/torn_lines.h)
-    else if (k == "--noise-filter") pic.noise_filter = true;  // Noise filter (dsp/noise_filter.h)
+    else if (k == "--hold-torn") pic.hold_torn = true;  // Hold torn lines
+    else if (k == "--noise-filter") pic.noise_filter = true;  // Noise filter
     else if (k == "--notes") pic.notes = true;  // what the decoder knows of each part of a field (dsp/field_notes.h)
     else if (k == "--fade") fade_hz = std::atof(v()), fade_k = std::atof(v()), fade_seed = static_cast<unsigned>(std::atoi(v()));
     else if (k == "--record") record = v(), pic.notes = true;
@@ -236,7 +234,7 @@ int main(int argc, char **argv) {
     else if (k == "-v") set_log_debug(true);
     else if (k[0] != '-') file = k;
     else {
-      std::fprintf(stderr, "usage: kp_replay REC.cs16 [--offset HZ] [--start S] [--seconds S] [--cnr DB] [--dip S:LONG] [--boost] [--old] [--frames] [-v]\n"
+      std::fprintf(stderr, "usage: kp_replay REC.cs16 [--offset HZ] [--start S] [--seconds S] [--cnr DB] [--dip S:LONG] [--boost] [--frames] [-v]\n"
                            "       [--brightness N] [--contrast N] [--saturation N]\n");
       return 2;
     }
@@ -384,7 +382,7 @@ int main(int argc, char **argv) {
   double steady_s = 0;
   int steady_n = 0, steady_none = 0;
   float steady_px = 0, steady_roll = 0;  // the largest corrections
-  if (fs_dec != 10e6 && fs_dec != 20e6 && fs_dec != 40e6) {  // (the decoder works at 20 MS/s: FrontEnd)
+  if (fs_dec != 10e6 && fs_dec != 20e6 && fs_dec != 40e6) {  // (AnalogDecoder::takes)
     std::fprintf(stderr, "%.3f MS/s: only 10, 20 and 40 are decoded\n", fs_dec / 1e6);
     return 1;
   }
@@ -412,44 +410,9 @@ int main(int argc, char **argv) {
     }
     if (frames) std::fwrite(px, 1, static_cast<size_t>(fr.width) * fr.height * 4, stdout);
   };
-  // Either decoder: the two halves, on blocks of n samples (in 16-bit floats: every I, then every Q), so many seconds
-  // of the stream missing ahead.
-  std::function<void(size_t n, const cf *x, const uint16_t *half, double missing)> demod;
-  std::function<void()> decode;
-  std::function<DecoderStats()> stats;
-  [[maybe_unused]] bool takes_halves = false;  // (arm64)
   const bool both = fb && !only_b;
-  std::unique_ptr<AnalogDecoder> now;
+  AnalogDecoder dec(fs_dec, offset, on_frame, {boost, std::isnan(centre) ? 0 : centre, half_floats}, pic);
   AnalogDecoder::Block block;
-  std::unique_ptr<FrontEnd> before;
-  std::vector<float> dbuf;
-  std::vector<uint8_t> noisy;
-  if (old) {
-    DecoderOpts o;
-    o.ridge = o.clicks = boost, o.follow_carrier = boost && fs_dec >= 20e6, o.half_floats = half_floats;
-    before = std::make_unique<FrontEnd>(fs_dec, offset, on_frame, o, pic);
-    takes_halves = before->takes_halves();
-    demod = [&](size_t n, const cf *xs, const uint16_t *half, double missing) {
-      if (missing > 0) before->missing(missing);
-      if (half) before->demod_halves(half, half + n, n, dbuf, &noisy);
-      else before->demod(xs, n, dbuf, &noisy);
-    };
-    decode = [&] {
-      before->cut_at(before->cuts());
-      before->read(before->readings());
-      before->decode(dbuf, 0, noisy.empty() ? nullptr : noisy.data(), before->hole());
-    };
-    stats = [&] { return before->stats(); };
-  } else {
-    now = std::make_unique<AnalogDecoder>(fs_dec, offset, on_frame, AnalogDecoder::Opts{boost, std::isnan(centre) ? 0 : centre, half_floats}, pic);
-    takes_halves = now->takes_halves();
-    demod = [&](size_t n, const cf *xs, const uint16_t *half, double missing) {
-      if (half) now->demod_halves(half, half + n, n, block, {.seconds = missing});
-      else now->demod(xs, n, block, {.seconds = missing});
-    };
-    decode = [&] { now->decode(block); };
-    stats = [&] { return now->stats(); };
-  }
   std::mt19937 rng(1);
   std::normal_distribution<float> nd(0.f, 1.f);
   float noise_sd = 0, dip_sd = 0;
@@ -535,7 +498,7 @@ int main(int argc, char **argv) {
     }
     bool half = false;
 #if defined(__aarch64__)
-    half = both && !undc && !as20 && sd == 0 && mix == 0 && fs_dec >= 40e6 && takes_halves && combiner.halves(nn);
+    half = both && !undc && !as20 && sd == 0 && mix == 0 && fs_dec >= 40e6 && dec.takes_halves() && combiner.halves(nn);
     if (half) {
       for (int t = 0; t < 4; t++) {
         x16[t].resize(nn);
@@ -556,15 +519,17 @@ int main(int argc, char **argv) {
     if (both) combiner.process(x.data(), xb.data(), nn);
     const auto ta = std::chrono::steady_clock::now();
     t_combine += std::chrono::duration<double>(ta - tc).count();
-    demod(nn, x.data(), half ? h16.data() : nullptr, burst_as == "told" ? hole : 0);
+    const Missing ahead{.seconds = burst_as == "told" ? hole : 0};
+    if (half) dec.demod_halves(h16.data(), h16.data() + nn, nn, block, ahead);
+    else dec.demod(x.data(), nn, block, ahead);
     hole = 0;
     const auto tb = std::chrono::steady_clock::now();
-    decode();
+    dec.decode(block);
     t_demod += std::chrono::duration<double>(tb - ta).count();
     t_decode += std::chrono::duration<double>(std::chrono::steady_clock::now() - tb).count();
     done += n;
     {
-      const auto s = stats();
+      const auto s = dec.stats();
       const auto ms = static_cast<int64_t>(static_cast<double>(done) / fs * 1e3);
       if (s.acquiring || s.lock_recent < 0.8f) poor_until = static_cast<double>(done) / fs;
       if (ms / 100 > graded) {
@@ -578,7 +543,7 @@ int main(int argc, char **argv) {
 #endif
     if (done >= next_report) {
       next_report += static_cast<size_t>(fs);
-      const auto s = stats();
+      const auto s = dec.stats();
       std::fprintf(stderr, "t=%5.1fs %s %s lock(recent) %.2f lines %llu/%llu fields %llu frames +%llu acq %llu lost %llu tip %.2f blank %.2f sync snr %.1f torn %.0f%% filter %.0f MHz%s colour %s (burst err %.2f)\n",
                    done / fs, s.acquiring ? "ACQ " : "LOCK", s.std_name, s.lock_recent, (unsigned long long)s.lines_locked,
                    (unsigned long long)s.lines, (unsigned long long)s.fields, (unsigned long long)(s.frames - last_frames),
@@ -593,7 +558,7 @@ int main(int argc, char **argv) {
   if (recording) recording->report();
 #endif
   const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-  const auto s = stats();
+  const auto s = dec.stats();
   std::fprintf(stderr, "done: %.2f s of IQ in %.2f s (%.1fx realtime), offset %+.3f MHz, frames %llu (%dx%d), "
                "acquisitions %llu, losses %llu, re-phases %llu, level jumps %llu, fields coasted %llu put right %llu, holds %llu, "
                "filter changes %llu, lines locked %.1f%%, rows in a wrong brightness %.2f%%, graded poor %.0f%%, lock last poor at %.2f s\n",

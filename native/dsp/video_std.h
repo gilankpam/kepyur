@@ -3,9 +3,9 @@
 
 namespace kp {
 
-// The decoder's video is the discriminator's output, so many samples a second whatever the adapter's stream has
-// (FrontEnd), and it draws a line of it so many pixels wide: a sample and a half to a pixel, to the digit, which is the
-// comb filter's grid (LineSeparator).
+// The decoder's video is the discriminator's output, so many samples a second whatever the adapter's stream has,
+// and it draws a line of it so many pixels wide: a sample and a half to a pixel, to the digit, which is the
+// comb filter's grid.
 inline constexpr double kDecoderFs = 20e6, kSamplesPerPixel = 1.5;
 inline constexpr int kPictureWidth = 720;
 

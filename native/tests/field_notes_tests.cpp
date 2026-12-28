@@ -27,7 +27,7 @@ void notes_change_no_pixel() {
   const Signal s = bars(0.5);
   for (const Mode &m : kModes) {
     const std::vector<cf> x = on_air(s, m.fs, [](double t) { return t < 0.25 ? 14.0 : 5.0; });
-    const Seen with = watch(x, m, opts(m), picture(m, true)), without = watch(x, m, opts(m), picture(m, false));
+    const Seen with = watch(x, m, picture(m, true)), without = watch(x, m, picture(m, false));
     size_t noted = 0, noted_without = 0;
     for (const auto &n : with.notes) noted += !n.empty();
     for (const auto &n : without.notes) noted_without += !n.empty();
@@ -37,25 +37,12 @@ void notes_change_no_pixel() {
   }
 }
 
-#ifndef KP_LAYERED  // (its channel filter is always there)
-void unknown_is_not_clean() {
-  const Signal s = bars(0.4);
-  const Mode m = kModes[2];
-  const std::vector<cf> x = on_air(s, m.fs, [](double) { return 99.0; });
-  DecoderOpts none = opts(m);
-  none.channel_filter = false;
-  const double unknown = median(watch(x, m, none, picture(m, true)), 5, all_over), good = median(watch(x, m, opts(m), picture(m, true)), 5, all_over);
-  CHECK(unknown == RowNote::kUnknown);
-  CHECK(good == RowNote::kGood);
-}
-#endif
-
 void weak_signal_read(double fs) {
   const Signal s = bars(0.7);
   for (const Mode &m : kModes)
     for (const double db : {3.0, 9.0}) {
       if (m.fs != fs) continue;
-      const Seen seen = watch(on_air(s, m.fs, [&](double) { return db; }), m, opts(m), picture(m, true));
+      const Seen seen = watch(on_air(s, m.fs, [&](double) { return db; }), m, picture(m, true));
       const double read = median(seen, 10, all_over) - 11;
       const bool ok = std::fabs(read - db) <= 2;
       CHECK(ok);
@@ -77,7 +64,7 @@ void dip_place(double fs) {
     const Seen seen = watch(on_air(s, m.fs, [&](double t) {
       const double us = std::fmod(t, line) * 1e6;
       return us >= from && us < from + 20 ? -4.0 : 9.0;
-    }), m, opts(m), picture(m, true));
+    }), m, picture(m, true));
     double sum[RowNote::kCells] = {};
     for (size_t f = seen.notes.size() - std::min<size_t>(10, seen.notes.size()); f < seen.notes.size(); f++)
       for (const RowNote &r : seen.notes[f])
@@ -108,7 +95,7 @@ void dots_are_counted() {
     }, kPalTv);
     Mode as = m;
     as.boost = boost;
-    return watch(on_air(s, m.fs, [](double) { return 99.0; }), as, opts(as), picture(as, true));
+    return watch(on_air(s, m.fs, [](double) { return 99.0; }), as, picture(as, true));
   };
   const auto rows_with = [](const Seen &s) {
     int rows = 0, off = 0;
@@ -135,7 +122,7 @@ void dots_beside_a_hole_are_counted_once() {
   }, kPalTv);
   const std::vector<cf> x = on_air(s, m.fs, [](double) { return 99.0; });
   const auto rows = [&](size_t holes) {  // with a click's dots, and with more
-    const Seen seen = watch(x, m, opts(m), picture(m, true), holes);
+    const Seen seen = watch(x, m, picture(m, true), holes);
     int once = 0, more = 0;
     for (size_t f = seen.notes.size() / 2; f < seen.notes.size(); f++)
       for (const RowNote &r : seen.notes[f]) {
@@ -162,7 +149,7 @@ void a_kept_row_says_so() {
   const auto kept = [&](bool hold) {
     PictureOpts p = picture(m, true);
     p.hold_torn = hold;
-    const Seen seen = watch(on_air(s, m.fs, [](double) { return 99.0; }), m, opts(m), p);
+    const Seen seen = watch(on_air(s, m.fs, [](double) { return 99.0; }), m, p);
     size_t rows = 0, torn = 0, all = 0;
     for (size_t f = seen.notes.size() / 2; f < seen.notes.size(); f++)
       for (const RowNote &r : seen.notes[f]) rows += (r.flags & RowNote::kKept) != 0, torn += r.torn_run >= 5, all++;
@@ -177,7 +164,7 @@ void a_kept_row_says_so() {
 void strips_have_the_same_notes() {
   for (const Mode &m : {kModes[2], kModes[3]}) {
     const std::vector<cf> x = on_air(bars(0.5), m.fs, [](double t) { return t < 0.25 ? 14.0 : 5.0; });
-    const Seen whole = watch(x, m, opts(m), picture(m, true)), strips = watch(x, m, opts(m), picture(m, true, true));
+    const Seen whole = watch(x, m, picture(m, true)), strips = watch(x, m, picture(m, true, true));
     bool same = whole.notes.size() == strips.notes.size() && whole.notes.size() > 15;
     for (size_t f = 0; same && f < whole.notes.size(); f++)
       same = whole.notes[f].size() == strips.notes[f].size() && !std::memcmp(whole.notes[f].data(), strips.notes[f].data(), whole.notes[f].size() * sizeof(RowNote));
@@ -188,7 +175,7 @@ void strips_have_the_same_notes() {
 // Every row of a good signal: drawn, its sync found, in colour, at the levels it was sent; and the fields take turns.
 void a_good_field_says_so() {
   const Mode m = kModes[2];
-  const Seen s = watch(on_air(bars(0.5), m.fs, [](double) { return 99.0; }), m, opts(m), picture(m, true));
+  const Seen s = watch(on_air(bars(0.5), m.fs, [](double) { return 99.0; }), m, picture(m, true));
   size_t good = 0, all = 0, turns = 0;
   for (size_t f = s.notes.size() / 2; f < s.notes.size(); f++) {
     turns += s.parity[f] != s.parity[f - 1];
@@ -202,9 +189,6 @@ void a_good_field_says_so() {
 
 constexpr TestCase kCases[] = {
     KP_CASE(notes_change_no_pixel),
-#ifndef KP_LAYERED
-    KP_CASE(unknown_is_not_clean),
-#endif
     KP_CASE(a_weak_signal_is_read_at_10),
     KP_CASE(a_weak_signal_is_read_at_20), KP_CASE(a_weak_signal_is_read_at_40), KP_CASE(a_dip_is_where_it_is_at_10),
     KP_CASE(a_dip_is_where_it_is_at_20), KP_CASE(a_dip_is_where_it_is_at_40), KP_CASE(dots_are_counted), KP_CASE(dots_beside_a_hole_are_counted_once),

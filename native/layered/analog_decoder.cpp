@@ -23,7 +23,7 @@
 namespace kp {
 namespace {
 namespace fd = fpvdroid;
-constexpr int kHb = 23;  // the halfband's taps (dsp/demod.cpp's), which is zero at its odd places but the middle's 0.5
+constexpr int kHb = 23;  // the halfband's taps which is zero at its odd places but the middle's 0.5
 struct HalfBand {
   float h[kHb];
   HalfBand() {
@@ -43,7 +43,7 @@ fd::StreamCut cut_of(const Missing &m) {
 }
 
 fd::PictureOpts theirs(const PictureOpts &p, bool boost) {
-  return {.comb = p.comb, .smooth_lines = p.smooth_lines, .strips = p.strips, .hold_torn = p.hold_torn, .noise_filter = p.noise_filter,
+  return {.comb = true, .strips = p.strips, .hold_torn = p.hold_torn, .noise_filter = p.noise_filter,
           .follow_carrier = boost, .facts = p.notes, .brightness = p.brightness, .contrast = p.contrast, .saturation = p.saturation};
 }
 
@@ -54,8 +54,8 @@ DecoderStats ours(const fd::DecoderStats &s) {
   o.acquisitions = s.acquisitions, o.losses = s.losses, o.rephases = s.rephases, o.level_jumps = s.level_jumps;
   o.fields_coasted = s.fields_coasted, o.starts_put_right = s.starts_put_right;
   o.line_us = s.line_us, o.lock_recent = s.lock_recent, o.colour = s.colour, o.burst_err = s.burst_err, o.std_name = s.std_name;
-  o.grid = s.grid, o.field0 = s.field0, o.field = s.field, o.holding = s.holding, o.holds = s.holds;
-  o.sync_snr = s.sync_snr, o.depth_ref = s.depth_ref;
+  o.holding = s.holding, o.holds = s.holds;
+  o.sync_snr = s.sync_snr;
   o.filter_mhz = s.filter_mhz, o.filter_centre = s.filter_centre, o.filter_changes = s.filter_changes;
   o.rows_drawn = s.rows_drawn, o.rows_torn = s.rows_torn, o.rows_held = s.rows_held;
   return o;
@@ -77,7 +77,7 @@ void share_the_log() {
   (void)once;
 }
 
-// dsp/demod.cpp's bring_up(): zeros between the samples, through the halfband at twice its taps, turned so that it lies
+// 10 MS/s to 20: zeros between the samples, through the halfband at twice its taps, turned so that it lies
 // round the middle of what the stream stands for.
 struct BringUp {
   static constexpr int D = kHb / 2;
@@ -121,7 +121,7 @@ struct Parts {
 
 struct Noting {
   static constexpr size_t kStep = BlockReadings::kStep;
-  static_assert(kStep == kMark && EvenFir::kTaps == fd::kFirTaps);
+  static_assert(kStep == kMark && CarrierReading::kTaps == fd::kFirTaps);
   // demod()'s side: the carrier over the noise from the powers of three steps (dsp/carrier_reading.h), late by the third
   CarrierReading reading{kDecoderFs};
   fd::Demodulated::Power last[2];

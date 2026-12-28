@@ -19,7 +19,8 @@
 - **A new analog decoder** (phone, Quest and web): fpvDROID's, with our changes on top. In a bench
   on a Quest 3S its decoding took 2 to 13 % less processor time. PAL pictures are 8 to 12 % brighter, and a signal that drops into noise gives dimmer snow. Weak signal boost
   is fpvDROID's too: on a signal so weak that it used to go soft and grey you now see snow, and at 10 MS/s a weak
-  signal is lost earlier and PAL's colours are noisier. Tried on recordings only, not live and not flown.
+  signal is lost earlier and PAL's colours are noisier. Tried live with one PAL camera: a 3.5-minute flight on a Quest 3S,
+  and one phone on the ground. Not tried live: NTSC, and the web app.
 
 ## v0.2.0 — 2026-12-26
 

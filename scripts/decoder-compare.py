@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""The apps' decoder and the one before it (kp_replay --old) over the same stretches of rec/, Weak signal boost on and off:
+"""The decoder before a change to it and after, over the same stretches of rec/, Weak signal boost on and off:
 lines locked (mean and worst), how much of the time the picture is graded poor (the yellow glow), CPU of a PC (ms a second
-of signal). For fades: how long after one the lock is good again. About a minute. After scripts/build-desktop.sh.
-  scripts/decoder-compare.py [kp_replay options for the new one alone]
-  scripts/decoder-compare.py --grade     whole takes (30 s at most), each analog one there is: how much of the time each is
+of signal). For fades: how long after one the lock is good again. About a minute. BEFORE: a copy of
+build/desktop/kp_replay from before the change; now: that file as it is (after scripts/build-desktop.sh).
+  scripts/decoder-compare.py BEFORE [kp_replay options for the new one alone]
+  scripts/decoder-compare.py BEFORE --grade     whole takes (30 s at most), each analog one there is: how much of the time each is
                                          graded poor, the median of the sync's depth over its noise, the rows torn
 The takes that are not there are left out."""
 import glob, json, os, re, statistics, subprocess, sys
@@ -11,6 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 REC, TOOL = os.path.join(ROOT, 'rec'), os.path.join(ROOT, 'build/desktop/kp_replay')
+if len(sys.argv) < 2 or not os.access(sys.argv[1], os.X_OK): sys.exit(__doc__)
+BEFORE = os.path.abspath(sys.argv[1])
 TWO = 'both antennas'
 NOISES = (12, 8, 5)  # dB in 18 MHz
 # (group, [(take, start s, seconds, kp_replay options, or TWO)])
@@ -27,11 +30,11 @@ GROUPS = [
 
 def replay(old, boost, take, start, seconds, more):
     meta = json.load(open('%s/%s.json' % (REC, take)))
-    args = [TOOL, '%s/%s.cs16' % (REC, take), '--offset', meta['shift_hz'], '--start', start, '--seconds', seconds]
+    args = [BEFORE if old else TOOL, '%s/%s.cs16' % (REC, take), '--offset', meta['shift_hz'], '--start', start, '--seconds', seconds]
     args += ['--b', '%s/%s-b.cs16' % (REC, take)] if more == TWO else more
     if meta['sample_rate'] >= 20e6 and abs(meta['shift_hz']) < 5e6: args.append('--undc')  # (as the radio)
     if boost: args.append('--boost')
-    args += ['--old'] if old else [a for a in sys.argv[1:] if a != '--grade']
+    if not old: args += [a for a in sys.argv[2:] if a != '--grade']
     err = subprocess.run([str(a) for a in args], capture_output=True, text=True).stderr
     return args, err
 

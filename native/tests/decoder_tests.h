@@ -1,5 +1,4 @@
-// What the decoder's two test programs share (kp_decoder_tests: decoder_tests.cpp, kp_weak_signal_tests:
-// weak_signal_tests.cpp): plain checks, as in radio_tests.cpp, a test signal made here, and what a decoder makes of it.
+// What the tests share: plain checks, as in radio_tests.cpp, noise, and a test signal made here, as the decoder gets it.
 #pragma once
 
 #include <algorithm>
@@ -74,9 +73,6 @@ struct Tv {
 inline constexpr Tv kNtscTv{kNtsc, 63.5556, kHalfLinesPerField, 6, 6, 9.4, 62.0, 3.579545e6, 5.3, 7.8, false};
 inline constexpr Tv kPalTv{kPal, 64.0, 625, 5, 5, 10.5, 62.5, 4433618.75, 5.6, 7.85, true};
 inline constexpr const Tv *kBothTv[] = {&kNtscTv, &kPalTv};
-// A decoder takes about this long to lock on, in seconds: a signal has a picture for every field after that.
-constexpr double kLockS = 0.1;
-
 struct Signal {
   std::vector<float> d;
   // [from, to) in samples, as far as it lies inside the signal
@@ -117,47 +113,6 @@ inline Signal video(double seconds, const std::function<double(int64_t)> &late,
 }
 
 inline double on_the_grid(int64_t) { return 0; }
-
-// The whole signal, sync and picture alike, moved by by(seconds) MHz. A transmitter whose video input is AC-coupled
-// does that when the picture's brightness changes: seen from a camera pointed at a light flashing at 7 Hz, which
-// moved the sync by 1.3 times its depth with every flash (a Pixel 8 Pro's log, 2026-11-25).
-inline Signal moved(Signal s, const std::function<double(double)> &by) {
-  for (size_t i = 0; i < s.d.size(); i++) s.d[i] += static_cast<float>(by(static_cast<double>(i) / kFs));
-  return s;
-}
-
-// by() for a picture that is bright above and dark below: down through the upper part of every field, by mhz, and up again.
-inline std::function<double(double)> sliding(double mhz) {
-  return [=](double t) {
-    const double ph = t * 59.94 - std::floor(t * 59.94);  // 0..1 through a field
-    return -mhz * (ph < 0.45 ? ph / 0.45 : (1 - ph) / 0.55);
-  };
-}
-
-constexpr double kT0 = 1000.0;  // when sample 0 was taken, as the decoder is told (sample i at kT0 + i / kFs)
-
-// The signal into a decoder in blocks of 4096, each with the time its last sample was taken. before(at): called
-// ahead of each block, with the sample the block begins at.
-inline void feed(FrontEnd &fe, const Signal &s, const std::function<void(size_t)> &before = nullptr) {
-  std::vector<float> block;
-  for (size_t at = 0; at < s.d.size(); at += 4096) {
-    if (before) before(at);
-    block.assign(s.d.begin() + at, s.d.begin() + std::min(s.d.size(), at + 4096));
-    fe.decode(block, kT0 + static_cast<double>(at + block.size() - 1) / kFs);
-  }
-}
-
-inline DecoderStats decode(const Signal &s, const DecoderOpts &o = DecoderOpts{}) {
-  FrontEnd fe(kFs, 0, [](const Frame &) {}, o);
-  feed(fe, s);
-  return fe.stats();
-}
-
-// What the decoder makes of 0.4 s of the clean signal.
-inline const DecoderStats &clean() {
-  static const DecoderStats st = decode(video(0.4, on_the_grid, nullptr));
-  return st;
-}
 
 // A picture that differs from line to line, across each line, and from one field to the next (diagonal stripes
 // moving down), so that a line out of place or a frame's line from the wrong field shows.
@@ -208,161 +163,4 @@ inline Signal bar_video(const Tv &tv, double seconds, double share = 1) {
     if (us < kBar0 || bar >= 5) return Yuv{0.4, 0, 0};
     return Yuv{kBars[bar].y, share * kBars[bar].u, share * kBars[bar].v};
   }, share);
-}
-
-// ---------------------------------------------------------------------------------------- its pictures
-
-struct Picture {
-  std::vector<uint8_t> px;
-  LineTimes times;  // of the whole picture: its first line drawn, and its last
-};
-
-// What a decoder made of a signal: its finished pictures, and its counts at the end.
-struct Watched {
-  DecoderStats st;
-  std::vector<Picture> pics;
-  float widest = 0;  // the channel filter at its widest (a stream through the whole front end, the discriminator too)
-};
-
-// The signal through a decoder with the switches p (feed): its finished pictures and its counts. Checks as it goes
-// that a picture's frames (several with strips) run down the picture without gaps or overlaps, and come out a
-// strip's worth at a time as the lines are decoded.
-// (late: how many lines after its newest line a frame may come out. kLateCoasted: where a field's vertical sync
-// does not show, the field is waited on for two lines more, and a start that is found waits a line itself.)
-constexpr double kLateCoasted = 13;
-inline Watched watched(const Signal &s, PictureOpts p, int *strips_per_frame = nullptr,
-                       const DecoderOpts &o = DecoderOpts{}, double late = 10) {
-  Watched w;
-  int next_y = 0, strips = 0, most = 0;
-  double t_block = 0;  // when the first sample of the block being decoded was taken
-  double t_top = 0;    // when the top of the picture in hand was
-  bool order_ok = true, early_ok = true;
-  FrontEnd fe(kFs, 0, [&](const Frame &f) {
-    order_ok &= f.y0 == next_y && f.y1 > f.y0 && f.y1 <= f.height && (p.strips || f.finished());
-    next_y = f.finished() ? 0 : f.y1;
-    if (f.y0 == 0) t_top = f.times.t_first;
-    // drawn in order; out within a few lines of the newest of them being drawn (a field's last lines wait for the
-    // field to end)
-    early_ok &= f.times.t_first >= kT0 && f.times.t_first <= f.times.t_last && f.times.t_last + late * kT / kFs > t_block;
-    strips++;
-    if (!f.finished()) return;
-    const size_t bytes = static_cast<size_t>(f.width) * f.height * 4;
-    w.pics.push_back(Picture{std::vector<uint8_t>(f.data, f.data + bytes), LineTimes{t_top, f.times.t_last}});
-    most = std::max(most, strips);
-    strips = 0;
-  }, o, p);
-  feed(fe, s, [&](size_t at) { t_block = kT0 + static_cast<double>(at) / kFs; });
-  w.st = fe.stats();
-  CHECK(order_ok);
-  CHECK(early_ok);
-  if (strips_per_frame) *strips_per_frame = most;
-  return w;
-}
-
-// ... its pictures alone
-inline std::vector<Picture> frames_of(const Signal &s, PictureOpts p, int *strips_per_frame = nullptr,
-                                      const DecoderOpts &o = DecoderOpts{}, double late = 10) {
-  return watched(s, p, strips_per_frame, o, late).pics;
-}
-
-// The decoder without its vertical flywheel, without its following of level jumps, with neither. Each without the
-// hold as well, which keeps the lock through a jump of the levels too (a few lines later than following them does);
-// kNoHold: without the hold alone.
-constexpr DecoderOpts kNoFlywheel{.flywheel = false, .hold = false}, kNoLevels{.follow_levels = false, .hold = false},
-    kNeither{.follow_levels = false, .flywheel = false, .hold = false}, kNoHold{.hold = false},
-    kNoCoast{.coast = false};
-
-// back: only that many of the last pictures of each are compared (0: all of them, and as many of them). within: how
-// far a pixel's red, green or blue may differ (the same signal at other sample numbers is drawn the same to a
-// rounding; a line out of place in these pictures is off by most of the range).
-inline bool same_pictures(const std::vector<Picture> &a, const std::vector<Picture> &b, size_t back = 0, int within = 0) {
-  if (back == 0 && a.size() != b.size()) return false;
-  const size_t n = back ? back : a.size();
-  if (a.size() < n || b.size() < n) return false;
-  for (size_t i = 1; i <= n; i++) {
-    const std::vector<uint8_t> &x = a[a.size() - i].px, &y = b[b.size() - i].px;
-    if (x.size() != y.size()) return false;
-    if (within == 0 && x != y) return false;
-    for (size_t k = 0; within > 0 && k < x.size(); k++)
-      if (std::abs(x[k] - y[k]) > within) return false;
-  }
-  return true;
-}
-
-// A stretch of a picture (of the standard std), from the place `from` to the place `to` microseconds after the
-// hsync's edge, rows 100 to 380: its mean red, green and blue; how far its green ripples along the rows (rms about
-// each row's mean); and how far its pixels are from grey (the mean of each one's red or blue against its green,
-// whichever is further).
-struct Stretch {
-  double r = 0, g = 0, b = 0, ripple = 0, tint = 0;
-};
-inline Stretch stretch(const Picture &p, double from, double to, const VideoStd &std) {
-  constexpr int kWidth = 720, kRow0 = 100, kRow1 = 380;
-  const auto px = [&](double us) {
-    return static_cast<int>(std::lround((us - std.window.start_us) / std.window.width_us * kWidth));
-  };
-  const int x0 = px(from), x1 = px(to);
-  const double across = x1 - x0, n = across * (kRow1 - kRow0);
-  Stretch m;
-  for (int y = kRow0; y < kRow1; y++) {
-    const uint8_t *row = p.px.data() + static_cast<size_t>(y) * kWidth * 4;
-    double g = 0, gg = 0;
-    for (int x = x0; x < x1; x++) {
-      const int r = row[4 * x], gr = row[4 * x + 1], bl = row[4 * x + 2];
-      m.r += r;
-      m.b += bl;
-      g += gr;
-      gg += gr * gr;
-      m.tint += std::max(std::abs(r - gr), std::abs(bl - gr));
-    }
-    m.g += g;
-    m.ripple += gg / across - (g / across) * (g / across);
-  }
-  return {m.r / n, m.g / n, m.b / n, std::sqrt(m.ripple / (kRow1 - kRow0)), m.tint / n};
-}
-
-// ... a bar of a picture of them (its middle, clear of its edges): as drawn, the colour sent, and how far the one's
-// red, green or blue is from the other's, the picture adjusted by o's three values. (Brightness: blanking to white is 2.5 sync depths. Colour: U and V against
-// the burst, which is 0.215 of black to white.)
-struct BarDrawn {
-  Stretch m;
-  double r, g, b, off;
-};
-inline BarDrawn bar_drawn(const Picture &p, const Tv &tv, int bar, const PictureOpts &o = {}) {
-  const double depth = kBlank - kTip, white = 2.5 * depth, burst = 0.5 * depth;
-  const double from = kBar0 + kBarUs * bar + 3, to = from + 4;
-  const Stretch m = stretch(p, from, to, tv.std);
-  const Yuv &sent = kBars[bar];
-  const double y = (sent.y - kBlank) / white, u = 0.215 * sent.u / burst, v = 0.215 * sent.v / burst;
-  const double gain = 1 + o.contrast / 100.0, colour = gain * (1 + o.saturation / 100.0);
-  const auto level = [&](double c) { return std::clamp(255 * (gain * y + o.brightness / 200.0 + colour * c), 0.0, 255.0); };
-  const double r = level(1.140 * v), g = level(-0.395 * u - 0.581 * v), b = level(2.032 * u);
-  return {m, r, g, b, std::max({std::fabs(m.r - r), std::fabs(m.g - g), std::fabs(m.b - b)})};
-}
-
-// The signal as a receiver far from the transmitter gives it, from t0 to t1 (seconds). The discriminator is
-// captured by the noise part of the time, which pulls every level towards the middle of the band (left: how much
-// of the signal's swing is left), and the noise is on top (sd MHz a sample, white: about a third of it gets through
-// the sync path's low-pass).
-inline Signal faded(Signal s, double t0, double t1, float left, float sd, float centre = 0.5f) {
-  Noise noise{0x9e3779b97f4a7c15ull};
-  const size_t a = static_cast<size_t>(t0 * kFs), b = std::min(s.d.size(), static_cast<size_t>(t1 * kFs));
-  for (size_t i = a; i < b; i += 2) {
-    const auto [n0, n1] = noise.normal2(sd);
-    s.d[i] = centre + left * (s.d[i] - centre) + static_cast<float>(n0);
-    if (i + 1 < b) s.d[i + 1] = centre + left * (s.d[i + 1] - centre) + static_cast<float>(n1);
-  }
-  return s;
-}
-
-// How many of the pictures in got begin where one of the clean signal's does, to 0.3 of a line (a line off, or the
-// other field's half line off, is not in place): their lines and their fields are where the signal's are.
-inline size_t in_place(const std::vector<Picture> &clean, const std::vector<Picture> &got) {
-  size_t n = 0;
-  for (const Picture &g : got) {
-    double best = 1e9;
-    for (const Picture &c : clean) best = std::min(best, std::fabs(c.times.t_first - g.times.t_first));
-    if (best < 0.3 * kT / kFs) n++;
-  }
-  return n;
 }

@@ -1,8 +1,6 @@
 // kepyur: fpvDROID's (its native/dsp/half.h, e1a1f16), taken as it is, with its .cpp where it has one.
 // fpvDROID: 16-bit floats (IEEE half precision, eight to a NEON register) on an arm64 core that has ARMv8.2's FP16
-// arithmetic: what HDZero's resampler (hdz/resample.cpp), the analog front end (half_demod.cpp: demod() at 40 MS/s;
-// even_fir.cpp: the channel filter, and the narrower one of a carrier followed), the comb's lines
-// (line_separator.cpp, by lanes.h) and the two-antenna combiner (radio/combine_half.h) share. The values are kept as
+// arithmetic: what the two-antenna combiner (combine_half.h) and what feeds the decoder from it share. The values are kept as
 // their bits (uint16_t), so that arrays of them can be members on any machine; only arm64 builds the code that counts
 // in them.
 #pragma once
@@ -18,7 +16,7 @@
 #endif
 
 // Functions that use the FP16 instructions are compiled for cores that have them, and only such a core runs them
-// (half::cpu_has_fp16). Elsewhere than arm64 the attributes are nothing (the resampler's plain C++ Half uses them).
+// (half::cpu_has_fp16). Elsewhere than arm64 the attributes are nothing.
 #if defined(__aarch64__)
 #define KP_HALF_CODE __attribute__((target("arch=armv8.2-a+fp16")))
 #define KP_HALF_INLINE KP_HALF_CODE inline __attribute__((always_inline))  // (into such a function, or no build)

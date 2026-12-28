@@ -1,4 +1,4 @@
-// kepyur front end: clicks taken out of the discriminator's output (DecoderOpts::clicks, with Weak signal boost).
+// kepyur front end: clicks taken out of the discriminator's output (with Weak signal boost).
 //
 // Where noise is for a moment as large as the carrier it turns the carrier's phase once round. The discriminator makes
 // a pulse of that, a whole turn in its area and mostly in two samples, towards the middle of the band: a black dot in a

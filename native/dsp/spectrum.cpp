@@ -8,7 +8,7 @@
 
 namespace kp {
 
-// fpvDROID's (32c072e: carrier_span.cpp's); fft_inplace below stays kepyur's own
+// fpvDROID's (32c072e); fft_inplace below stays kepyur's own
 Fft::Fft(int n) : _n(n), _rev(n), _tw(std::max(1, n - 1)) {
   for (int i = 0, j = 0; i < n; i++) {
     _rev[i] = j;

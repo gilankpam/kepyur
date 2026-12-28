@@ -72,7 +72,7 @@ void drop_unseen(std::vector<Pilot> &list, int64_t pass_t0_ms);
 // carrier is nearest kBeside40, either side (4.5 to 7.5 MHz then), which keeps the swing of any transmitter clear of
 // the DC and inside the stream's flat band. At 20 MS/s: the nearest one. The stream ends 10 MHz from its centre and no
 // place beside it serves every transmitter: one that clears a sync 1.2 MHz deep has the DC on the tip of one 2 MHz
-// deep (recorded: channel_filter.cpp tip_reach).
+// deep (recorded).
 inline constexpr double kBeside40 = 6e6;
 double analog_centre(double hz, double fs);
 
@@ -152,8 +152,7 @@ double narrow_centre(double lo_hz, double hi_hz);
 inline constexpr double kTypicalSwing = 7e6;
 std::pair<double, double> seen_span(double lo_hz, double hi_hz, double chip_hz, double carrier_hz);
 
-// The video's swing from the decoder's levels (DecoderStats tip, blank, sign: the right way up, as sync_levels.h keeps
-// them), MHz from the carrier: the sync tip to white, 3.5 sync depths NTSC (10/3 PAL), the raw frequency being sign x
+// The video's swing from the decoder's levels (DecoderStats tip, blank, sign: the right way up), MHz from the carrier: the sync tip to white, 3.5 sync depths NTSC (10/3 PAL), the raw frequency being sign x
 // level. Upside down the tip is the high end. The carrier (0) is always in it, as in seen_span.
 std::pair<double, double> level_swing(double tip, double blank, double sign, bool pal);
 

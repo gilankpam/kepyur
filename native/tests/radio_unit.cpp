@@ -260,7 +260,7 @@ static void test_narrow_centre_on_the_grid() {
   assert(narrow_centre(5750e6, 5770e6) == 5760e6);  // wider than 8.8: the middle's nearest
 }
 
-// The swing from the decoder's levels (the right way up, as sync_levels.h keeps them) in MHz from the carrier.
+// The swing from the decoder's levels (the right way up) in MHz from the carrier.
 static void test_level_swing_both_ways_up() {
   const auto [lo, hi] = level_swing(-2.0, -0.9, 1, false);  // NTSC upright: tip to 3.5 depths above it
   assert(std::fabs(lo + 2.0) < 1e-6 && std::fabs(hi - 1.85) < 1e-6);

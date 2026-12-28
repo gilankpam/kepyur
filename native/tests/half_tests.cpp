@@ -153,7 +153,7 @@ static void at_20_weak() { decoders(20e6, 5, false, 0.012, still_grey(0.2), {}, 
 static void at_20_weak_with_the_boost() { decoders(20e6, 5, true, 0.012, still_grey(0.2), {}, 0.18); }
 static void at_10() { decoders(10e6, 20, false, 0.003); }
 static void at_10_weak_with_the_boost() { decoders(10e6, 8, true, 0.003); }
-// ... and in colour, which is a noisy signal's, drawn in cells (colour_cells.h).
+// ... and in colour, which is a noisy signal's.
 static void at_20_weak_in_colour() {
   for (const Tv *tv : kBothTv) decoders(20e6, 5, true, 0.015, bar_video(*tv, 0.3), {}, 0.18);
 }

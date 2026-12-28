@@ -1,5 +1,4 @@
-// What layered/patches does to fpvDROID's decoder: kepyur's tests of the same things (colour_cells_tests.cpp,
-// decoder_tests.cpp, weak_signal_tests.cpp), of that decoder and with its own signal maker. ctest: patches.CASE.
+// What layered/patches does to fpvDROID's decoder, on that alone and with its own signal maker. ctest: patches.CASE.
 #include "../../third_party/fpvDROID/native/tests/cases.h"
 #include "../../third_party/fpvDROID/native/tests/decoder_tests.h"
 #include "channel_filter.h"
