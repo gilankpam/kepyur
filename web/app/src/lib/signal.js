@@ -1,4 +1,4 @@
-// Signal.kt: what the video view says about the link (the readout's rows and tones, the edge stripes, the pill,
+// Signal.kt: what the video view says about the link (the readout's rows and tones, the glow, the pill,
 // the static), from each status. A port, kept in step with the Kotlin by signal.test.js.
 import { Tone } from './tone.js';
 import { channelLabel } from './channels.js';
@@ -95,7 +95,7 @@ export class SignalTracker {
       channel: ch, antennas,
       fps: locked ? w.fps.toFixed(1) : '—', fpsTone,
       lat: locked ? `${w.latencyMs.toFixed(0)} ms` : '—', latTone,
-      edge, pulse: edge === Tone.CRITICAL, pill, lost,
+      edge, pulse: edge === Tone.CRITICAL || edge === Tone.CAUTION, pill, lost,
       // static only until this channel's first picture: after a loss the last frame stays (where it went down)
       showStatic: !locked && !this.#lockedSinceTune,
     };

@@ -44,7 +44,7 @@ test('weak_antenna_clear_picture_no_edge', () => {
 
 test('poor_picture_amber_edge', () => {
   const v = new SignalTracker().update(st({ poor: true }), 0, false);
-  expect(v.edge).toBe(Tone.CAUTION); expect(v.pulse).toBe(false);
+  expect(v.edge).toBe(Tone.CAUTION); expect(v.pulse).toBe(true);
   expect(v.antennas.every((r) => r.tone === Tone.TEXT)).toBe(true);
 });
 

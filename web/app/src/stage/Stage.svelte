@@ -4,11 +4,12 @@
   // containing block (a window's transform). pill: what the window says (Window.svelte); compact: a window of several
   // (the readout along the bottom, the stats under the window's tag); readout false: hidden (Focus's strip).
   import { onMount } from 'svelte';
-  import EdgeStripes from './EdgeStripes.svelte';
+  import Glow from './Glow.svelte';
   import StaticView from './StaticView.svelte';
   import VideoChrome from './VideoChrome.svelte';
   import Readout from './Readout.svelte';
   import Stats from './Stats.svelte';
+  import { phoneFit } from '../lib/hudlayout.js';
   import { placeReadout, Placement } from '../lib/readout.js';
   import { AppState } from '../lib/signal.js';
 
@@ -19,6 +20,7 @@
 
   const pw = $derived(Math.min(w, h * app.aspect));
   const ph = $derived(pw / app.aspect);
+  const fit = $derived(phoneFit(w, h, false));
   const letterbox = $derived((w - pw) / 2);
   const placement = $derived(compact ? Placement.BOTTOM_LINE : placeReadout(app.settings.readoutPos, letterbox));
   const running = $derived(app.state === AppState.RUNNING || app.unplugged);
@@ -39,8 +41,8 @@
       {#if running}<VideoChrome {pill} gap={compact ? 40 : showReadout && placement === Placement.TOP_LINE ? 28 : 0} />{/if}
     </div>
   </div>
-  {#if running && app.video}
-    <EdgeStripes tone={app.video.edge} pulse={app.video.pulse} />
+  {#if running && app.video && fit}
+    <Glow tone={app.video.edge} pulse={app.video.pulse} px={fit.px} />
   {/if}
   {#if showReadout}
     <!-- compact: along the picture's bottom edge, clear of the window's letterbox (where the grid toolbar floats) -->

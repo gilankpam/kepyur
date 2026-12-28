@@ -119,7 +119,7 @@
 
 <style>
   .box { position: absolute; inset: 0; overflow: hidden; transform: translateZ(0); background: var(--void); container-type: size; }
-  /* the border over everything, the stripes included */
+  /* the border over everything, the glow included */
   .box::after { content: ''; position: absolute; inset: 0; border: 2px solid transparent; pointer-events: none; z-index: 3; }
   .box.hover::after { border-color: var(--accent); }
   .box.identify::after { border-color: var(--accent); animation: blink 0.5s ease-in-out infinite alternate; }
