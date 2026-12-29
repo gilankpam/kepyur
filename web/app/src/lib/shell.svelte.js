@@ -2,6 +2,7 @@
 // every stream narrow (10 MS/s) with 2+ open, the Scan dialog's window and its fill, the last session.
 import { createApp, ours } from './app.svelte.js';
 import { AppState } from './signal.js';
+import { pictureFrom } from './prefs.js';
 import { MAX_WINDOWS, fillAssignments } from './windows.js';
 import { LIVE_S } from './panel.js';
 
@@ -11,6 +12,7 @@ export function createShell({ usb, prefs, makeRadio, now }) {
   const savedHz = new Map(); // id -> watched hz at its last status: a change saves the session
   const identifyTimers = new Map();
   let nextId = 1;
+  let lastPictures = prefs.pictures; // the last session's, until a window has opened
   let chain = Promise.resolve(); // addWindow: one open at a time (claims are tried in turn)
   let scanHz = null; // what the scanning window watched when Scan opened (it goes back to it): never handed out
   let filled = new Map(); // id -> hz this scan handed out, until that window's status shows it
@@ -23,7 +25,7 @@ export function createShell({ usb, prefs, makeRadio, now }) {
     lastAdd: null, // the app of the add in flight, or of the last one that failed (its state and error say why); null once added
     get prefs() { return prefs; }, // not proxied: a getter
     get free() { return Math.max(0, shell.paired - shell.windows.length); },
-    addWindow, closeWindow, openScan, closeScan, identify, start, setPref,
+    addWindow, closeWindow, openScan, closeScan, identify, start, setPref, setPicture,
   });
 
   const byId = (id) => shell.windows.find((w) => w.id === id);
@@ -47,9 +49,10 @@ export function createShell({ usb, prefs, makeRadio, now }) {
     return p;
   }
 
-  /** The new window, or null (no free adapter, it failed, or MAX_WINDOWS open). */
-  function addWindow(fromClick) {
-    return queue(() => open(fromClick));
+  /** The new window, or null (no free adapter, it failed, or MAX_WINDOWS open). picture: its picture's settings; without, the
+   *  page's first window has the last session's first, one added later is plain. */
+  function addWindow(fromClick, picture) {
+    return queue(() => open(fromClick, picture));
   }
 
   // an adapter plugged in: each window without one in turn takes the first free one (two adapters look alike), back to
@@ -63,10 +66,10 @@ export function createShell({ usb, prefs, makeRadio, now }) {
     applyNarrow();
   }
 
-  async function open(fromClick) {
+  async function open(fromClick, picture = lastPictures[0]) {
     if (shell.windows.length >= MAX_WINDOWS) return null;
     const { radio, terminate } = makeRadio();
-    const app = createApp({ radio, usb, prefs, now });
+    const app = createApp({ radio, usb, prefs, picture, now });
     const id = nextId++;
     // the buttons' Connect / Retry wait their turn too (the shell's own calls are on the queue already: the plain ones);
     // dropped if the window was closed meanwhile
@@ -95,6 +98,7 @@ export function createShell({ usb, prefs, makeRadio, now }) {
       return null;
     }
     shell.lastAdd = null;
+    lastPictures = [];
     if (byId(id)) byId(id).opening = false; // (the list's proxy: what the views see)
     else shell.windows.push({ id, app, identify: false, connect, opening: false });
     applyNarrow();
@@ -180,7 +184,14 @@ export function createShell({ usb, prefs, makeRadio, now }) {
     for (const w of shell.windows) w.app.setPref(key, v).catch(() => {});
   }
 
-  /** 'one': one window, not tuned; 'last': the last session's windows (as many as are paired), each on its channel. */
+  /** A setting of one window's picture. */
+  function setPicture(id, key, v) {
+    byId(id)?.app.setPicture(key, v);
+    saveSession();
+  }
+
+  /** 'one': one window, not tuned; 'last': the last session's windows (as many as are paired), each on its channel, with
+   *  its picture. */
   async function start() {
     await refresh();
     const session = prefs.startWindows === 'last' ? prefs.session.slice(0, shell.paired) : [];
@@ -188,14 +199,16 @@ export function createShell({ usb, prefs, makeRadio, now }) {
       if (shell.paired) await addWindow(false);
       return;
     }
-    for (const hz of session) {
-      const w = await addWindow(false).catch(() => null);
+    const pictures = lastPictures;
+    for (const [i, hz] of session.entries()) {
+      const w = await addWindow(false, pictures[i]).catch(() => null);
       if (w && hz > 0 && Number.isFinite(hz)) w.app.pick({ hz }); // stored entries are not checked
     }
   }
 
   function saveSession() {
     prefs.session = opened().map((w) => w.app.watched?.hz ?? null);
+    prefs.pictures = opened().map((w) => pictureFrom(w.app.settings));
   }
 
   return shell;

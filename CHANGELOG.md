@@ -11,8 +11,8 @@
 - **A soft warning glow in the web app** in place of the stripes: it comes in from the window's edges, over the video. Yellow
   (a poor picture) pulses as red does. Tried with a simulated adapter only.
 - **Brightness, contrast, saturation and 16:9 in the web app**: Picture, among the buttons, opens sliders over the video. Drag one
-  sideways: only that one shows while you do. Click beside them, or press Esc, to close them. They are kept for
-  the next start and count for all windows. Not yet tried on a live picture.
+  sideways: only that one shows while you do. Click beside them, or press Esc, to close them. Each
+  window has its own and they are kept for the next start; a window you add starts plain. Not yet tried on a live picture.
 
 ## v0.3.0 — 2026-12-28
 

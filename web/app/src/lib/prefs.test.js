@@ -117,17 +117,18 @@ test('session_rejects_bad_values', () => {
   expect(makePrefs(memory({ 'kepyur.layout': '"x"', 'kepyur.start_windows': '3' })).layout).toBe('grid');
 });
 
-test('look_and_ratio', () => {
+test('pictures_one_for_each_window', () => {
   const s = memory();
-  const p = makePrefs(s);
-  const all = (q) => [q.brightness, q.contrast, q.saturation, q.wide];
-  expect(all(p)).toEqual([0, 0, 0, false]);
-  p.brightness = 35; p.contrast = -20; p.saturation = 100; p.wide = true;
-  expect(all(makePrefs(s))).toEqual([35, -20, 100, true]);
+  const p = makePrefs(s), plain = { brightness: 0, contrast: 0, saturation: 0, wide: false };
+  expect(p.pictures).toEqual([]);
+  p.pictures = [plain, { brightness: 35, contrast: -20, saturation: 100, wide: true }];
+  expect(makePrefs(s).pictures).toEqual([plain, { brightness: 35, contrast: -20, saturation: 100, wide: true }]);
 });
 
-test('a_bad_look_is_held', () => {
-  const at = (v) => makePrefs(memory({ 'kepyur.brightness': v })).brightness;
-  expect(['"abc"', '500', '-500', '12.6', 'null'].map(at)).toEqual([0, 100, -100, 13, 0]);
-  expect(makePrefs(memory({ 'kepyur.wide': '"yes"' })).wide).toBe(false);
+test('a_bad_picture_is_held', () => {
+  const at = (v) => makePrefs(memory({ 'kepyur.pictures': v })).pictures;
+  expect(['["abc"]', '[{"brightness":"abc"}]', '[{"brightness":500}]', '[{"brightness":-500}]', '[{"brightness":12.6}]', '[null]'].map((v) => at(v)[0].brightness)).toEqual([0, 0, 100, -100, 13, 0]);
+  expect(at('[{"wide":"yes"}]')[0].wide).toBe(false);
+  expect(at('{"brightness":3}')).toEqual([]); expect(at('oops')).toEqual([]);
+  expect(at('[1,2,3,4,5]').length).toBe(4);
 });

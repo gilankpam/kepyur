@@ -7,6 +7,7 @@ import { makePrefs } from './prefs.js';
 import { AppState } from './signal.js';
 
 const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
+const stored = (o) => { const m = memory(); for (const [k, v] of Object.entries(o)) m.setItem(`kepyur.${k}`, JSON.stringify(v)); return m; };
 const busy = { ok: false, text: 'claim failed (adapter busy?)' };
 
 // replies[i], silent[i]: the i-th worker's; order: every worker's commands as "i cmd"
@@ -378,9 +379,9 @@ test('a_setting_goes_to_every_window', async () => {
   await s.shell.addWindow(false);
   await s.shell.addWindow(false);
   for (const w of s.workers) w.sent.length = 0;
-  s.shell.setPref('saturation', 30);
-  await vi.waitFor(() => expect(s.workers.map((w) => w.sent)).toEqual([['look 0 0 30'], ['look 0 0 30']]));
-  expect(s.prefs.saturation).toBe(30);
+  s.shell.setPref('ridge', true);
+  await vi.waitFor(() => expect(s.workers.map((w) => w.sent)).toEqual([['ridge 1'], ['ridge 1']]));
+  expect(s.prefs.ridge).toBe(true);
 });
 
 test('with_storage_blocked_a_window_added_later_has_the_choices_too', async () => {
@@ -388,11 +389,63 @@ test('with_storage_blocked_a_window_added_later_has_the_choices_too', async () =
   for (const storage of [{ getItem: boom, setItem: boom, removeItem: boom }, null]) {
     const s = setup({ storage });
     await s.shell.addWindow(false);
-    s.shell.setPref('readoutPos', 'right'); s.shell.setPref('brightness', 40); s.shell.setPref('readout', false);
+    s.shell.setPref('readoutPos', 'right'); s.shell.setPref('readout', false);
     await s.shell.addWindow(false);
-    const { readoutPos, brightness, readout } = s.shell.windows[1].app.settings;
-    expect([readoutPos, brightness, readout]).toEqual(['right', 40, false]);
-    expect(s.workers[1].sent).toContain('look 40 0 0');
+    const { readoutPos, readout } = s.shell.windows[1].app.settings;
+    expect([readoutPos, readout]).toEqual(['right', false]);
     expect(s.prefs.readout).toBe(false); // what Settings shows
   }
+});
+
+// ---- the picture's settings: each window has its own
+
+const ZERO = { brightness: 0, contrast: 0, saturation: 0, wide: false };
+const picture = (w) => { const { brightness, contrast, saturation, wide } = w.app.settings; return { brightness, contrast, saturation, wide }; };
+const looks = (w) => w.sent.filter((c) => c.startsWith('look '));
+
+test('a_picture_setting_changes_its_own_window_only', async () => {
+  const s = setup();
+  const a = await s.shell.addWindow(false), b = await s.shell.addWindow(false);
+  const before = looks(s.workers[0]).length;
+  s.shell.setPicture(b.id, 'brightness', 40); s.shell.setPicture(b.id, 'wide', true);
+  await vi.waitFor(() => expect(looks(s.workers[1]).at(-1)).toBe('look 40 0 0'));
+  expect(picture(a)).toEqual(ZERO); expect(looks(s.workers[0]).length).toBe(before);
+  expect(s.prefs.pictures).toEqual([ZERO, { ...ZERO, brightness: 40, wide: true }]);
+});
+
+test('an_added_window_starts_with_the_plain_picture', async () => {
+  const t = setup({ storage: stored({ pictures: [{ ...ZERO, contrast: 20 }, { ...ZERO, contrast: 50 }] }) }); // the second window of the last session: not for one added by hand
+  await t.shell.start();
+  expect(picture(t.shell.windows[0]).contrast).toBe(20);
+  expect(looks(t.workers[0])).toEqual(['look 0 20 0']);
+  expect(picture(await t.shell.addWindow(false))).toEqual(ZERO);
+  expect(looks(t.workers[1])).toEqual(['look 0 0 0']);
+});
+
+test('the_last_sessions_windows_get_their_pictures_back', async () => {
+  const t = setup({ storage: stored({ start_windows: 'last', session: [5658e6, 5800e6], pictures: [{ ...ZERO, contrast: 20 }, { ...ZERO, wide: true }] }) });
+  await t.shell.start();
+  expect(t.shell.windows.map(picture)).toEqual([{ ...ZERO, contrast: 20 }, { ...ZERO, wide: true }]);
+});
+
+test('the_first_try_failed_the_next_has_the_picture', async () => {
+  const t = setup({ replies: [{ open: busy }], devices: 1, storage: stored({ pictures: [{ ...ZERO, contrast: 20 }] }) });
+  expect(await t.shell.addWindow(false)).toBeNull();
+  expect(picture(await t.shell.addWindow(true)).contrast).toBe(20);
+});
+
+test('a_closed_windows_picture_goes_with_it', async () => {
+  const s = setup();
+  const a = await s.shell.addWindow(false), b = await s.shell.addWindow(false);
+  s.shell.setPicture(a.id, 'brightness', 10); s.shell.setPicture(b.id, 'brightness', 40);
+  await s.shell.closeWindow(a.id);
+  expect(s.prefs.pictures).toEqual([{ ...ZERO, brightness: 40 }]);
+});
+
+test('an_unplugged_window_keeps_its_picture', async () => {
+  const s = setup({ devices: 1 });
+  const a = await s.shell.addWindow(false);
+  s.shell.setPicture(a.id, 'saturation', -30);
+  await a.app.retry();
+  expect(looks(s.workers[0]).at(-1)).toBe('look 0 0 -30');
 });

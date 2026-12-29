@@ -91,6 +91,9 @@ to the HUD, the glow or the sliders goes in both.** What is different there:
   larger, up to the phone's, as its smallest words need to be 9 CSS px: four windows on 1920 x 1080 have 0.42, on 1280 x 800 0.57.
 - A HUD at a side is in the black bar on a 16:9 screen with a 4:3 picture. On 16:10, in small windows and with 16:9 it lies partly over
   the video. The sliders make room for it: they shift, and shrink to 0.8 or more (`rowsAt`).
+- Brightness, contrast, saturation and the ratio are each window's own, not one set for all (`setPicture`). They are stored by the window's
+  number, as its channel is: the page's first window and a restored session get theirs back, a window added by hand starts
+  plain. They stay with the window when it is tuned to someone else. The small windows beside a focused one have no Picture button.
 - The glow animates opacity alone, which the browser's compositor does without the page. In headless Chrome (software
   drawing, 1920 x 1080, a simulated adapter, 8 s each) the page's main thread was busy 1.4 % at rest, 1.2 % with the yellow and
   1.4 % with the red pulse; the readout and stripes before it 0.7, 0.7 and 1.1 %. While the HUD is dragged it was 27 %.

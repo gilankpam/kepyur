@@ -5,7 +5,7 @@ import { parseChannels } from './channels.js';
 import { SignalTracker, AppState, Sheet, sheetFor } from './signal.js';
 import { DIV_BEST, DIV_COMBINE } from './kinds.js';
 import { cutLog, reportText } from './report.js';
-import { LOOK, rateSel } from './prefs.js';
+import { LOOK, pictureFrom, rateSel } from './prefs.js';
 import { parseSpectrum } from './spectrum.js';
 import { SNAP_W, SNAP_H } from './panel.js';
 
@@ -23,7 +23,8 @@ const LOG_LINES = 2000; // 10 minutes of a watch is ~150 lines; Report a problem
 
 // One window (the shell's): it claims the first free paired adapter; an unplug shows as the radio's rx_state 'lost'
 // (the shell reconnects); a fresh connect never tunes by itself.
-export function createApp({ radio, usb, prefs, now = () => performance.now() }) {
+/** picture: what its picture's settings start at (none: plain); the rest of the settings are all windows' (prefs) */
+export function createApp({ radio, usb, prefs, picture = null, now = () => performance.now() }) {
   const tracker = new SignalTracker();
   const log = []; // the last LOG_LINES lines, always (Copy details, Report a problem, ?debug)
   const logT = []; // Date.now() of each line in log
@@ -50,13 +51,13 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     testLine: null, statsOn: false, logTick: 0,
     narrow: false, // every stream at 10 MS/s (2+ windows); the stored rate stays as it is
     settings: { stabilize: prefs.stabilize, ridge: prefs.ridge, analogRate: prefs.analogRate, diversity: prefs.diversity, readout: prefs.readout, readoutPos: prefs.readoutPos,
-      brightness: prefs.brightness, contrast: prefs.contrast, saturation: prefs.saturation, wide: prefs.wide },
+      ...pictureFrom(picture) },
     recent: prefs.recent, last: prefs.last,
     painted: null, // {n, ms}: frames the worker drew in the last second, and their mean age when drawn (?debug)
     // the video's canvas, handed to the worker once: frames are drawn there, never copied to the page
     attachCanvas: (c) => { const off = c.transferControlToOffscreen(); radio.post({ t: 'canvas', canvas: off }, [off]); },
 
-    connect, retry, pick, command: (t) => cmd(t), stopScan, setPref, startUsbTest, details, report, logLines: () => log,
+    connect, retry, pick, command: (t) => cmd(t), stopScan, setPref, setPicture, startUsbTest, details, report, logLines: () => log,
     setNarrow, survey, endSurvey, spectrum, snapshot, close,
     get unplugged() { return app.flying && app.state === AppState.NO_ADAPTER; },
   });
@@ -327,10 +328,15 @@ export function createApp({ radio, usb, prefs, now = () => performance.now() }) 
     })());
   }
 
+  /** This window's own: the shell stores it. */
+  async function setPicture(key, v) {
+    app.settings[key] = v;
+    if (LOOK.includes(key)) await sendLook();
+  }
+
   async function setPref(key, v) {
     prefs[key] = v;
     app.settings[key] = v; // (not read back: blocked storage would undo it)
-    if (LOOK.includes(key)) return sendLook();
     if (key === 'stabilize' || key === 'ridge') return void (await cmd(`${key} ${v ? 1 : 0}`));  // the radio takes it up in a running watch
     if (key === 'diversity') await cmd(`diversity ${v === 'best' ? DIV_BEST : DIV_COMBINE}`);
     else if (key === 'analogRate') await cmd(`watchrate ${rateSel(prefs.analogRate)}`);

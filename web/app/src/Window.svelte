@@ -55,7 +55,8 @@
 <div class="box" class:hover class:identify={win.identify} class:lost role="group" aria-label="Window {n}"
   onpointermove={(e) => e.pointerType === 'mouse' && wake()} onpointerdown={down} onpointerleave={() => (shown = false)}
   ondblclick={(e) => !e.target.closest('button') && toggleFocus()}>
-  <Stage {app} {pill} {single} {inStrip} {aside} {sliders} onset={shell.setPref} onclose={onslidersclose} />
+  <Stage {app} {pill} {single} {inStrip} {aside} {sliders} 
+    onpos={(pos) => shell.setPref('readoutPos', pos)} onset={(key, v) => shell.setPicture(win.id, key, v)} onclose={onslidersclose} />
 
   {#if scanning}
     <div class="dim"><span class="say"><Icon name="spectrum" size={18} />Scanning</span></div>
