@@ -445,6 +445,14 @@ test('survey_again_keeps_the_channel_to_go_back_to', async () => {
   expect(s.worker.sent.at(-1)).toBe('watch 5658000000');
 });
 
+test('sliders_and_the_band_picture_do_not_fill_the_log', async () => {
+  const radio = createRadio(fakeWorker({ replies: { look: ['0 0 0', { ok: false, text: 'bad arguments' }] } }));
+  const log = [];
+  radio.on('log', (t) => log.push(t));
+  for (const c of ['look 0 0 0', 'spectrum 1 2', 'ridge 1', 'look x']) await radio.cmd(c);
+  expect(log).toEqual(['> ridge 1', '< ridge: ridge', '< look: bad arguments']);
+});
+
 test('snapshot_is_the_pictures_bytes_or_null', async () => {
   const whole = 'BwcH'.repeat((240 * 180 * 4) / 3); // every byte 7
   const s = setup({ replies: { snapshot: [whole, { ok: false, text: 'gone' }, 'AAAA'] } });

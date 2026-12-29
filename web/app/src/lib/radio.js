@@ -3,6 +3,8 @@
 //   worker -> page: {t:'ready'}, {t:'fatal', msg}, {t:'ev', json}, {t:'painted', n, ms}, {t:'log', text}
 //   page -> worker: {t:'cmd', text}, {t:'canvas', canvas} (the video's OffscreenCanvas, transferred)
 
+const UNLOGGED = ['look', 'spectrum']; // sent many times a second: they would push the rest out of the log (a refusal is still told)
+
 /** A command's answer: ok and the bridge's text. Rejects with Error('timeout: OP') when none comes in timeoutMs. */
 export function createRadio(worker, { timeoutMs = 15000, readyMs = 30000 } = {}) {
   const waiting = new Map(); // op -> FIFO of pending {resolve, timer}: the bridge answers one command at a time, in order
@@ -18,7 +20,7 @@ export function createRadio(worker, { timeoutMs = 15000, readyMs = 30000 } = {})
       const e = typeof m.json === 'string' ? JSON.parse(m.json) : m.json;
       if (e.ev === 'reply') {
         const text = String(e.text ?? '');
-        fire('log', `< ${e.cmd}: ${text.length > 200 ? `${text.slice(0, 200)}…` : text}`); // (a snapshot is 230 KB)
+        if (!e.ok || !UNLOGGED.includes(e.cmd)) fire('log', `< ${e.cmd}: ${text.length > 200 ? `${text.slice(0, 200)}…` : text}`); // (a snapshot is 230 KB)
         const q = waiting.get(e.cmd);
         const w = q?.shift();
         if (w) {
@@ -45,7 +47,7 @@ export function createRadio(worker, { timeoutMs = 15000, readyMs = 30000 } = {})
   return {
     cmd(text) {
       const op = text.split(' ')[0];
-      fire('log', `> ${text}`);
+      if (!UNLOGGED.includes(op)) fire('log', `> ${text}`);
       return new Promise((resolve, reject) => {
         const w = { resolve, timer: 0 };
         w.timer = setTimeout(() => {
